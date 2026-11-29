@@ -1,0 +1,272 @@
+package tiei.ajp.project.ui;
+
+import tiei.ajp.project.model.ParkingRequest;
+import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.model.ParkingUser;
+import tiei.ajp.project.model.UserType;
+import tiei.ajp.project.model.VehicleType;
+
+import javax.swing.*;
+import javax.swing.table.AbstractTableModel;
+import java.awt.*;
+import java.text.ParseException;
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
+
+import static tiei.ajp.project.ui.ConsoleStyle.*;
+
+/** 手动仿真台。将值班员录入的车辆及设备事件交给停车服务，按行程状态显示可执行的下一步。 */
+final class SimulationPanel extends JPanel {
+    private final Dashboard owner;
+    private final Sessions model = new Sessions();
+    private final JTable table = new JTable(model);
+    private final JLabel count = label("", 13, TEAL, true);
+    private final JLabel selection = label("尚无进行中的行程", 14, INK, true);
+    private final JButton advance = button("确认入场", true);
+    private final JButton returnToSpace = button("返回分配车位", false);
+    private final JButton otherSpace = button("停到其他车位…", false);
+    private final JTextField plate = new JTextField(12);
+    private final JComboBox<String> vehicle = new JComboBox<>(new String[]{"汽车", "摩托车", "大型车辆"});
+    private final JComboBox<String> account = new JComboBox<>(new String[]{"临时用户", "订阅用户", "机场员工", "航司员工", "运输运营商"});
+    private final JSpinner accountId = new JSpinner(new SpinnerNumberModel(1, 1, Integer.MAX_VALUE, 1));
+    private final JSpinner stay = new JSpinner(new SpinnerNumberModel(60, 1, Integer.MAX_VALUE, 1));
+    private final JCheckBox charging = new JCheckBox("需要充电");
+    private final JCheckBox accessible = new JCheckBox("需要无障碍车位");
+    private final JCheckBox permit = new JCheckBox("已核验无障碍许可");
+
+    SimulationPanel(Dashboard owner) {
+        super(new BorderLayout());
+        this.owner = owner;
+        setOpaque(false);
+        JPanel body = scrollBody(new BorderLayout());
+        body.add(responsiveColumns(records(), reservation(), 850, .61, 18), BorderLayout.NORTH);
+        add(scroll(body));
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) updateActions();
+        });
+        advance.addActionListener(e -> advance());
+        returnToSpace.addActionListener(e -> {
+            var session = selected();
+            if (session != null) park(session, session.spaceId());
+        });
+        otherSpace.addActionListener(e -> chooseObservedSpace());
+        refresh();
+    }
+
+    private JPanel records() {
+        JPanel panel = card(new BorderLayout(0, 12), 14);
+        JPanel header = clear(new BorderLayout());
+        header.add(label("在办行程", 18, INK, true), BorderLayout.WEST);
+        header.add(count, BorderLayout.EAST);
+        panel.add(header, BorderLayout.NORTH);
+        styleTable(table);
+        table.setName("simulation-visits");
+        table.getAccessibleContext().setAccessibleName("在办停车行程");
+        table.setPreferredScrollableViewportSize(new Dimension(430, 252));
+        panel.add(scroll(table));
+        JPanel footer = clear(new BorderLayout(0, 6));
+        footer.add(selection, BorderLayout.NORTH);
+        JPanel actions = row(4);
+        actions.add(advance);
+        actions.add(returnToSpace);
+        actions.add(otherSpace);
+        footer.add(actions);
+        panel.add(footer, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel reservation() {
+        JPanel panel = card(new BorderLayout(0, 8), 14);
+        panel.add(label("车辆预约", 18, INK, true), BorderLayout.NORTH);
+        JPanel fields = clear(new GridBagLayout());
+        field(fields, "车牌号码", plate, 0);
+        field(fields, "车辆类型", vehicle, 1);
+        field(fields, "用户类型", account, 2);
+        field(fields, "仿真账户编号", accountId, 3);
+        field(fields, "预计停留（分钟）", stay, 4);
+        accountId.setEnabled(false);
+        account.addActionListener(e -> accountId.setEnabled(account.getSelectedIndex() != 0));
+        permit.setEnabled(false);
+        accessible.addActionListener(e -> {
+            permit.setEnabled(accessible.isSelected());
+            if (!accessible.isSelected()) permit.setSelected(false);
+        });
+        JPanel needs = clear(new GridLayout(0, 1));
+        needs.add(charging);
+        needs.add(accessible);
+        needs.add(permit);
+        field(fields, "车位设施", needs, 5);
+        JButton reserve = button("分配车位", true);
+        reserve.addActionListener(e -> reserve());
+        plate.addActionListener(e -> reserve());
+        field(fields, "", reserve, 6);
+        panel.add(fields);
+        panel.add(label("手动录入车辆；自动到车与设备停用尚未接入。", 12, MUTED, false), BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private static void field(JPanel fields, String title, JComponent input, int row) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0; c.gridy = row; c.anchor = GridBagConstraints.LINE_START;
+        c.insets = new Insets(4, 0, 4, 8);
+        JLabel caption = label(title, 13, MUTED, false);
+        caption.setLabelFor(input);
+        fields.add(caption, c);
+        c.gridx = 1; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL;
+        fields.add(input, c);
+    }
+
+    void refresh() {
+        var previous = selected();
+        List<ParkingSession> active = owner.desk.sessions.findAll().stream()
+                .filter(s -> s.status() != ParkingSession.Status.EXITED)
+                .sorted(Comparator.comparingLong(ParkingSession::id).reversed()).toList();
+        if (!model.rows.equals(active)) {
+            model.rows = active;
+            model.fireTableDataChanged();
+            if (!active.isEmpty()) {
+                int index = previous == null ? 0 : Math.max(0, active.indexOf(previous));
+                table.setRowSelectionInterval(index, index);
+            }
+        } else if (!active.isEmpty()) {
+            model.fireTableRowsUpdated(0, active.size() - 1);
+        }
+        count.setText(active.size() + " 辆");
+        updateActions();
+    }
+
+    private ParkingSession selected() {
+        int index = table.getSelectedRow();
+        return index < 0 || index >= model.rows.size() ? null : model.rows.get(index);
+    }
+
+    private void updateActions() {
+        var session = selected();
+        advance.setEnabled(session != null);
+        returnToSpace.setVisible(session != null && session.status() == ParkingSession.Status.LEFT_SPACE);
+        otherSpace.setVisible(session != null && (session.status() == ParkingSession.Status.ENTERED
+                || session.status() == ParkingSession.Status.LEFT_SPACE));
+        selection.setText(session == null ? "尚无进行中的行程" : session.plate() + "   ·   " + UiText.phase(session.status()));
+        advance.setText(session == null ? "确认入场" : switch (session.status()) {
+            case RESERVED -> "确认入场";
+            case ENTERED -> "停入分配车位";
+            case PARKED -> "确认离开车位";
+            case LEFT_SPACE -> "抵达出口";
+            case AT_EXIT -> "确认结算";
+            case PAID, EXITED -> "确认离场";
+        });
+    }
+
+    private void reserve() {
+        if (plate.getText().isBlank()) {
+            owner.note("请填写车牌号码。", true);
+            plate.requestFocusInWindow();
+            return;
+        }
+        try {
+            stay.commitEdit();
+            if (accountId.isEnabled()) accountId.commitEdit();
+            VehicleType type = switch (vehicle.getSelectedIndex()) {
+                case 1 -> VehicleType.MOTORCYCLE;
+                case 2 -> VehicleType.LARGE_VEHICLE;
+                default -> VehicleType.CAR;
+            };
+            UserType userType = switch (account.getSelectedIndex()) {
+                case 1 -> UserType.SUBSCRIBER;
+                case 2 -> UserType.AIRPORT_EMPLOYEE;
+                case 3 -> UserType.AIRLINE_STAFF;
+                case 4 -> UserType.TRANSPORT_OPERATOR;
+                default -> UserType.OCCASIONAL;
+            };
+            long id = ((Number) accountId.getValue()).longValue();
+            ParkingUser user = userType == UserType.OCCASIONAL ? null : new ParkingUser(id, "仿真账户 " + id, userType);
+            ParkingRequest request = new ParkingRequest(plate.getText(), type, Duration.ofMinutes((Integer) stay.getValue()),
+                    charging.isSelected(), accessible.isSelected(), permit.isSelected());
+            long sessionId = owner.desk.service.reserveSpaceForRequest(request, user, owner.desk.now());
+            plate.setText("");
+            owner.refresh();
+            for (int row = 0; row < model.rows.size(); row++) {
+                if (model.rows.get(row).id() == sessionId) {
+                    table.setRowSelectionInterval(row, row);
+                    break;
+                }
+            }
+            owner.note(request.licensePlate() + " 已分配车位。", false);
+        } catch (ParseException ex) {
+            owner.note("请检查输入的账户编号或停留时长。", true);
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            owner.note("分配失败 · " + ex.getMessage(), true);
+        }
+    }
+
+    private void advance() {
+        var s = selected();
+        if (s == null) return;
+        if (s.status() == ParkingSession.Status.AT_EXIT) {
+            var fine = owner.desk.service.wrongParkingFineTotal(s.id());
+            if (JOptionPane.showConfirmDialog(this, s.plate() + "　错停罚款 ¥" + fine.toPlainString() + "。确认已结算？",
+                    "出口结算", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        }
+        var at = owner.desk.now();
+        try {
+            switch (s.status()) {
+                case RESERVED -> owner.desk.service.confirmEntry(s.id(), at);
+                case ENTERED -> owner.desk.service.confirmParking(s.id(), s.spaceId(), at);
+                case PARKED -> owner.desk.service.confirmSpaceDeparture(s.id(), at);
+                case LEFT_SPACE -> owner.desk.service.confirmExitArrival(s.id(), at);
+                case AT_EXIT -> owner.desk.service.confirmPayment(s.id(), at);
+                case PAID -> owner.desk.service.confirmExit(s.id(), at);
+                case EXITED -> { return; }
+            }
+            owner.refresh();
+            owner.note(s.plate() + " · " + UiText.phase(s.status()), false);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            owner.note("操作失败 · " + ex.getMessage(), true);
+        }
+    }
+
+    /** 按配置中的车位编号录入实际位置；是否存在占用冲突由停车服务判断。 */
+    private void chooseObservedSpace() {
+        var s = selected();
+        if (s == null) return;
+        var example = owner.desk.spaces.stream().filter(space -> space.id() != s.spaceId()).findFirst();
+        if (example.isEmpty()) {
+            owner.note("当前布局只有一个车位。", true);
+            return;
+        }
+        String code = (String) JOptionPane.showInputDialog(this, "输入实际停入的车位编号",
+                "车辆停入", JOptionPane.PLAIN_MESSAGE, null, null, example.get().code());
+        if (code == null) return;
+        owner.desk.spaces.stream().filter(space -> space.code().equalsIgnoreCase(code.strip())).findFirst()
+                .ifPresentOrElse(space -> park(s, space.id()), () -> owner.note("配置中找不到车位 " + code.strip(), true));
+    }
+
+    private void park(ParkingSession session, long spaceId) {
+        try {
+            owner.desk.service.confirmParking(session.id(), spaceId, owner.desk.now());
+            owner.refresh();
+            owner.note(session.plate() + " 已停入 " + owner.desk.space(spaceId).code(), false);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            owner.note("停入失败 · " + ex.getMessage(), true);
+        }
+    }
+
+    /** 将在办行程投影为只读表格，保留分配车位与实际占用的区别。 */
+    private final class Sessions extends AbstractTableModel {
+        private static final String[] HEADERS = {"车牌", "行程阶段", "分配车位", "实际占用"};
+        private List<ParkingSession> rows = List.of();
+        public int getRowCount() { return rows.size(); }
+        public int getColumnCount() { return HEADERS.length; }
+        public String getColumnName(int column) { return HEADERS[column]; }
+        public Object getValueAt(int row, int col) {
+            var s = rows.get(row);
+            return switch (col) {
+                case 0 -> s.plate();
+                case 1 -> UiText.phase(s.status());
+                case 2 -> owner.desk.space(s.spaceId()).code();
+                default -> s.status() == ParkingSession.Status.PARKED ? owner.desk.space(s.lastOccupancy().spaceId()).code() : "—";
+            };
+        }
+    }
+}
