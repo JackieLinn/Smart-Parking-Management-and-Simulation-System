@@ -7,14 +7,40 @@
 
 package tiei.ajp.project.model;
 
-/** Identifies a parking space by its numeric ID and a display code such as B-X9. */
+import java.util.Objects;
+
+/** Describes one physical parking space and the features available at it. */
 public class ParkingSpace {
     private final long id;
     private final String code;
+    private final SpaceCategory category;
+    private final VehicleType vehicleType;
+    private final boolean hasCharger;
+    private final boolean accessible;
 
+    /** Creates a standard general-use car space. */
     public ParkingSpace(long id, String code) {
+        this(id, code, SpaceCategory.GENERAL_USE, VehicleType.CAR, false, false);
+    }
+
+    public ParkingSpace(long id, String code, SpaceCategory category, VehicleType vehicleType,
+                        boolean hasCharger, boolean accessible) {
         this.id = id;
         this.code = code;
+        this.category = Objects.requireNonNull(category, "Space category is required");
+        this.vehicleType = Objects.requireNonNull(vehicleType, "Vehicle type is required");
+
+        if (category == SpaceCategory.GENERAL_USE && vehicleType == VehicleType.LARGE_VEHICLE) {
+            throw new IllegalArgumentException("General-use spaces are for cars and motorcycles");
+        }
+        if (category == SpaceCategory.COMMERCIAL && vehicleType != VehicleType.LARGE_VEHICLE) {
+            throw new IllegalArgumentException("Commercial spaces are for large vehicles");
+        }
+        if (accessible && category != SpaceCategory.GENERAL_USE && category != SpaceCategory.AIRPORT_EMPLOYEE) {
+            throw new IllegalArgumentException("Accessible spaces must be general-use or airport employee spaces");
+        }
+        this.hasCharger = hasCharger;
+        this.accessible = accessible;
     }
 
     public long id() {
@@ -23,5 +49,21 @@ public class ParkingSpace {
 
     public String code() {
         return code;
+    }
+
+    public SpaceCategory category() {
+        return category;
+    }
+
+    public VehicleType vehicleType() {
+        return vehicleType;
+    }
+
+    public boolean hasCharger() {
+        return hasCharger;
+    }
+
+    public boolean accessible() {
+        return accessible;
     }
 }
