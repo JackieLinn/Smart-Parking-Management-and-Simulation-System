@@ -7,13 +7,17 @@
 
 package tiei.ajp.project.service;
 
+import tiei.ajp.project.model.ParkingRequest;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.ParkingUser;
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SecurityIncident;
+import tiei.ajp.project.model.SpaceCategory;
 import tiei.ajp.project.model.SpaceOccupancy;
+import tiei.ajp.project.model.UserType;
+import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.repository.ParkingSessionRepository;
 import tiei.ajp.project.repository.SecurityIncidentRepository;
@@ -22,12 +26,15 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Coordinates space allocation and parking events. The session validates state transitions and the repository saves the results.
  */
 public class ParkingService {
+    private static final Duration LONG_STAY_THRESHOLD = Duration.ofDays(3);
+    private static final Duration TRANSPORT_OPERATOR_STAY_LIMIT = Duration.ofHours(24);
+
     private final List<ParkingSpace> spaces;
     private final ParkingSessionRepository sessions;
     private final WrongParkingService wrongParking;
@@ -46,39 +53,79 @@ public class ParkingService {
     }
 
     /**
-     * Reserves the first available space and returns the session ID for subsequent events.
+     * Reserves a space for an occasional user with the default vehicle and stay details.
      */
     public long reserveSpace(String licensePlate, Instant at) {
         return reserveSpace(licensePlate, null, at);
     }
 
     /**
-     * Reserves a space for a known account, or for an occasional user if no account is supplied.
+     * Reserves a space with the default vehicle and stay details for the supplied account.
      */
-    public synchronized long reserveSpace(String licensePlate, ParkingUser user, Instant at) {
-        String plate = licensePlate.strip().toUpperCase(Locale.ROOT);
-        if (plate.isEmpty()) {
-            throw new IllegalArgumentException("License plate is required");
+    public long reserveSpace(String licensePlate, ParkingUser user, Instant at) {
+        return reserveSpaceForRequest(new ParkingRequest(licensePlate), user, at);
+    }
+
+    /**
+     * Reserves the first eligible, available space. A null account represents an occasional user.
+     */
+    public synchronized long reserveSpaceForRequest(ParkingRequest request, ParkingUser user, Instant at) {
+        Objects.requireNonNull(request, "Parking request is required");
+        Objects.requireNonNull(at, "Reservation time is required");
+        UserType userType = user == null ? UserType.OCCASIONAL : user.type();
+        if (request.needsAccessibleSpace() && !request.hasAccessiblePermit()) {
+            throw new IllegalArgumentException("An accessible space requires a verified permit");
+        }
+        if (userType == UserType.TRANSPORT_OPERATOR
+                && request.intendedStay().compareTo(TRANSPORT_OPERATOR_STAY_LIMIT) > 0) {
+            throw new IllegalArgumentException("Transport operator stays cannot exceed 24 hours");
         }
 
         List<ParkingSession> existingSessions = sessions.findAll();
         // A plate can start a new session only after the previous session records the vehicle's exit.
         boolean hasActiveSession = existingSessions.stream()
-                .anyMatch(session -> session.plate().equals(plate) && session.status() != ParkingSession.Status.EXITED);
+                .anyMatch(session -> session.plate().equals(request.licensePlate())
+                        && session.status() != ParkingSession.Status.EXITED);
         if (hasActiveSession) {
             throw new IllegalStateException("Vehicle already has an active parking session");
         }
 
         // Check reservations and actual occupancy separately so a space occupied by the wrong vehicle is unavailable.
         ParkingSpace space = spaces.stream()
+                .filter(candidate -> matchesRequest(candidate, request, userType))
                 .filter(candidate -> existingSessions.stream().noneMatch(session ->
                         reservesSpace(session, candidate.id()) || session.occupiesSpace(candidate.id())))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("No parking space available"));
+                .orElseThrow(() -> new IllegalStateException("No available parking space matches the request"));
 
         long sessionId = sessions.nextId();
-        sessions.save(new ParkingSession(sessionId, plate, space.id(), at, user));
+        sessions.save(new ParkingSession(sessionId, space.id(), at, user, request));
         return sessionId;
+    }
+
+    private boolean matchesRequest(ParkingSpace space, ParkingRequest request, UserType userType) {
+        if (space.vehicleType() != request.vehicleType()
+                || (request.needsCharging() && !space.hasCharger())
+                || space.accessible() != request.needsAccessibleSpace()) {
+            return false;
+        }
+
+        // Exactly three days is a short stay. Longer stays use only the long-term section.
+        boolean longStay = request.intendedStay().compareTo(LONG_STAY_THRESHOLD) > 0;
+        if (longStay) {
+            return space.category() == SpaceCategory.LONG_TERM;
+        }
+
+        // Large vehicles use commercial spaces for short stays. Staff may also use general-use spaces.
+        if (request.vehicleType() == VehicleType.LARGE_VEHICLE) {
+            return space.category() == SpaceCategory.COMMERCIAL;
+        }
+        return switch (space.category()) {
+            case GENERAL_USE -> true;
+            case AIRPORT_EMPLOYEE -> userType == UserType.AIRPORT_EMPLOYEE;
+            case AIRLINE_STAFF -> userType == UserType.AIRLINE_STAFF;
+            case COMMERCIAL, LONG_TERM -> false;
+        };
     }
 
     public synchronized void confirmEntry(long sessionId, Instant at) {

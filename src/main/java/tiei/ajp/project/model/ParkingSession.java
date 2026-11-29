@@ -28,7 +28,7 @@ public class ParkingSession {
     }
 
     private final long id;
-    private final String plate;
+    private final ParkingRequest request;
     private final Long userId;
     private final UserType userType;
     private final long spaceId;      // ID of the assigned space
@@ -47,8 +47,12 @@ public class ParkingSession {
     }
 
     public ParkingSession(long id, String plate, long spaceId, Instant reservedAt, ParkingUser user) {
+        this(id, spaceId, reservedAt, user, new ParkingRequest(plate));
+    }
+
+    public ParkingSession(long id, long spaceId, Instant reservedAt, ParkingUser user, ParkingRequest request) {
         this.id = id;
-        this.plate = Objects.requireNonNull(plate);
+        this.request = Objects.requireNonNull(request);
         // Keep the type used for this visit even if the account changes later.
         this.userId = user == null ? null : user.id();
         this.userType = user == null ? UserType.OCCASIONAL : user.type();
@@ -166,10 +170,16 @@ public class ParkingSession {
     }
 
     public String plate() {
-        return plate;
+        return request.licensePlate();
     }
 
-    /** Returns the account ID, or null for a visit without an account. */
+    public ParkingRequest request() {
+        return request;
+    }
+
+    /**
+     * Returns the account ID, or null for a visit without an account.
+     */
     public Long userId() {
         return userId;
     }

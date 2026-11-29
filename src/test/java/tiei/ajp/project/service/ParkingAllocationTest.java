@@ -1,0 +1,195 @@
+/*
+ * Group members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
+package tiei.ajp.project.service;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tiei.ajp.project.model.ParkingRequest;
+import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.model.ParkingSpace;
+import tiei.ajp.project.model.ParkingUser;
+import tiei.ajp.project.model.SpaceCategory;
+import tiei.ajp.project.model.UserType;
+import tiei.ajp.project.model.VehicleType;
+import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ParkingAllocationTest {
+    private static final Instant ENTRY_TIME = Instant.parse("2026-11-29T08:00:00Z");
+    private static final Duration ONE_HOUR = Duration.ofHours(1);
+
+    private final InMemoryParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
+
+    @Test
+    @DisplayName("A motorcycle skips car spaces, and its request is kept for the visit")
+    void matchesVehicleTypeAndStoresRequest() {
+        ParkingService parking = parking(new ParkingSpace(1L, "A-1"),
+                new ParkingSpace(2L, "A-2", SpaceCategory.GENERAL_USE, VehicleType.MOTORCYCLE, false, false));
+        ParkingRequest request = new ParkingRequest(" bike-123 ", VehicleType.MOTORCYCLE, ONE_HOUR,
+                false, false, false);
+
+        ParkingSession session = session(parking.reserveSpaceForRequest(request, null, ENTRY_TIME));
+
+        assertEquals(2L, session.spaceId());
+        assertEquals("BIKE-123", session.plate());
+        assertEquals(VehicleType.MOTORCYCLE, session.request().vehicleType());
+        assertEquals(ONE_HOUR, session.request().intendedStay());
+        assertEquals(UserType.OCCASIONAL, session.userType());
+        assertNull(session.userId());
+    }
+
+    @Test
+    @DisplayName("A failed charging request leaves no session and can be retried")
+    void chargingRequestCannotUseAPlainSpace() {
+        ParkingService parking = parking(new ParkingSpace(1L, "A-1"),
+                new ParkingSpace(2L, "A-2", SpaceCategory.GENERAL_USE, VehicleType.CAR, true, false));
+        ParkingRequest charging = new ParkingRequest("EV-123", VehicleType.CAR, ONE_HOUR, true, false, false);
+        ParkingRequest nextCharging = new ParkingRequest("EV-456", VehicleType.CAR, ONE_HOUR, true, false, false);
+
+        assertEquals(2L, session(parking.reserveSpaceForRequest(charging, null, ENTRY_TIME)).spaceId());
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> parking.reserveSpaceForRequest(nextCharging, null, ENTRY_TIME));
+        assertEquals("No available parking space matches the request", failure.getMessage());
+        assertEquals(1, sessions.findAll().size());
+        assertEquals(1L, session(parking.reserveSpace("EV-456", ENTRY_TIME)).spaceId());
+    }
+
+    @Test
+    @DisplayName("A verified accessible charging request requires both features on the same space")
+    void matchesBothAccessibleAndChargingRequirements() {
+        ParkingService parking = parking(
+                new ParkingSpace(1L, "A-1", SpaceCategory.GENERAL_USE, VehicleType.CAR, true, false),
+                new ParkingSpace(2L, "A-2", SpaceCategory.GENERAL_USE, VehicleType.CAR, false, true),
+                new ParkingSpace(3L, "A-3", SpaceCategory.GENERAL_USE, VehicleType.CAR, true, true));
+        ParkingRequest request = new ParkingRequest("EV-123", VehicleType.CAR, ONE_HOUR, true, true, true);
+
+        assertEquals(3L, session(parking.reserveSpaceForRequest(request, null, ENTRY_TIME)).spaceId());
+    }
+
+    @Test
+    @DisplayName("Accessible spaces are reserved for drivers with a verified need")
+    void protectsAccessibleSpaces() {
+        ParkingService parking = parking(
+                new ParkingSpace(1L, "A-1", SpaceCategory.GENERAL_USE, VehicleType.CAR, false, true),
+                new ParkingSpace(2L, "A-2"));
+        ParkingRequest unverified = new ParkingRequest("CAR-123", VehicleType.CAR, ONE_HOUR, false, true, false);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> parking.reserveSpaceForRequest(unverified, null, ENTRY_TIME));
+        assertTrue(sessions.findAll().isEmpty());
+        assertEquals(2L, session(parking.reserveSpace("CAR-123", ENTRY_TIME)).spaceId());
+    }
+
+    @Test
+    @DisplayName("Each staff-only category is exclusive to the matching account type")
+    void checksStaffPermissions() {
+        ParkingService parking = parking(
+                new ParkingSpace(1L, "A-1", SpaceCategory.AIRPORT_EMPLOYEE, VehicleType.CAR, false, false),
+                new ParkingSpace(2L, "A-2", SpaceCategory.AIRLINE_STAFF, VehicleType.CAR, false, false),
+                new ParkingSpace(3L, "A-3"));
+        ParkingUser subscriber = new ParkingUser(1L, "Demo Subscriber", UserType.SUBSCRIBER);
+        ParkingUser airlineStaff = new ParkingUser(2L, "Demo Airline Staff", UserType.AIRLINE_STAFF);
+        ParkingUser airportEmployee = new ParkingUser(3L, "Demo Airport Employee", UserType.AIRPORT_EMPLOYEE);
+
+        assertEquals(3L, session(parking.reserveSpace("VISITOR", ENTRY_TIME)).spaceId());
+        // Even when general parking is full, a subscriber cannot take a staff-only space.
+        assertThrows(IllegalStateException.class, () -> parking.reserveSpace("SUBSCRIBER", subscriber, ENTRY_TIME));
+        assertEquals(2L, session(parking.reserveSpace("AIRLINE", airlineStaff, ENTRY_TIME)).spaceId());
+        assertEquals(1L, session(parking.reserveSpace("AIRPORT", airportEmployee, ENTRY_TIME)).spaceId());
+    }
+
+    @Test
+    @DisplayName("Exactly three days uses regular parking, and any longer stay uses long-term parking")
+    void appliesStrictLongTermThreshold() {
+        ParkingService parking = parking(
+                new ParkingSpace(1L, "A-1", SpaceCategory.LONG_TERM, VehicleType.CAR, false, false),
+                new ParkingSpace(2L, "A-2"), new ParkingSpace(3L, "A-3"));
+        Duration threshold = Duration.ofDays(3);
+        ParkingRequest shortStay = new ParkingRequest("SHORT", VehicleType.CAR, threshold, false, false, false);
+        ParkingRequest longStay = new ParkingRequest("LONG", VehicleType.CAR, threshold.plusSeconds(1),
+                false, false, false);
+        ParkingRequest anotherLongStay = new ParkingRequest("OTHER", VehicleType.CAR, threshold.plusDays(1),
+                false, false, false);
+
+        assertEquals(2L, session(parking.reserveSpaceForRequest(shortStay, null, ENTRY_TIME)).spaceId());
+        assertEquals(1L, session(parking.reserveSpaceForRequest(longStay, null, ENTRY_TIME)).spaceId());
+        assertThrows(IllegalStateException.class,
+                () -> parking.reserveSpaceForRequest(anotherLongStay, null, ENTRY_TIME));
+    }
+
+    @Test
+    @DisplayName("A large vehicle uses commercial parking for short stays and a large long-term space for long stays")
+    void allocatesLargeVehiclesByStayLength() {
+        ParkingService parking = parking(
+                new ParkingSpace(1L, "A-1", SpaceCategory.LONG_TERM, VehicleType.CAR, false, false),
+                new ParkingSpace(2L, "A-2", SpaceCategory.LONG_TERM, VehicleType.LARGE_VEHICLE, false, false),
+                new ParkingSpace(3L, "A-3", SpaceCategory.COMMERCIAL, VehicleType.LARGE_VEHICLE, false, false));
+        ParkingRequest shortStay = new ParkingRequest("TRUCK-1", VehicleType.LARGE_VEHICLE,
+                ONE_HOUR, false, false, false);
+        ParkingRequest longStay = new ParkingRequest("TRUCK-2", VehicleType.LARGE_VEHICLE,
+                Duration.ofDays(4), false, false, false);
+
+        assertEquals(3L, session(parking.reserveSpaceForRequest(shortStay, null, ENTRY_TIME)).spaceId());
+        assertEquals(2L, session(parking.reserveSpaceForRequest(longStay, null, ENTRY_TIME)).spaceId());
+    }
+
+    @Test
+    @DisplayName("Transport operators may request up to 24 hours per visit")
+    void checksTransportOperatorStayLimit() {
+        ParkingService parking = parking(new ParkingSpace(1L, "A-1", SpaceCategory.COMMERCIAL,
+                VehicleType.LARGE_VEHICLE, false, false));
+        ParkingUser operator = new ParkingUser(1L, "Demo Shuttle Company", UserType.TRANSPORT_OPERATOR);
+        ParkingRequest tooLong = new ParkingRequest("BUS-1", VehicleType.LARGE_VEHICLE,
+                Duration.ofHours(24).plusSeconds(1), false, false, false);
+        ParkingRequest allowed = new ParkingRequest("BUS-1", VehicleType.LARGE_VEHICLE,
+                Duration.ofHours(24), false, false, false);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> parking.reserveSpaceForRequest(tooLong, operator, ENTRY_TIME));
+        ParkingSession session = session(parking.reserveSpaceForRequest(allowed, operator, ENTRY_TIME));
+        assertEquals(1L, session.spaceId());
+        assertEquals(UserType.TRANSPORT_OPERATOR, session.userType());
+    }
+
+    @Test
+    @DisplayName("The same plate cannot create a second active session through a different reservation method")
+    void preservesDuplicatePlateCheckAcrossEntryPoints() {
+        ParkingService parking = parking(new ParkingSpace(1L, "A-1"), new ParkingSpace(2L, "A-2"));
+        parking.reserveSpace("CAR-123", ENTRY_TIME);
+
+        assertThrows(IllegalStateException.class,
+                () -> parking.reserveSpaceForRequest(new ParkingRequest(" car-123 "), null, ENTRY_TIME));
+        assertEquals(1, sessions.findAll().size());
+    }
+
+    @Test
+    @DisplayName("A parking request requires a plate and a positive intended stay")
+    void rejectsInvalidRequestDetails() {
+        assertThrows(IllegalArgumentException.class, () -> new ParkingRequest(" "));
+        assertThrows(IllegalArgumentException.class, () -> new ParkingRequest("CAR-123", VehicleType.CAR,
+                Duration.ZERO, false, false, false));
+        assertThrows(IllegalArgumentException.class, () -> new ParkingRequest("CAR-123", VehicleType.CAR,
+                Duration.ofMinutes(-1), false, false, false));
+    }
+
+    private ParkingService parking(ParkingSpace... spaces) {
+        return new ParkingService(List.of(spaces), sessions);
+    }
+
+    private ParkingSession session(long sessionId) {
+        return sessions.findById(sessionId).orElseThrow();
+    }
+}
