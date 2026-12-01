@@ -31,3 +31,32 @@ java -cp target/classes tiei.ajp.project.Main
 | 历史统计 | Select a day or month and query parking starts, occupancy by hour, and average travel times for this run. A vehicle that moves between spaces contributes a parking start at each actual space. |
 
 The bundled [layout.csv](src/main/resources/layout.csv) defines the zones, service halls, lanes and space types. To use a different layout, pass `-Dparking.layout=/path/to/layout.csv` before `-cp` in the launch command. Allocation uses the existing parking service's eligibility rules. Zone colors show occupancy thresholds at 80% and 90%. Lane pressure is estimated from session activity. Automatic vehicle arrivals and device shutdowns are outside the current service interface.
+A Java 25 prototype for an airport parking facility. The current implementation uses in-memory repositories, and JUnit tests simulate vehicle and patrol events.
+
+## Current features
+
+- **Space allocation** matches vehicle type, user category, expected stay, charging needs, and accessibility requirements.
+- **Parking lifecycle** tracks reservation, entry, actual occupancy, departure from the space, simulated payment, and exit. Billable duration counts time spent in a space.
+- **Wrong-space parking** records actual occupancy, assigns available patrol officers, and handles move deadlines, fines, and manual review.
+
+## Run the tests
+
+With JDK 25 and Maven installed, run this command from the project root:
+
+```sh
+mvn test
+```
+
+The tests run with in-memory data and require only the Java and Maven setup.
+
+## Planned work
+
+- Load the initial airport layout from JSON and simulation settings from a `.properties` file.
+- Add destination-based allocation, device simulation, and a Swing control center.
+- Persist records in MySQL through JDBC, using custom Java annotations to simplify table and column mapping.
+
+## Group 1
+
+- 2026248015 Lin Xiaoyi
+- 2026248027 Ren Zongxuan
+- 2026248068 Tang Chuanyue
