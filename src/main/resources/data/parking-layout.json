@@ -4,6 +4,13 @@
     "code": "SIM-AIRPORT-01",
     "name": "Simulation Airport 1"
   },
+  "spaceCategoryPercentagesPerZone": {
+    "GENERAL_USE": 60,
+    "AIRPORT_EMPLOYEE": 15,
+    "AIRLINE_STAFF": 10,
+    "COMMERCIAL": 5,
+    "LONG_TERM": 10
+  },
   "map": {
     "orientation": "north-up",
     "hallOrder": ["H1", "H2", "H3", "H4", "H5", "H6"],
