@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "airport": {
+    "code": "SIM-AIRPORT-01",
+    "name": "Simulation Airport 1"
+  },
+  "map": {
+    "orientation": "north-up",
+    "hallOrder": ["H1", "H2", "H3", "H4", "H5", "H6"],
+    "zoneOrder": ["A", "B", "C"],
+    "hallRow": "north",
+    "zoneRow": "south",
+    "mainRoad": {
+      "orientation": "east-west",
+      "side": "south-of-zones",
+      "connectsZones": ["A", "B", "C"],
+      "bidirectional": true
+    }
+  },
+  "halls": [
+    { "id": 1, "code": "H1", "order": 1 },
+    { "id": 2, "code": "H2", "order": 2 },
+    { "id": 3, "code": "H3", "order": 3 },
+    { "id": 4, "code": "H4", "order": 4 },
+    { "id": 5, "code": "H5", "order": 5 },
+    { "id": 6, "code": "H6", "order": 6 }
+  ],
+  "zones": [
+    {
+      "id": 1,
+      "code": "A",
+      "order": 1,
+      "hallIds": [1, 2],
+      "walls": {
+        "back": true,
+        "front": true,
+        "frontRoadOpenings": true
+      },
+      "internalRoads": {
+        "betweenBlockRows": true,
+        "betweenBlockColumns": true
+      },
+      "blocks": [
+        { "code": "A-01", "row": 1, "column": 1, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "A-02", "row": 1, "column": 2, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "A-03", "row": 2, "column": 1, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "A-04", "row": 2, "column": 2, "aisleCount": 5, "spacesPerSide": 10 }
+      ]
+    },
+    {
+      "id": 2,
+      "code": "B",
+      "order": 2,
+      "hallIds": [3, 4],
+      "walls": {
+        "back": true,
+        "front": true,
+        "frontRoadOpenings": true
+      },
+      "internalRoads": {
+        "betweenBlockRows": true,
+        "betweenBlockColumns": true
+      },
+      "blocks": [
+        { "code": "B-01", "row": 1, "column": 1, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "B-02", "row": 1, "column": 2, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "B-03", "row": 2, "column": 1, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "B-04", "row": 2, "column": 2, "aisleCount": 5, "spacesPerSide": 10 }
+      ]
+    },
+    {
+      "id": 3,
+      "code": "C",
+      "order": 3,
+      "hallIds": [5, 6],
+      "walls": {
+        "back": true,
+        "front": true,
+        "frontRoadOpenings": true
+      },
+      "internalRoads": {
+        "betweenBlockRows": true,
+        "betweenBlockColumns": true
+      },
+      "blocks": [
+        { "code": "C-01", "row": 1, "column": 1, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "C-02", "row": 1, "column": 2, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "C-03", "row": 2, "column": 1, "aisleCount": 5, "spacesPerSide": 10 },
+        { "code": "C-04", "row": 2, "column": 2, "aisleCount": 5, "spacesPerSide": 10 }
+      ]
+    }
+  ],
+  "gates": [
+    { "id": 1, "code": "G1", "relativePosition": { "side": "west", "nearZone": "A" } },
+    { "id": 2, "code": "G2", "relativePosition": { "side": "front", "nearZone": "A" } },
+    { "id": 3, "code": "G3", "relativePosition": { "side": "front", "nearZone": "B" } },
+    { "id": 4, "code": "G4", "relativePosition": { "side": "front", "nearZone": "C" } },
+    { "id": 5, "code": "G5", "relativePosition": { "side": "east", "nearZone": "C" } }
+  ]
+}
