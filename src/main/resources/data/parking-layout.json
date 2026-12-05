@@ -22,6 +22,27 @@
       "LARGE_VEHICLE": 25
     }
   },
+  "chargingSpaces": {
+    "percentagePerZone": 20,
+    "allocationOrder": ["category", "vehicleType"],
+    "rounding": "largest-remainder",
+    "placementPreferences": {
+      "generalUseCars": "distribute-across-blocks",
+      "largeVehicles": "near-aisle-entrances",
+      "allowBetweenBackToBackRows": true
+    }
+  },
+  "accessibleSpaces": {
+    "percentagePerZone": 5,
+    "vehicleType": "CAR",
+    "categoryPercentages": {
+      "GENERAL_USE": 80,
+      "AIRPORT_EMPLOYEE": 20
+    },
+    "chargingOverlapPercentage": 25,
+    "rounding": "largest-remainder",
+    "placementPreference": "near-hall-walking-entrances"
+  },
   "map": {
     "orientation": "north-up",
     "hallOrder": ["H1", "H2", "H3", "H4", "H5", "H6"],
