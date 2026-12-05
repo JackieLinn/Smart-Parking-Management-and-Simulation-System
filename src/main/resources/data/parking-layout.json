@@ -11,6 +11,17 @@
     "COMMERCIAL": 5,
     "LONG_TERM": 10
   },
+  "vehicleTypePercentagesByCategory": {
+    "GENERAL_USE": {
+      "CAR": 80,
+      "MOTORCYCLE": 20
+    },
+    "LONG_TERM": {
+      "CAR": 50,
+      "MOTORCYCLE": 25,
+      "LARGE_VEHICLE": 25
+    }
+  },
   "map": {
     "orientation": "north-up",
     "hallOrder": ["H1", "H2", "H3", "H4", "H5", "H6"],
