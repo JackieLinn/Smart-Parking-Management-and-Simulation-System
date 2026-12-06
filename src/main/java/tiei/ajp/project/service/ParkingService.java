@@ -7,6 +7,7 @@
 
 package tiei.ajp.project.service;
 
+import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingRequest;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
@@ -38,6 +39,16 @@ public class ParkingService {
     private final List<ParkingSpace> spaces;
     private final ParkingSessionRepository sessions;
     private final WrongParkingService wrongParking;
+
+    public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions) {
+        this(layout.spaces(), sessions);
+    }
+
+    public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions,
+                          SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
+                          Duration moveGracePeriod, BigDecimal wrongParkingFine) {
+        this(layout.spaces(), sessions, incidents, officers, moveGracePeriod, wrongParkingFine);
+    }
 
     public ParkingService(List<ParkingSpace> spaces, ParkingSessionRepository sessions) {
         this(spaces, sessions, new InMemorySecurityIncidentRepository(), List.of(),

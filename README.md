@@ -15,8 +15,7 @@ With only JDK 25, the same application can be built and launched from a macOS or
 
 ```sh
 mkdir -p target/classes
-find src/main/java -name '*.java' > target/sources.list
-javac -encoding UTF-8 -d target/classes @target/sources.list
+javac -encoding UTF-8 -sourcepath src/main/java -d target/classes src/main/java/tiei/ajp/project/Main.java
 cp src/main/resources/layout.csv target/classes/
 java -cp target/classes tiei.ajp.project.Main
 ```
