@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -42,6 +42,12 @@ public class SecurityIncident {
         this.detectedAt = Objects.requireNonNull(detectedAt);
     }
 
+    /**
+     * Dispatches an available patrol officer to the queued incident.
+     *
+     * @param officerId the ID of the available patrol officer
+     * @param at        the timestamp of the event or operation
+     */
     public void assign(long officerId, Instant at) {
         if (status() != Status.QUEUED || at.isBefore(detectedAt)) {
             throw new IllegalStateException("Incident is not ready for dispatch");
@@ -49,6 +55,12 @@ public class SecurityIncident {
         assignment = new PatrolAssignment(officerId, at);
     }
 
+    /**
+     * Records the officer's report and starts the move deadline after the driver is notified.
+     *
+     * @param message     the patrol report
+     * @param gracePeriod the time allowed to move after driver notification
+     */
     public void report(PatrolMessage message, Duration gracePeriod) {
         if (!isOpen() || assignment == null || assignment.officerId() != message.officerId()) {
             throw new IllegalStateException("Officer does not have an active assignment for this incident");
@@ -71,20 +83,40 @@ public class SecurityIncident {
         messages.add(message);
     }
 
+    /**
+     * Updates the observed space while keeping the open incident.
+     *
+     * @param spaceId the parking space ID
+     */
     public void observeAnotherWrongSpace(long spaceId) {
         lastWrongSpaceId = spaceId;
     }
 
+    /**
+     * Checks that the driver was notified and no manual review takes precedence.
+     *
+     * @return whether the incident can be fined automatically
+     */
     public boolean allowsAutomaticFine() {
         return isOpen() && moveDeadline != null && !reviewRequired && !reviewed;
     }
 
+    /**
+     * Records a fine if the incident does not already have one.
+     *
+     * @param reason the reason for issuing the fine
+     * @param amount the fine amount
+     * @param at     the timestamp of the event or operation
+     */
     public void issueFine(Fine.Reason reason, BigDecimal amount, Instant at) {
         if (fine == null) {
             fine = new Fine(id, reason, amount, at);
         }
     }
 
+    /**
+     * Marks an open incident for manual review.
+     */
     public void requestReview() {
         if (!isOpen()) {
             throw new IllegalStateException("Incident has already closed");
@@ -92,6 +124,13 @@ public class SecurityIncident {
         reviewRequired = true;
     }
 
+    /**
+     * Applies the review decision by confirming or removing the fine.
+     *
+     * @param upholdFine whether the review confirms that a fine is due
+     * @param amount     the fine amount
+     * @param at         the timestamp of the event or operation
+     */
     public void completeReview(boolean upholdFine, BigDecimal amount, Instant at) {
         if (!reviewRequired) {
             throw new IllegalStateException("Incident is not awaiting review");
@@ -105,6 +144,12 @@ public class SecurityIncident {
         reviewed = true;
     }
 
+    /**
+     * Records the incident outcome and completes any outstanding patrol assignment.
+     *
+     * @param corrected whether the vehicle returned to its assigned space
+     * @param at        the timestamp of the event or operation
+     */
     public void close(boolean corrected, Instant at) {
         this.corrected = corrected;
         closedAt = at;
@@ -113,6 +158,11 @@ public class SecurityIncident {
         }
     }
 
+    /**
+     * Derives the current status from dispatch, notification, review, and closure.
+     *
+     * @return the current incident status
+     */
     public Status status() {
         if (reviewRequired) {
             return Status.REVIEW_REQUIRED;
@@ -126,46 +176,101 @@ public class SecurityIncident {
         return assignment == null ? Status.QUEUED : Status.ASSIGNED;
     }
 
+    /**
+     * Checks whether a closing time has been recorded.
+     *
+     * @return whether the incident is still open
+     */
     public boolean isOpen() {
         return closedAt == null;
     }
 
+    /**
+     * Identifies the incident.
+     *
+     * @return the incident ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Identifies the parking visit involved in the incident.
+     *
+     * @return the parking session ID
+     */
     public long sessionId() {
         return sessionId;
     }
 
+    /**
+     * Identifies the space the vehicle should have used.
+     *
+     * @return the assigned space ID
+     */
     public long assignedSpaceId() {
         return assignedSpaceId;
     }
 
+    /**
+     * Identifies the most recent wrong space observed for the incident.
+     *
+     * @return the observed wrong space ID
+     */
     public long lastWrongSpaceId() {
         return lastWrongSpaceId;
     }
 
+    /**
+     * Provides the time of the first wrong-space observation.
+     *
+     * @return the incident detection time
+     */
     public Instant detectedAt() {
         return detectedAt;
     }
 
+    /**
+     * Provides the dispatch information for this incident.
+     *
+     * @return the patrol assignment, or {@code null} before dispatch
+     */
     public PatrolAssignment assignment() {
         return assignment;
     }
 
+    /**
+     * Lists reports in the order they were accepted.
+     *
+     * @return a snapshot of the patrol reports
+     */
     public List<PatrolMessage> messages() {
         return List.copyOf(messages);
     }
 
+    /**
+     * Provides the deadline established when the driver was told to move.
+     *
+     * @return the deadline, or {@code null} before driver notification
+     */
     public Instant moveDeadline() {
         return moveDeadline;
     }
 
+    /**
+     * Provides the time the incident was closed.
+     *
+     * @return the closure time, or {@code null} while open
+     */
     public Instant closedAt() {
         return closedAt;
     }
 
+    /**
+     * Provides the fine currently associated with the incident.
+     *
+     * @return the recorded fine, or {@code null} if there is none
+     */
     public Fine fine() {
         return fine;
     }

@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -16,8 +16,10 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-/** Converts zone quotas into whole spaces using deterministic largest-remainder rounding. */
-class SpaceAllocationRules {
+/**
+ * Converts zone quotas into whole spaces using deterministic largest-remainder rounding.
+ */
+public class SpaceAllocationRules {
     private final Map<SpaceCategory, Integer> categoryPercentages;
     private final Map<SpaceCategory, Map<VehicleType, Integer>> vehiclePercentages;
     private final int chargingPercentage;
@@ -67,10 +69,17 @@ class SpaceAllocationRules {
         LayoutJson distribution = accessible.field("categoryPercentages");
         accessibleCategories = ParkingLayoutLoader.percentages(distribution, SpaceCategory.class);
         distribution.require(accessibleCategories.keySet().stream().allMatch(category ->
-                category == SpaceCategory.GENERAL_USE || category == SpaceCategory.AIRPORT_EMPLOYEE),
+                        category == SpaceCategory.GENERAL_USE || category == SpaceCategory.AIRPORT_EMPLOYEE),
                 "accessible spaces require general-use or airport employee car spaces");
     }
 
+    /**
+     * Calculates and validates category, vehicle, and facility counts for a zone.
+     *
+     * @param capacity the total number of spaces generated for the zone
+     * @param zoneCode the configured zone code
+     * @return the nonempty quotas for the zone
+     */
     List<Quota> quotas(int capacity, String zoneCode) {
         Map<SpaceCategory, Integer> categoryCounts = distribute(capacity, categoryPercentages, SpaceCategory.class);
         Map<SpaceCategory, Integer> chargingCounts = distribute(applyPercent(capacity, chargingPercentage),
@@ -102,10 +111,26 @@ class SpaceAllocationRules {
         return quotas;
     }
 
+    /**
+     * Converts a percentage into a whole-space count, rounding halves up.
+     *
+     * @param total   the number of spaces being allocated
+     * @param percent the percentage of those spaces to allocate
+     * @return the rounded count
+     */
     private static int applyPercent(int total, int percent) {
         return (int) ((total * (long) percent + 50) / 100);
     }
 
+    /**
+     * Apportions a total by weight using largest-remainder rounding and enum order for ties.
+     *
+     * @param <E>     the enum type used for allocation keys
+     * @param total   the number of spaces being allocated
+     * @param weights the relative weights for the allocation
+     * @param type    the enum class defining the supported keys
+     * @return the allocated counts by enum value
+     */
     private static <E extends Enum<E>> Map<E, Integer> distribute(int total, Map<E, Integer> weights, Class<E> type) {
         long weightSum = weights.values().stream().mapToLong(Integer::longValue).sum();
         Map<E, Integer> result = new EnumMap<>(type);
@@ -126,7 +151,7 @@ class SpaceAllocationRules {
         return result;
     }
 
-    static class Quota {
+    public static class Quota {
         final SpaceCategory category;
         final VehicleType vehicle;
         final int count;

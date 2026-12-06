@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -57,30 +57,65 @@ public class ParkingSpace {
         this.accessible = accessible;
     }
 
+    /**
+     * Identifies the parking space in the inventory.
+     *
+     * @return the space ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Provides the identifier shown to drivers and operators.
+     *
+     * @return the space code
+     */
     public String code() {
         return code;
     }
 
+    /**
+     * Identifies the aisle that provides access to the space.
+     *
+     * @return the aisle ID, or {@code null} for a standalone space
+     */
     public Long aisleId() {
         return aisleId;
     }
 
+    /**
+     * Provides the use category checked during allocation.
+     *
+     * @return the space category
+     */
     public SpaceCategory category() {
         return category;
     }
 
+    /**
+     * Provides the vehicle type the space is designed for.
+     *
+     * @return the accepted vehicle type
+     */
     public VehicleType vehicleType() {
         return vehicleType;
     }
 
+    /**
+     * Reports whether the space has a charging facility.
+     *
+     * @return whether charging is available
+     */
     public boolean hasCharger() {
         return hasCharger;
     }
 
+    /**
+     * Reports whether the space is designated as accessible.
+     *
+     * @return whether the space is designated for accessible parking
+     */
     public boolean accessible() {
         return accessible;
     }

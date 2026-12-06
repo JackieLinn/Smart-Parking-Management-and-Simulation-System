@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -30,14 +30,29 @@ public class ParkingZone {
         }
     }
 
+    /**
+     * Identifies the zone in the layout.
+     *
+     * @return the zone ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Provides the zone's display code.
+     *
+     * @return the configured zone code
+     */
     public String code() {
         return code;
     }
 
+    /**
+     * Lists the halls served by the zone.
+     *
+     * @return the unmodifiable list of hall codes
+     */
     public List<String> hallCodes() {
         return hallCodes;
     }

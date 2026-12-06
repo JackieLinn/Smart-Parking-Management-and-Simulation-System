@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -26,14 +26,29 @@ public class ParkingUser {
         this.type = Objects.requireNonNull(type, "User type is required");
     }
 
+    /**
+     * Identifies the registered parking account.
+     *
+     * @return the account ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Provides the name shown for the person or company.
+     *
+     * @return the account display name
+     */
     public String displayName() {
         return displayName;
     }
 
+    /**
+     * Provides the category used to determine parking privileges.
+     *
+     * @return the account's user type
+     */
     public UserType type() {
         return type;
     }

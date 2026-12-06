@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -15,7 +15,12 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class MainTest {
+public class MainTest {
+    /**
+     * Verifies that startup explains the desktop requirement and exits successfully in headless mode.
+     *
+     * @throws Exception if the test process cannot be started or read
+     */
     @Test
     void headlessLaunchExplainsTheDesktopRequirement() throws Exception {
         var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();

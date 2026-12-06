@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -23,7 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class ParkingFlowTest {
+public class ParkingFlowTest {
+    /**
+     * Verifies reservation, parking duration, space reuse, payment, and exit for a normal visit.
+     */
     @Test
     void vehicleReservesParksPaysAndExits() {
         // Set up two spaces and use fixed timestamps to simulate device events.

@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -33,16 +33,24 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ConfiguredParkingFlowTest {
+public class ConfiguredParkingFlowTest {
     private static final Instant START = Instant.parse("2026-12-06T08:00:00Z");
     private final InMemoryParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
     private ParkingLayout layout;
 
+    /**
+     * Loads the bundled layout before each parking scenario.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @BeforeEach
     void loadConfiguredAirport() throws IOException {
         layout = ParkingLayoutLoader.loadDefault();
     }
 
+    /**
+     * Verifies a full visit and reuse of a space generated from the configuration.
+     */
     @Test
     void configuredSpaceSupportsTheFullParkingLifecycleAndCanBeAllocatedAgain() {
         ParkingService parking = new ParkingService(layout, sessions);
@@ -63,6 +71,9 @@ class ConfiguredParkingFlowTest {
         assertEquals(ParkingSession.Status.EXITED, session(visit).status());
     }
 
+    /**
+     * Verifies vehicle and facility eligibility against the generated inventory.
+     */
     @Test
     void existingEligibilityRulesUseFeaturesFromTheGeneratedInventory() {
         ParkingService parking = new ParkingService(layout, sessions);
@@ -90,6 +101,9 @@ class ConfiguredParkingFlowTest {
         assertEquals(3, sessions.findAll().size());
     }
 
+    /**
+     * Verifies cross-zone wrong parking, patrol notification, correction, and the resulting fine.
+     */
     @Test
     void wrongParkingAcrossZonesUsesTheSameInventoryAndPreservesThePatrolWorkflow() {
         ParkingService parking = new ParkingService(layout, sessions, new InMemorySecurityIncidentRepository(),
@@ -121,15 +135,33 @@ class ConfiguredParkingFlowTest {
         assertEquals(ParkingSession.Status.EXITED, session(visit).status());
     }
 
+    /**
+     * Reads the persisted state of the test visit.
+     *
+     * @param visit the ID of the visit created by the test
+     * @return the stored parking session
+     */
     private ParkingSession session(long visit) {
         return sessions.findById(visit).orElseThrow();
     }
 
+    /**
+     * Looks up the generated space assigned to the visit.
+     *
+     * @param visit the ID of the visit created by the test
+     * @return the assigned space
+     */
     private ParkingSpace allocated(long visit) {
         return layout.spaces().stream().filter(space -> space.id() == session(visit).spaceId())
                 .findFirst().orElseThrow();
     }
 
+    /**
+     * Produces an event time relative to the test's start.
+     *
+     * @param minutes the number of minutes after the scenario begins
+     * @return the resulting event time
+     */
     private static Instant minutes(long minutes) {
         return START.plus(Duration.ofMinutes(minutes));
     }

@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -26,14 +26,29 @@ public class ParkingAisle {
         }
     }
 
+    /**
+     * Identifies the aisle within the layout.
+     *
+     * @return the aisle ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Identifies the zone containing this aisle.
+     *
+     * @return the parent zone ID
+     */
     public long zoneId() {
         return zoneId;
     }
 
+    /**
+     * Provides the display code for the aisle.
+     *
+     * @return the aisle code
+     */
     public String code() {
         return code;
     }

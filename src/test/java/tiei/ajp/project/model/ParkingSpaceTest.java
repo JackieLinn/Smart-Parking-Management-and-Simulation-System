@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -14,7 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ParkingSpaceTest {
+public class ParkingSpaceTest {
+    /**
+     * Verifies the defaults for an existing two-argument space constructor.
+     */
     @Test
     void existingConstructorCreatesAGeneralUseCarSpace() {
         ParkingSpace space = new ParkingSpace(101L, "B-X9");
@@ -25,6 +28,9 @@ class ParkingSpaceTest {
         assertFalse(space.accessible());
     }
 
+    /**
+     * Verifies that all five space categories can provide charging.
+     */
     @Test
     void everyCategorySupportsACharger() {
         for (SpaceCategory category : SpaceCategory.values()) {
@@ -36,6 +42,9 @@ class ParkingSpaceTest {
         }
     }
 
+    /**
+     * Verifies that both eligible categories support accessible spaces with chargers.
+     */
     @Test
     void generalUseAndAirportEmployeeSpacesCanBeAccessibleAndHaveACharger() {
         ParkingSpace general = new ParkingSpace(101L, "B-X9", SpaceCategory.GENERAL_USE, VehicleType.CAR, true, true);
@@ -48,6 +57,9 @@ class ParkingSpaceTest {
         assertTrue(employee.hasCharger());
     }
 
+    /**
+     * Verifies the supported vehicle types for general-use and long-term spaces.
+     */
     @Test
     void generalUseSupportsMotorcyclesAndLongTermSupportsAllVehicleTypes() {
         ParkingSpace motorcycleSpace = new ParkingSpace(101L, "B-X9", SpaceCategory.GENERAL_USE,
@@ -60,6 +72,9 @@ class ParkingSpaceTest {
         }
     }
 
+    /**
+     * Verifies that incompatible vehicle and accessibility settings are rejected.
+     */
     @Test
     void rejectsInvalidCategoryAndFeatureCombinations() {
         assertThrows(IllegalArgumentException.class, () -> new ParkingSpace(101L, "B-X9",

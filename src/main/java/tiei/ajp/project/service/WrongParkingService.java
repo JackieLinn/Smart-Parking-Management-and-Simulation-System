@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -43,6 +43,13 @@ public class WrongParkingService {
         this.fineAmount = fineAmount;
     }
 
+    /**
+     * Opens or updates an incident for a reported wrong-space occupancy.
+     *
+     * @param session the parking session
+     * @param spaceId the parking space ID
+     * @param at      the timestamp of the event or operation
+     */
     void observeWrongParking(ParkingSession session, long spaceId, Instant at) {
         SecurityIncident incident = openIncident(session.id());
         if (incident == null) {
@@ -55,6 +62,12 @@ public class WrongParkingService {
         dispatch(at);
     }
 
+    /**
+     * Checks the move deadline on the session's open incident.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
+     */
     void checkDeadline(long sessionId, Instant at) {
         SecurityIncident incident = openIncident(sessionId);
         if (incident != null) {
@@ -62,6 +75,12 @@ public class WrongParkingService {
         }
     }
 
+    /**
+     * Issues a fine when the move deadline has passed and automatic fines are allowed.
+     *
+     * @param incident the security incident
+     * @param at       the timestamp of the event or operation
+     */
     private void checkDeadline(SecurityIncident incident, Instant at) {
         // Leaving at the deadline counts as on time. Deadline checks and device events use the same simulated clock.
         if (incident.fine() == null && incident.allowsAutomaticFine() && at.isAfter(incident.moveDeadline())) {
@@ -70,6 +89,12 @@ public class WrongParkingService {
         }
     }
 
+    /**
+     * Saves the patrol report and dispatches any waiting incidents when an officer becomes available.
+     *
+     * @param incidentId the security incident ID
+     * @param message    the patrol report
+     */
     void report(long incidentId, PatrolMessage message) {
         SecurityIncident incident = requireIncident(incidentId);
         incident.report(message, gracePeriod);
@@ -77,6 +102,12 @@ public class WrongParkingService {
         dispatch(message.sentAt());
     }
 
+    /**
+     * Handles an unresolved incident when the vehicle reaches the exit.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
+     */
     void onExitArrival(long sessionId, Instant at) {
         SecurityIncident incident = openIncident(sessionId);
         if (incident != null && incident.fine() == null && incident.allowsAutomaticFine()) {
@@ -85,6 +116,13 @@ public class WrongParkingService {
         close(sessionId, false, at);
     }
 
+    /**
+     * Closes the open incident and makes its officer available for dispatch.
+     *
+     * @param sessionId the parking session ID
+     * @param corrected whether the vehicle returned to its assigned space
+     * @param at        the timestamp of the event or operation
+     */
     void close(long sessionId, boolean corrected, Instant at) {
         SecurityIncident incident = openIncident(sessionId);
         if (incident != null) {
@@ -94,12 +132,24 @@ public class WrongParkingService {
         }
     }
 
+    /**
+     * Marks an incident for manual occupancy review.
+     *
+     * @param incidentId the security incident ID
+     */
     void requestReview(long incidentId) {
         SecurityIncident incident = requireIncident(incidentId);
         incident.requestReview();
         incidents.save(incident);
     }
 
+    /**
+     * Saves the outcome of an occupancy review and checks the dispatch queue.
+     *
+     * @param incidentId the security incident ID
+     * @param upholdFine whether the review confirms that a fine is due
+     * @param at         the timestamp of the event or operation
+     */
     void completeReview(long incidentId, boolean upholdFine, Instant at) {
         SecurityIncident incident = requireIncident(incidentId);
         incident.completeReview(upholdFine, fineAmount, at);
@@ -107,15 +157,32 @@ public class WrongParkingService {
         dispatch(at);
     }
 
+    /**
+     * Checks for pending manual reviews for the session.
+     *
+     * @param sessionId the parking session ID
+     * @return whether a review still blocks settlement
+     */
     boolean needsReview(long sessionId) {
         return incidents.findAll().stream().anyMatch(incident -> incident.sessionId() == sessionId
                 && incident.status() == SecurityIncident.Status.REVIEW_REQUIRED);
     }
 
+    /**
+     * Lists recorded incidents, including closed ones.
+     *
+     * @return the incidents from the repository
+     */
     List<SecurityIncident> allIncidents() {
         return incidents.findAll();
     }
 
+    /**
+     * Adds the fines issued for the session.
+     *
+     * @param sessionId the parking session ID
+     * @return the total amount, or zero when there are no fines
+     */
     BigDecimal fineTotal(long sessionId) {
         return incidents.findAll().stream()
                 .filter(incident -> incident.sessionId() == sessionId && incident.fine() != null)
@@ -123,17 +190,34 @@ public class WrongParkingService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    /**
+     * Finds the session's current open incident.
+     *
+     * @param sessionId the parking session ID
+     * @return the open incident, or {@code null} if there is none
+     */
     private SecurityIncident openIncident(long sessionId) {
         return incidents.findAll().stream()
                 .filter(incident -> incident.sessionId() == sessionId && incident.isOpen())
                 .findFirst().orElse(null);
     }
 
+    /**
+     * Looks up a security incident by its identifier.
+     *
+     * @param incidentId the security incident ID
+     * @return the matching incident
+     */
     private SecurityIncident requireIncident(long incidentId) {
         return incidents.findAll().stream().filter(incident -> incident.id() == incidentId)
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown incident: " + incidentId));
     }
 
+    /**
+     * Assigns queued incidents to available officers in detection order.
+     *
+     * @param at the timestamp of the event or operation
+     */
     private void dispatch(Instant at) {
         List<SecurityIncident> current = incidents.findAll();
         Set<Long> busyOfficers = new HashSet<>();

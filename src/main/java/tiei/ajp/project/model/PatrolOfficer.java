@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -21,14 +21,29 @@ public class PatrolOfficer {
         this.name = name;
     }
 
+    /**
+     * Identifies the officer for dispatch and reporting.
+     *
+     * @return the officer ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Provides the officer's operational code.
+     *
+     * @return the officer code
+     */
     public String code() {
         return code;
     }
 
+    /**
+     * Provides the officer's display name.
+     *
+     * @return the officer name
+     */
     public String name() {
         return name;
     }

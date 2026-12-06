@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -49,26 +49,56 @@ public class ParkingRequest {
         this.hasAccessiblePermit = hasAccessiblePermit;
     }
 
+    /**
+     * Provides the normalized registration plate supplied at entry.
+     *
+     * @return the normalized plate
+     */
     public String licensePlate() {
         return licensePlate;
     }
 
+    /**
+     * Provides the vehicle type used for space matching.
+     *
+     * @return the requested vehicle type
+     */
     public VehicleType vehicleType() {
         return vehicleType;
     }
 
+    /**
+     * Provides the duration stated on entry.
+     *
+     * @return the intended stay
+     */
     public Duration intendedStay() {
         return intendedStay;
     }
 
+    /**
+     * Reports whether charging is required for allocation.
+     *
+     * @return whether the driver requested a charger
+     */
     public boolean needsCharging() {
         return needsCharging;
     }
 
+    /**
+     * Reports whether an accessible space is required for allocation.
+     *
+     * @return whether the driver requested an accessible space
+     */
     public boolean needsAccessibleSpace() {
         return needsAccessibleSpace;
     }
 
+    /**
+     * Reports whether eligibility to use accessible parking has been verified.
+     *
+     * @return whether the caller supplied a verified permit
+     */
     public boolean hasAccessiblePermit() {
         return hasAccessiblePermit;
     }

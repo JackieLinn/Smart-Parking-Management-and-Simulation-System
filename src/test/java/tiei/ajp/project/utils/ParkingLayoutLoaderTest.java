@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -36,13 +36,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ParkingLayoutLoaderTest {
+public class ParkingLayoutLoaderTest {
     private static final String RESOURCE = "/data/parking-layout.json";
     private static final double TOLERANCE = 0.000001;
 
     @TempDir
     Path directory;
 
+    /**
+     * Verifies that generated spaces have unique codes and valid layout relationships.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void generatesUniqueSpaceCodesWithZoneBlockAndAisleMembership() throws IOException {
         ParkingLayout layout = ParkingLayoutLoader.loadDefault();
@@ -78,6 +83,11 @@ class ParkingLayoutLoaderTest {
                 Collectors.counting())).values().stream().allMatch(count -> count == 20));
     }
 
+    /**
+     * Verifies the full category, vehicle, and facility quotas in each zone.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void allocatesCategoryVehicleAndFacilityQuotasIndependentlyInEveryZone() throws IOException {
         ParkingLayout layout = ParkingLayoutLoader.loadDefault();
@@ -108,6 +118,11 @@ class ParkingLayoutLoaderTest {
         }
     }
 
+    /**
+     * Verifies route estimates and rejection of unknown location identifiers.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void estimatesDrivingAndWalkingDistancesFromConfiguredDimensions() throws IOException {
         ParkingLayout layout = ParkingLayoutLoader.loadDefault();
@@ -134,6 +149,11 @@ class ParkingLayoutLoaderTest {
         assertThrows(IllegalArgumentException.class, () -> layout.positionOf(0));
     }
 
+    /**
+     * Verifies that an external layout changes capacity, dimensions, and distances.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void loadsExternalLayoutAndRecalculatesGeometryForNewBlockGrid() throws IOException {
         ObjectNode json = readTemplate();
@@ -157,6 +177,11 @@ class ParkingLayoutLoaderTest {
         assertEquals(173, layout.walkingDistanceFromZoneExitMeters("A", "H3"), TOLERANCE);
     }
 
+    /**
+     * Verifies deterministic IDs and placements after reordering block declarations.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void loadingIdenticalDataPreservesIdentifiersAndPlacementEvenIfBlockDeclarationsAreReordered() throws IOException {
         ObjectNode json = readTemplate();
@@ -178,6 +203,11 @@ class ParkingLayoutLoaderTest {
         }
     }
 
+    /**
+     * Verifies capacity, geometry, and facility quotas for a larger zone.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void supportsATenByTenZoneAndScalesItsFacilityQuotas() throws IOException {
         ObjectNode json = readTemplate();
@@ -204,6 +234,11 @@ class ParkingLayoutLoaderTest {
         assertEquals("A", layout.positionOf(named(layout, "A-100-100").id()).zoneCode());
     }
 
+    /**
+     * Verifies that block codes remain unique across the airport.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void rejectsBlockCodeCollisionsAcrossZones() throws IOException {
         ObjectNode json = readTemplate();
@@ -215,6 +250,11 @@ class ParkingLayoutLoaderTest {
         assertTrue(exception.getMessage().contains("$.zones[1].blocks[0].code: duplicate block code"));
     }
 
+    /**
+     * Verifies that the loader respects the charger placement restriction.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void disablesChargingBetweenBackToBackRowsWhenConfigured() throws IOException {
         ObjectNode json = readTemplate();
@@ -229,6 +269,14 @@ class ParkingLayoutLoaderTest {
         }
     }
 
+    /**
+     * Verifies that invalid values identify the source file and the failed validation.
+     *
+     * @param pointer slash-separated path of the field to replace
+     * @param value   invalid integer to insert
+     * @param message expected fragment of the error message
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             schemaVersion | 2 | $.schemaVersion
@@ -253,6 +301,11 @@ class ParkingLayoutLoaderTest {
         assertTrue(exception.getMessage().contains(message), exception.getMessage());
     }
 
+    /**
+     * Verifies rejection of broken references, missing fields, duplicate keys, and malformed JSON.
+     *
+     * @throws IOException if the test fixture cannot be read or written
+     */
     @Test
     void rejectsBrokenReferencesMissingFieldsAndDuplicateJsonKeys() throws IOException {
         ObjectNode json = readTemplate();
@@ -275,6 +328,12 @@ class ParkingLayoutLoaderTest {
         assertThrows(IOException.class, () -> ParkingLayoutLoader.load(invalid));
     }
 
+    /**
+     * Reads the bundled JSON as an editable test fixture.
+     *
+     * @return the root JSON object
+     * @throws IOException if the test fixture cannot be read or written
+     */
     private ObjectNode readTemplate() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream(RESOURCE)) {
             assertNotNull(stream);
@@ -282,19 +341,51 @@ class ParkingLayoutLoaderTest {
         }
     }
 
+    /**
+     * Writes a layout fixture to a temporary file.
+     *
+     * @param json the layout fixture to write
+     * @return the path to the written fixture
+     * @throws IOException if the test fixture cannot be read or written
+     */
     private Path write(ObjectNode json) throws IOException {
         return Files.writeString(directory.resolve("layout.json"), json.toString());
     }
 
+    /**
+     * Finds a generated parking space by its display code.
+     *
+     * @param layout the generated parking layout
+     * @param code   the display code of the parking space
+     * @return the matching parking space
+     */
     private static ParkingSpace named(ParkingLayout layout, String code) {
         return layout.spaces().stream().filter(space -> space.code().equals(code)).findFirst().orElseThrow();
     }
 
+    /**
+     * Collects the generated spaces belonging to one zone.
+     *
+     * @param layout   the generated parking layout
+     * @param zoneCode the zone to select
+     * @return the spaces generated for the given zone
+     */
     private static List<ParkingSpace> spacesIn(ParkingLayout layout, String zoneCode) {
         return layout.spaces().stream().filter(space -> layout.positionOf(space.id()).zoneCode().equals(zoneCode))
                 .toList();
     }
 
+    /**
+     * Checks the counts for a particular category and vehicle type.
+     *
+     * @param spaces     the parking spaces available to the test
+     * @param category   the expected parking space category
+     * @param vehicle    the expected vehicle type
+     * @param total      the expected total number of matching spaces
+     * @param charging   the expected number of matching spaces with a charger
+     * @param accessible the expected number of matching accessible spaces
+     * @param overlap    the expected number of spaces with both facilities
+     */
     private static void assertQuota(List<ParkingSpace> spaces, SpaceCategory category, VehicleType vehicle,
                                     int total, int charging, int accessible, int overlap) {
         List<ParkingSpace> matching = spaces.stream()

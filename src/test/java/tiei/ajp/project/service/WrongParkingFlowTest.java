@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class WrongParkingFlowTest {
+public class WrongParkingFlowTest {
     private static final long OFFICER_ID = 1L;
     private static final BigDecimal FINE_AMOUNT = new BigDecimal("50.00");
     private static final Instant START = Instant.parse("2026-11-23T08:00:00Z");
@@ -41,6 +41,9 @@ class WrongParkingFlowTest {
             sessions, new InMemorySecurityIncidentRepository(),
             List.of(new PatrolOfficer(OFFICER_ID, "P01", "Patrol Officer 01")), Duration.ofMinutes(3), FINE_AMOUNT);
 
+    /**
+     * Verifies timely relocation and billing for actual occupancy only.
+     */
     @Test
     void movingAtDeadlineClosesIncidentAndBillsOnlyActualOccupancy() {
         long sessionId = startWrongParking();
@@ -81,6 +84,9 @@ class WrongParkingFlowTest {
         assertEquals(ParkingSession.Status.EXITED, completed.status());
     }
 
+    /**
+     * Verifies that moving between wrong spaces retains the original deadline and one fine.
+     */
     @Test
     void changingWrongSpacesKeepsDeadlineAndIssuesOneFine() {
         long sessionId = startWrongParking();
@@ -106,6 +112,9 @@ class WrongParkingFlowTest {
         assertFalse(session(sessionId).holdsSpace());
     }
 
+    /**
+     * Verifies that a late departure can trigger a fine without a scheduled check.
+     */
     @Test
     void lateDepartureIssuesFineEvenWithoutADeadlineCheck() {
         long sessionId = startWrongParking();
@@ -116,6 +125,9 @@ class WrongParkingFlowTest {
         assertEquals(FINE_AMOUNT, parking.wrongParkingFineTotal(sessionId));
     }
 
+    /**
+     * Verifies that wrong parking after the move deadline updates the same incident.
+     */
     @Test
     void wrongParkingAfterMovingPastTheDeadlineTriggersTheExistingIncident() {
         long sessionId = startWrongParking();
@@ -133,6 +145,9 @@ class WrongParkingFlowTest {
         assertEquals(minute(7), incident.fine().issuedAt());
     }
 
+    /**
+     * Verifies that a new violation after correction opens a separate incident.
+     */
     @Test
     void aSecondWrongParkingAfterCorrectionCreatesANewIncident() {
         long sessionId = startWrongParking();
@@ -150,6 +165,9 @@ class WrongParkingFlowTest {
         assertEquals(minute(10), next.moveDeadline());
     }
 
+    /**
+     * Verifies that a second incident waits until the assigned officer becomes available.
+     */
     @Test
     void busyOfficerLeavesNextIncidentQueuedUntilNotificationCompletes() {
         startWrongParking();
@@ -170,6 +188,9 @@ class WrongParkingFlowTest {
         assertEquals(minute(15), queued.moveDeadline());
     }
 
+    /**
+     * Verifies that an incident persists without an automatic fine if the driver was never notified.
+     */
     @Test
     void arrivingAtExitWithoutNoticeKeepsIncidentButDoesNotIssueFine() {
         long sessionId = startWrongParking();
@@ -179,6 +200,9 @@ class WrongParkingFlowTest {
         assertNull(firstIncident().fine());
     }
 
+    /**
+     * Verifies that an unresolved violation is fined at the exit after driver notification.
+     */
     @Test
     void leavingAfterNoticeAndGoingStraightToExitIsFined() {
         long sessionId = startWrongParking();
@@ -189,6 +213,9 @@ class WrongParkingFlowTest {
         assertEquals(FINE_AMOUNT, parking.wrongParkingFineTotal(sessionId));
     }
 
+    /**
+     * Verifies that an unresolved occupancy review blocks payment.
+     */
     @Test
     void unclearOccupancyNeedsReviewBeforePayment() {
         long sessionId = startWrongParking();
@@ -208,6 +235,9 @@ class WrongParkingFlowTest {
         assertNull(incident.fine());
     }
 
+    /**
+     * Verifies that actual wrong-space occupancy preserves the other vehicle's reservation.
+     */
     @Test
     void wrongParkingDoesNotRemoveAnotherVehiclesReservation() {
         long firstId = parking.reserveSpace("FIRST", START);
@@ -222,6 +252,11 @@ class WrongParkingFlowTest {
         assertTrue(session(secondId).lastOccupancy().correctlyParked());
     }
 
+    /**
+     * Creates a parking visit and reports occupancy of the wrong space.
+     *
+     * @return the session ID created for the scenario
+     */
     private long startWrongParking() {
         long sessionId = parking.reserveSpace("FIRST", START);
         parking.confirmEntry(sessionId, START);
@@ -229,19 +264,42 @@ class WrongParkingFlowTest {
         return sessionId;
     }
 
+    /**
+     * Reads a session affected by the test scenario.
+     *
+     * @param sessionId the parking session ID
+     * @return the stored session
+     */
     private ParkingSession session(long sessionId) {
         return sessions.findById(sessionId).orElseThrow();
     }
 
+    /**
+     * Reads the earliest incident recorded in the test.
+     *
+     * @return the first incident
+     */
     private SecurityIncident firstIncident() {
         return parking.securityIncidents().getFirst();
     }
 
+    /**
+     * Submits the patrol officer's driver notification for the test incident.
+     *
+     * @param incident the security incident
+     * @param at       the timestamp of the event or operation
+     */
     private void notifyDriver(SecurityIncident incident, Instant at) {
         parking.reportPatrolMessage(incident.id(),
                 new PatrolMessage(OFFICER_ID, PatrolMessage.Type.DRIVER_NOTIFIED, "Asked the driver to move the vehicle", at));
     }
 
+    /**
+     * Produces an event time relative to the test's start.
+     *
+     * @param minutes the number of minutes after the scenario begins
+     * @return the resulting event time
+     */
     private Instant minute(long minutes) {
         return START.plus(Duration.ofMinutes(minutes));
     }

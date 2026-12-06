@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -27,13 +27,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Loads a UTF-8 airport layout from the application resources or an external file. */
+/**
+ * Loads a UTF-8 airport layout from the application resources or an external file.
+ */
 public class ParkingLayoutLoader {
     private static final String DEFAULT_RESOURCE = "/data/parking-layout.json";
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
+    /**
+     * Loads the parking layout bundled with the application.
+     *
+     * @return the validated and generated parking layout
+     * @throws IOException if the bundled configuration is missing, unreadable, or invalid
+     */
     public static ParkingLayout loadDefault() throws IOException {
         try (InputStream input = ParkingLayoutLoader.class.getResourceAsStream(DEFAULT_RESOURCE)) {
             if (input == null) {
@@ -43,12 +51,27 @@ public class ParkingLayoutLoader {
         }
     }
 
+    /**
+     * Loads the parking layout from an external JSON file.
+     *
+     * @param path the path to the layout JSON file
+     * @return the validated and generated parking layout
+     * @throws IOException if the file cannot be read or contains an invalid layout
+     */
     public static ParkingLayout load(Path path) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
             return read(input, path.toString());
         }
     }
 
+    /**
+     * Parses, validates, and expands the configuration into a parking layout.
+     *
+     * @param input  the input stream containing the JSON
+     * @param source the configuration name used in error messages
+     * @return the validated and generated parking layout
+     * @throws IOException if parsing or layout validation fails
+     */
     private static ParkingLayout read(InputStream input, String source) throws IOException {
         try {
             JsonNode document = JSON.readTree(input);
@@ -93,6 +116,13 @@ public class ParkingLayoutLoader {
         }
     }
 
+    /**
+     * Collects the hall IDs, display codes, and order values from the configuration.
+     *
+     * @param halls the JSON array of hall definitions
+     * @param byId  the map populated with hall codes by ID
+     * @param order the map populated with hall order values by code
+     */
     private static void readHalls(LayoutJson halls, Map<Long, String> byId, Map<String, Integer> order) {
         for (LayoutJson hall : halls.elements()) {
             long id = hall.field("id").id();
@@ -103,6 +133,13 @@ public class ParkingLayoutLoader {
         }
     }
 
+    /**
+     * Reads each zone, resolves its hall references, and validates its blocks.
+     *
+     * @param zones the JSON array of zone definitions
+     * @param halls the lookup from hall IDs to hall codes
+     * @return the zone definitions indexed by code
+     */
     private static Map<String, ZoneDefinition> readZones(LayoutJson zones, Map<Long, String> halls) {
         Map<String, ZoneDefinition> definitions = new LinkedHashMap<>();
         Set<Long> ids = new HashSet<>();
@@ -124,6 +161,13 @@ public class ParkingLayoutLoader {
         return definitions;
     }
 
+    /**
+     * Validates that the configured sequence matches the declared order values.
+     *
+     * @param order the JSON array specifying the display order
+     * @param codes the configured codes and their declared order values
+     * @return the validated sequence of codes
+     */
     private static List<String> orderedCodes(LayoutJson order, Map<String, Integer> codes) {
         List<String> result = order.strings();
         order.require(new HashSet<>(codes.values()).size() == codes.size(), "duplicate order value");
@@ -132,6 +176,13 @@ public class ParkingLayoutLoader {
         return result;
     }
 
+    /**
+     * Reads gate positions and validates their zone references.
+     *
+     * @param gates the JSON array of gate definitions
+     * @param zones the valid zone codes
+     * @return the gates indexed by code
+     */
     private static Map<String, ParkingLayout.Gate> readGates(LayoutJson gates, Set<String> zones) {
         Map<String, ParkingLayout.Gate> result = new LinkedHashMap<>();
         Set<Long> ids = new HashSet<>();
@@ -152,6 +203,14 @@ public class ParkingLayoutLoader {
         return result;
     }
 
+    /**
+     * Reads a percentage map whose keys belong to the supplied enum.
+     *
+     * @param <E>  the enum type used for allocation keys
+     * @param json the JSON configuration or fixture
+     * @param type the enum class defining the supported keys
+     * @return the validated percentage map
+     */
     static <E extends Enum<E>> Map<E, Integer> percentages(LayoutJson json, Class<E> type) {
         Map<E, Integer> result = new EnumMap<>(type);
         json.fields().forEachRemaining(entry -> {
@@ -169,7 +228,7 @@ public class ParkingLayoutLoader {
         return result;
     }
 
-    static class ZoneDefinition {
+    public static class ZoneDefinition {
         final ParkingZone zone;
         final int order;
         final int aisleCount;
@@ -215,12 +274,17 @@ public class ParkingLayoutLoader {
             blocks = List.copyOf(loaded);
         }
 
+        /**
+         * Calculates the number of spaces generated from all blocks in the zone.
+         *
+         * @return the total parking capacity of the zone
+         */
         int capacity() {
             return Math.multiplyExact(blocks.size(), Math.multiplyExact(aisleCount, Math.multiplyExact(2, spacesPerRow)));
         }
     }
 
-    static class Block {
+    public static class Block {
         final String code;
         final int row;
         final int column;
@@ -232,7 +296,7 @@ public class ParkingLayoutLoader {
         }
     }
 
-    static class LayoutGeometry {
+    public static class LayoutGeometry {
         final double blockWidth;
         final double blockDepth;
         final double aisleWidth;

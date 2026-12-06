@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -27,12 +27,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ParkingAllocationTest {
+public class ParkingAllocationTest {
     private static final Instant ENTRY_TIME = Instant.parse("2026-11-29T08:00:00Z");
     private static final Duration ONE_HOUR = Duration.ofHours(1);
 
     private final InMemoryParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
 
+    /**
+     * Verifies that motorcycle allocation skips car spaces and stores the original request.
+     */
     @Test
     @DisplayName("A motorcycle skips car spaces, and its request is kept for the visit")
     void matchesVehicleTypeAndStoresRequest() {
@@ -51,6 +54,9 @@ class ParkingAllocationTest {
         assertNull(session.userId());
     }
 
+    /**
+     * Verifies that a failed charging request leaves no session and can be retried.
+     */
     @Test
     @DisplayName("A failed charging request leaves no session and can be retried")
     void chargingRequestCannotUseAPlainSpace() {
@@ -67,6 +73,9 @@ class ParkingAllocationTest {
         assertEquals(1L, session(parking.reserveSpace("EV-456", ENTRY_TIME)).spaceId());
     }
 
+    /**
+     * Verifies that a combined request receives a space with both facilities.
+     */
     @Test
     @DisplayName("A verified accessible charging request requires both features on the same space")
     void matchesBothAccessibleAndChargingRequirements() {
@@ -79,6 +88,9 @@ class ParkingAllocationTest {
         assertEquals(3L, session(parking.reserveSpaceForRequest(request, null, ENTRY_TIME)).spaceId());
     }
 
+    /**
+     * Verifies that accessible parking requires a verified need.
+     */
     @Test
     @DisplayName("Accessible spaces are reserved for drivers with a verified need")
     void protectsAccessibleSpaces() {
@@ -93,6 +105,9 @@ class ParkingAllocationTest {
         assertEquals(2L, session(parking.reserveSpace("CAR-123", ENTRY_TIME)).spaceId());
     }
 
+    /**
+     * Verifies that staff-only spaces require the matching user category.
+     */
     @Test
     @DisplayName("Each staff-only category is exclusive to the matching account type")
     void checksStaffPermissions() {
@@ -111,6 +126,9 @@ class ParkingAllocationTest {
         assertEquals(1L, session(parking.reserveSpace("AIRPORT", airportEmployee, ENTRY_TIME)).spaceId());
     }
 
+    /**
+     * Verifies that the long-term rule starts after exactly three days.
+     */
     @Test
     @DisplayName("Exactly three days uses regular parking, and any longer stay uses long-term parking")
     void appliesStrictLongTermThreshold() {
@@ -130,6 +148,9 @@ class ParkingAllocationTest {
                 () -> parking.reserveSpaceForRequest(anotherLongStay, null, ENTRY_TIME));
     }
 
+    /**
+     * Verifies that large vehicles use commercial or long-term spaces according to the stay.
+     */
     @Test
     @DisplayName("A large vehicle uses commercial parking for short stays and a large long-term space for long stays")
     void allocatesLargeVehiclesByStayLength() {
@@ -146,6 +167,9 @@ class ParkingAllocationTest {
         assertEquals(2L, session(parking.reserveSpaceForRequest(longStay, null, ENTRY_TIME)).spaceId());
     }
 
+    /**
+     * Verifies the 24-hour limit for transport operator requests.
+     */
     @Test
     @DisplayName("Transport operators may request up to 24 hours per visit")
     void checksTransportOperatorStayLimit() {
@@ -164,6 +188,9 @@ class ParkingAllocationTest {
         assertEquals(UserType.TRANSPORT_OPERATOR, session.userType());
     }
 
+    /**
+     * Verifies that both reservation entry points share duplicate-plate protection.
+     */
     @Test
     @DisplayName("The same plate cannot create a second active session through a different reservation method")
     void preservesDuplicatePlateCheckAcrossEntryPoints() {
@@ -175,6 +202,9 @@ class ParkingAllocationTest {
         assertEquals(1, sessions.findAll().size());
     }
 
+    /**
+     * Verifies that a request requires a plate and a positive stay.
+     */
     @Test
     @DisplayName("A parking request requires a plate and a positive intended stay")
     void rejectsInvalidRequestDetails() {
@@ -185,10 +215,22 @@ class ParkingAllocationTest {
                 Duration.ofMinutes(-1), false, false, false));
     }
 
+    /**
+     * Creates a service over the supplied fixture spaces.
+     *
+     * @param spaces the parking spaces available to the test
+     * @return a parking service using the test repository
+     */
     private ParkingService parking(ParkingSpace... spaces) {
         return new ParkingService(List.of(spaces), sessions);
     }
 
+    /**
+     * Reads a session created by the test service.
+     *
+     * @param sessionId the parking session ID
+     * @return the stored session
+     */
     private ParkingSession session(long sessionId) {
         return sessions.findById(sessionId).orElseThrow();
     }

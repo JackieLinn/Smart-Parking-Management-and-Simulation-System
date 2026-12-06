@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -24,22 +24,47 @@ public class SpaceOccupancy {
         this.correctlyParked = correctlyParked;
     }
 
+    /**
+     * Records the vehicle's departure from this space.
+     *
+     * @param at the timestamp of the event or operation
+     */
     void leave(Instant at) {
         leftAt = at;
     }
 
+    /**
+     * Identifies the space the vehicle actually occupied.
+     *
+     * @return the observed space ID
+     */
     public long spaceId() {
         return spaceId;
     }
 
+    /**
+     * Provides the start of this occupancy period.
+     *
+     * @return the confirmed parking time
+     */
     public Instant parkedAt() {
         return parkedAt;
     }
 
+    /**
+     * Provides the end of this occupancy period.
+     *
+     * @return the departure time, or {@code null} while occupied
+     */
     public Instant leftAt() {
         return leftAt;
     }
 
+    /**
+     * Reports how the service classified this occupancy when it started.
+     *
+     * @return whether the vehicle parked in its assigned space
+     */
     public boolean correctlyParked() {
         return correctlyParked;
     }

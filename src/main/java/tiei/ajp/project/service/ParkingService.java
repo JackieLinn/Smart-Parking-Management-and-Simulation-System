@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -64,21 +64,35 @@ public class ParkingService {
     }
 
     /**
-     * Reserves a space for an occasional user with the default vehicle and stay details.
+     * Reserves a space using the default parking request for an occasional user.
+     *
+     * @param licensePlate the vehicle's license plate
+     * @param at           the timestamp of the event or operation
+     * @return the new parking session ID
      */
     public long reserveSpace(String licensePlate, Instant at) {
         return reserveSpace(licensePlate, null, at);
     }
 
     /**
-     * Reserves a space with the default vehicle and stay details for the supplied account.
+     * Reserves a space using the default parking request for the supplied account.
+     *
+     * @param licensePlate the vehicle's license plate
+     * @param user         the parking account, or {@code null} for an occasional user
+     * @param at           the timestamp of the event or operation
+     * @return the new parking session ID
      */
     public long reserveSpace(String licensePlate, ParkingUser user, Instant at) {
         return reserveSpaceForRequest(new ParkingRequest(licensePlate), user, at);
     }
 
     /**
-     * Reserves the first eligible, available space. A null account represents an occasional user.
+     * Reserves the first eligible space that is neither reserved nor occupied.
+     *
+     * @param request the driver's entry request
+     * @param user    the parking account, or {@code null} for an occasional user
+     * @param at      the timestamp of the event or operation
+     * @return the new parking session ID
      */
     public synchronized long reserveSpaceForRequest(ParkingRequest request, ParkingUser user, Instant at) {
         Objects.requireNonNull(request, "Parking request is required");
@@ -114,6 +128,14 @@ public class ParkingService {
         return sessionId;
     }
 
+    /**
+     * Checks the space against the requested vehicle, facilities, stay length, and user permissions.
+     *
+     * @param space    the candidate parking space
+     * @param request  the driver's entry request
+     * @param userType the category used to check parking privileges
+     * @return whether the space meets the allocation rules
+     */
     private boolean matchesRequest(ParkingSpace space, ParkingRequest request, UserType userType) {
         if (space.vehicleType() != request.vehicleType()
                 || (request.needsCharging() && !space.hasCharger())
@@ -139,12 +161,25 @@ public class ParkingService {
         };
     }
 
+    /**
+     * Records the vehicle crossing the entrance barrier.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
+     */
     public synchronized void confirmEntry(long sessionId, Instant at) {
         ParkingSession session = requireSession(sessionId);
         session.confirmEntry(at);
         sessions.save(session);
     }
 
+    /**
+     * Records actual occupancy and updates any wrong-parking incident for the vehicle.
+     *
+     * @param sessionId       the parking session ID
+     * @param observedSpaceId the space reported by the parking device
+     * @param at              the timestamp of the event or operation
+     */
     public synchronized void confirmParking(long sessionId, long observedSpaceId, Instant at) {
         ParkingSession session = requireSession(sessionId);
         if (spaces.stream().noneMatch(space -> space.id() == observedSpaceId)) {
@@ -174,12 +209,22 @@ public class ParkingService {
     }
 
     /**
-     * Ends the current occupancy and checks whether the vehicle left after the move deadline.
+     * Ends the session's current occupancy and checks any move deadline.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
      */
     public synchronized void confirmSpaceDeparture(long sessionId, Instant at) {
         confirmSpaceDeparture(requireSession(sessionId), at);
     }
 
+    /**
+     * Ends occupancy after verifying the reported space matches the current one.
+     *
+     * @param sessionId       the parking session ID
+     * @param observedSpaceId the space reported by the parking device
+     * @param at              the timestamp of the event or operation
+     */
     public synchronized void confirmSpaceDeparture(long sessionId, long observedSpaceId, Instant at) {
         ParkingSession session = requireSession(sessionId);
         if (!session.occupiesSpace(observedSpaceId)) {
@@ -188,6 +233,12 @@ public class ParkingService {
         confirmSpaceDeparture(session, at);
     }
 
+    /**
+     * Ends the occupancy, checks its move deadline if needed, and saves the session.
+     *
+     * @param session the parking session
+     * @param at      the timestamp of the event or operation
+     */
     private void confirmSpaceDeparture(ParkingSession session, Instant at) {
         session.confirmSpaceDeparture(at);
         if (!session.lastOccupancy().correctlyParked()) {
@@ -197,7 +248,10 @@ public class ParkingService {
     }
 
     /**
-     * Checks for unresolved wrong parking at the exit. Call {@code wrongParkingFineTotal} before settlement.
+     * Records arrival at the exit and evaluates any unresolved wrong parking.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
      */
     public synchronized void confirmExitArrival(long sessionId, Instant at) {
         ParkingSession session = requireSession(sessionId);
@@ -206,6 +260,12 @@ public class ParkingService {
         sessions.save(session);
     }
 
+    /**
+     * Records payment after checking for pending occupancy reviews.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
+     */
     public synchronized void confirmPayment(long sessionId, Instant at) {
         ParkingSession session = requireSession(sessionId);
         if (wrongParking.needsReview(sessionId)) {
@@ -218,27 +278,52 @@ public class ParkingService {
         sessions.save(session);
     }
 
+    /**
+     * Records the vehicle crossing the exit barrier.
+     *
+     * @param sessionId the parking session ID
+     * @param at        the timestamp of the event or operation
+     */
     public synchronized void confirmExit(long sessionId, Instant at) {
         ParkingSession session = requireSession(sessionId);
         session.confirmExit(at);
         sessions.save(session);
     }
 
+    /**
+     * Lists incidents recorded by the parking service.
+     *
+     * @return the recorded security incidents
+     */
     public synchronized List<SecurityIncident> securityIncidents() {
         return wrongParking.allIncidents();
     }
 
+    /**
+     * Totals the fines recorded for one parking session.
+     *
+     * @param sessionId the parking session ID
+     * @return the total wrong-parking fine, or zero when none was issued
+     */
     public synchronized BigDecimal wrongParkingFineTotal(long sessionId) {
         requireSession(sessionId);
         return wrongParking.fineTotal(sessionId);
     }
 
+    /**
+     * Records a patrol update and starts the move deadline when the driver is notified.
+     *
+     * @param incidentId the security incident ID
+     * @param message    the patrol report
+     */
     public synchronized void reportPatrolMessage(long incidentId, PatrolMessage message) {
         wrongParking.report(incidentId, message);
     }
 
     /**
-     * Process device events through the current simulation time before checking move deadlines.
+     * Checks vehicles still occupying wrong spaces after device events have been processed through the given time.
+     *
+     * @param at the timestamp of the event or operation
      */
     public synchronized void checkMoveDeadlines(Instant at) {
         for (ParkingSession session : sessions.findAll()) {
@@ -251,18 +336,43 @@ public class ParkingService {
         }
     }
 
+    /**
+     * Flags a wrong-parking incident for manual review.
+     *
+     * @param incidentId the security incident ID
+     */
     public synchronized void reportOccupancyUncertain(long incidentId) {
         wrongParking.requestReview(incidentId);
     }
 
+    /**
+     * Applies the review decision and updates the incident's fine.
+     *
+     * @param incidentId the security incident ID
+     * @param upholdFine whether the review confirms that a fine is due
+     * @param at         the timestamp of the event or operation
+     */
     public synchronized void completeOccupancyReview(long incidentId, boolean upholdFine, Instant at) {
         wrongParking.completeReview(incidentId, upholdFine, at);
     }
 
+    /**
+     * Checks whether a session still holds its assigned space.
+     *
+     * @param session the parking session
+     * @param spaceId the parking space ID
+     * @return whether the space is reserved by the session
+     */
     private boolean reservesSpace(ParkingSession session, long spaceId) {
         return session.spaceId() == spaceId && session.holdsSpace();
     }
 
+    /**
+     * Looks up an existing session for a parking operation.
+     *
+     * @param sessionId the parking session ID
+     * @return the stored parking session
+     */
     private ParkingSession requireSession(long sessionId) {
         return sessions.findById(sessionId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown parking session: " + sessionId));

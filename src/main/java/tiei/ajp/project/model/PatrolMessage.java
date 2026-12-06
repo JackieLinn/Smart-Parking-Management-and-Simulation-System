@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -28,18 +28,38 @@ public class PatrolMessage {
         this.sentAt = Objects.requireNonNull(sentAt);
     }
 
+    /**
+     * Identifies who submitted the report.
+     *
+     * @return the reporting officer ID
+     */
     public long officerId() {
         return officerId;
     }
 
+    /**
+     * Distinguishes arrival reports from driver notifications.
+     *
+     * @return the report type
+     */
     public Type type() {
         return type;
     }
 
+    /**
+     * Provides the officer's written report.
+     *
+     * @return the report text
+     */
     public String text() {
         return text;
     }
 
+    /**
+     * Provides the timestamp supplied with the report.
+     *
+     * @return the report time
+     */
     public Instant sentAt() {
         return sentAt;
     }

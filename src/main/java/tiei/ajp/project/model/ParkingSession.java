@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -60,16 +60,34 @@ public class ParkingSession {
         this.reservedAt = Objects.requireNonNull(reservedAt);
     }
 
+    /**
+     * Records when the vehicle crosses the entrance.
+     *
+     * @param at the timestamp of the event or operation
+     */
     public void confirmEntry(Instant at) {
         checkEvent(Status.RESERVED, reservedAt, at);
         enteredAt = at;
         status = Status.ENTERED;
     }
 
+    /**
+     * Starts an occupancy and determines correctness from the assigned space.
+     *
+     * @param observedSpaceId the space reported by the parking device
+     * @param at              the timestamp of the event or operation
+     */
     public void confirmParking(long observedSpaceId, Instant at) {
         confirmParking(observedSpaceId, at, observedSpaceId == spaceId);
     }
 
+    /**
+     * Starts an occupancy using the service's classification of the observed space.
+     *
+     * @param observedSpaceId the space reported by the parking device
+     * @param at              the timestamp of the event or operation
+     * @param correctlyParked whether the reported occupancy is considered correct
+     */
     public void confirmParking(long observedSpaceId, Instant at, boolean correctlyParked) {
         if (correctlyParked && observedSpaceId != spaceId) {
             throw new IllegalArgumentException("Correct parking must be in the assigned space");
@@ -83,6 +101,11 @@ public class ParkingSession {
         status = Status.PARKED;
     }
 
+    /**
+     * Closes the current occupancy and releases the assignment after correct parking.
+     *
+     * @param at the timestamp of the event or operation
+     */
     public void confirmSpaceDeparture(Instant at) {
         SpaceOccupancy occupancy = lastOccupancy();
         checkEvent(Status.PARKED, occupancy == null ? null : occupancy.parkedAt(), at);
@@ -94,12 +117,22 @@ public class ParkingSession {
         status = Status.LEFT_SPACE;
     }
 
+    /**
+     * Records arrival at the exit before settlement.
+     *
+     * @param at the timestamp of the event or operation
+     */
     public void confirmExitArrival(Instant at) {
         checkEvent(Status.LEFT_SPACE, leftSpaceAt(), at);
         arrivedAtExit = at;
         status = Status.AT_EXIT;
     }
 
+    /**
+     * Records payment and fills in the exit-arrival time if it has not been recorded.
+     *
+     * @param at the timestamp of the event or operation
+     */
     public void confirmPayment(Instant at) {
         if (status == Status.LEFT_SPACE) {
             confirmExitArrival(at);
@@ -109,12 +142,24 @@ public class ParkingSession {
         status = Status.PAID;
     }
 
+    /**
+     * Records the final crossing of the exit barrier.
+     *
+     * @param at the timestamp of the event or operation
+     */
     public void confirmExit(Instant at) {
         checkEvent(Status.PAID, paidAt, at);
         exitedAt = at;
         status = Status.EXITED;
     }
 
+    /**
+     * Validates the required session status and chronological order.
+     *
+     * @param expected the session status required before the event
+     * @param previous the time of the previous event
+     * @param at       the timestamp of the event or operation
+     */
     private void checkEvent(Status expected, Instant previous, Instant at) {
         // Each event requires a prior state and a timestamp no earlier than the previous event.
         if (status != expected) {
@@ -126,21 +171,25 @@ public class ParkingSession {
     }
 
     /**
-     * Reports whether the assigned space is still reserved for this session.
+     * Checks whether the assigned space is still reserved for the session.
+     *
+     * @return whether the session holds its assigned space
      */
     public boolean holdsSpace() {
         return !assignedSpaceReleased && status != Status.EXITED;
     }
 
     /**
-     * Hold a released assignment again once the service confirms the space is still available.
+     * Restores the hold after the service has verified the assigned space is still available.
      */
     public void retainAssignedSpace() {
         assignedSpaceReleased = false;
     }
 
     /**
-     * Sums completed occupancy periods and excludes time spent driving between spaces.
+     * Adds the completed occupancy periods, excluding travel between spaces.
+     *
+     * @return the total time spent in parking spaces
      */
     public Duration billableDuration() {
         if (leftSpaceAt() == null || status == Status.PARKED) {
@@ -153,65 +202,138 @@ public class ParkingSession {
         return total;
     }
 
+    /**
+     * Lists the actual parking periods recorded for this visit.
+     *
+     * @return a snapshot of the occupancy list in event order
+     */
     public List<SpaceOccupancy> occupancies() {
         return List.copyOf(occupancies);
     }
 
+    /**
+     * Checks whether the vehicle is currently parked in the reported space.
+     *
+     * @param observedSpaceId the space reported by the parking device
+     * @return whether the reported space is currently occupied by this session
+     */
     public boolean occupiesSpace(long observedSpaceId) {
         return status == Status.PARKED && lastOccupancy().spaceId() == observedSpaceId;
     }
 
+    /**
+     * Looks up the most recent occupancy period.
+     *
+     * @return the latest period, or {@code null} before parking
+     */
     public SpaceOccupancy lastOccupancy() {
         return occupancies.isEmpty() ? null : occupancies.getLast();
     }
 
+    /**
+     * Identifies the parking session.
+     *
+     * @return the session ID
+     */
     public long id() {
         return id;
     }
 
+    /**
+     * Provides the normalized vehicle registration plate.
+     *
+     * @return the normalized license plate
+     */
     public String plate() {
         return request.licensePlate();
     }
 
+    /**
+     * Provides the request used for allocation.
+     *
+     * @return the parking request recorded for this visit
+     */
     public ParkingRequest request() {
         return request;
     }
 
     /**
-     * Returns the account ID, or null for a visit without an account.
+     * Identifies the account used for the visit.
+     *
+     * @return the account ID, or {@code null} for a visit without an account
      */
     public Long userId() {
         return userId;
     }
 
+    /**
+     * Provides the user category recorded when the session was created.
+     *
+     * @return the user category for this visit
+     */
     public UserType userType() {
         return userType;
     }
 
+    /**
+     * Identifies the space assigned to the vehicle.
+     *
+     * @return the assigned space ID
+     */
     public long spaceId() {
         return spaceId;
     }
 
+    /**
+     * Provides the current stage of the visit.
+     *
+     * @return the session status
+     */
     public Status status() {
         return status;
     }
 
+    /**
+     * Provides the confirmed entrance-crossing time.
+     *
+     * @return the entry time, or {@code null} before entry
+     */
     public Instant enteredAt() {
         return enteredAt;
     }
 
+    /**
+     * Provides the start time of the first occupancy.
+     *
+     * @return the first parking time, or {@code null} before parking
+     */
     public Instant parkedAt() {
         return occupancies.isEmpty() ? null : occupancies.getFirst().parkedAt();
     }
 
+    /**
+     * Provides the departure time of the latest occupancy period.
+     *
+     * @return the departure time, or {@code null} if there is no completed departure for that period
+     */
     public Instant leftSpaceAt() {
         return lastOccupancy() == null ? null : lastOccupancy().leftAt();
     }
 
+    /**
+     * Provides the confirmed exit-crossing time.
+     *
+     * @return the exit time, or {@code null} before exit
+     */
     public Instant exitedAt() {
         return exitedAt;
     }
 
+    /**
+     * Provides the time the vehicle reached the exit for settlement.
+     *
+     * @return the exit-arrival time, or {@code null} before arrival
+     */
     public Instant arrivedAtExit() {
         return arrivedAtExit;
     }

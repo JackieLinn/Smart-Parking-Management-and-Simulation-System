@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -12,7 +12,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Static parking inventory and estimated distances for one configured airport. */
+/**
+ * Static parking inventory and estimated distances for one configured airport.
+ */
 public class ParkingLayout {
     private final String airportCode;
     private final String airportName;
@@ -43,46 +45,105 @@ public class ParkingLayout {
         this.zoneExitToHall = zoneExitToHall;
     }
 
+    /**
+     * Identifies the configured airport.
+     *
+     * @return the airport code
+     */
     public String airportCode() {
         return airportCode;
     }
 
+    /**
+     * Provides the airport's display name.
+     *
+     * @return the configured airport name
+     */
     public String airportName() {
         return airportName;
     }
 
+    /**
+     * Lists the configured halls in map order.
+     *
+     * @return the ordered hall codes
+     */
     public List<String> hallCodes() {
         return List.copyOf(hallIds.keySet());
     }
 
+    /**
+     * Provides the hall identifiers indexed by code.
+     *
+     * @return an unmodifiable map of hall codes to IDs
+     */
     public Map<String, Long> hallIds() {
         return hallIds;
     }
 
+    /**
+     * Provides the configured gates indexed by code.
+     *
+     * @return an unmodifiable map of gate codes to gate data
+     */
     public Map<String, Gate> gates() {
         return gates;
     }
 
+    /**
+     * Lists the configured parking zones in map order.
+     *
+     * @return the unmodifiable zone list
+     */
     public List<ParkingZone> zones() {
         return zones;
     }
 
+    /**
+     * Lists the aisles generated from the zone blocks.
+     *
+     * @return the unmodifiable aisle list
+     */
     public List<ParkingAisle> aisles() {
         return aisles;
     }
 
+    /**
+     * Lists all generated parking spaces.
+     *
+     * @return the unmodifiable space inventory
+     */
     public List<ParkingSpace> spaces() {
         return spaces;
     }
 
+    /**
+     * Looks up a zone's width, including its side roads.
+     *
+     * @param zoneCode the configured zone code
+     * @return the zone width in meters
+     */
     public double zoneWidthMeters(String zoneCode) {
         return requireZone(zoneCode).width;
     }
 
+    /**
+     * Looks up a zone's depth, including roads between block rows.
+     *
+     * @param zoneCode the configured zone code
+     * @return the zone depth in meters
+     */
     public double zoneDepthMeters(String zoneCode) {
         return requireZone(zoneCode).depth;
     }
 
+    /**
+     * Estimates the route from the gate along the main road to the zone's vehicle entrance.
+     *
+     * @param gateCode the configured gate code
+     * @param zoneCode the configured zone code
+     * @return the estimated driving distance in meters
+     */
     public double drivingDistanceToZoneMeters(String gateCode, String zoneCode) {
         Gate gate = gates.get(gateCode);
         if (gate == null) {
@@ -93,12 +154,25 @@ public class ParkingLayout {
                 + junctionToZoneEntrance + zone.entranceSetback;
     }
 
-    /** Uses the front access line and the closest route through either end of the parking aisle. */
+    /**
+     * Estimates the route from the gate to the space via the nearer aisle approach by road distance.
+     *
+     * @param gateCode the configured gate code
+     * @param spaceId  the parking space ID
+     * @return the estimated driving distance in meters
+     */
     public double drivingDistanceToSpaceMeters(String gateCode, long spaceId) {
         Position position = positionOf(spaceId);
         return drivingDistanceToZoneMeters(gateCode, position.zoneCode) + position.drivingFromEntrance;
     }
 
+    /**
+     * Estimates the shortest walk along the rear walkway to a zone serving the hall and then to its elevator.
+     *
+     * @param zoneCode the configured zone code
+     * @param hallCode the destination hall code
+     * @return the estimated walking distance in meters
+     */
     public double walkingDistanceFromZoneExitMeters(String zoneCode, String hallCode) {
         ZoneGeometry origin = requireZone(zoneCode);
         double shortest = Double.POSITIVE_INFINITY;
@@ -114,12 +188,24 @@ public class ParkingLayout {
         return shortest;
     }
 
-    /** Walks out of the block on either side and follows the rear walkway to the hall elevator. */
+    /**
+     * Estimates the walk from a space through the block exit and rear walkway to the hall elevator.
+     *
+     * @param spaceId  the parking space ID
+     * @param hallCode the destination hall code
+     * @return the estimated walking distance in meters
+     */
     public double walkingDistanceToHallMeters(long spaceId, String hallCode) {
         Position position = positionOf(spaceId);
         return position.walkingToZoneExit + walkingDistanceFromZoneExitMeters(position.zoneCode, hallCode);
     }
 
+    /**
+     * Looks up the derived geometry of a configured zone.
+     *
+     * @param zoneCode the configured zone code
+     * @return the matching zone geometry
+     */
     private ZoneGeometry requireZone(String zoneCode) {
         ZoneGeometry zone = geometry.get(zoneCode);
         if (zone == null) {
@@ -128,6 +214,12 @@ public class ParkingLayout {
         return zone;
     }
 
+    /**
+     * Looks up the generated position of a parking space.
+     *
+     * @param spaceId the parking space ID
+     * @return the space's zone, block, and position information
+     */
     public Position positionOf(long spaceId) {
         Position position = positions.get(spaceId);
         if (position == null) {
@@ -163,18 +255,38 @@ public class ParkingLayout {
             this.distanceToJunction = distanceToJunction;
         }
 
+        /**
+         * Identifies this gate within the configured layout.
+         *
+         * @return the gate ID
+         */
         public long id() {
             return id;
         }
 
+        /**
+         * Describes the gate's position relative to the zones.
+         *
+         * @return the configured side, such as west, front, or east
+         */
         public String side() {
             return side;
         }
 
+        /**
+         * Identifies the zone whose main-road junction serves this gate.
+         *
+         * @return the connected zone code
+         */
         public String nearZone() {
             return nearZone;
         }
 
+        /**
+         * Provides the length of the gate's connection to the main road.
+         *
+         * @return the connection distance in meters
+         */
         public double distanceToJunctionMeters() {
             return distanceToJunction;
         }
@@ -196,14 +308,29 @@ public class ParkingLayout {
             this.walkingToZoneExit = walkingToZoneExit;
         }
 
+        /**
+         * Identifies the zone containing the space.
+         *
+         * @return the zone code
+         */
         public String zoneCode() {
             return zoneCode;
         }
 
+        /**
+         * Identifies the block containing the space.
+         *
+         * @return the block code
+         */
         public String blockCode() {
             return blockCode;
         }
 
+        /**
+         * Locates the space within its block's numbering sequence.
+         *
+         * @return the one-based position in the block
+         */
         public int blockPosition() {
             return blockPosition;
         }

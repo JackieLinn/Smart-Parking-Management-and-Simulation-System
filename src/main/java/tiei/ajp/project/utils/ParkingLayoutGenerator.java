@@ -1,5 +1,5 @@
 /*
- * Group members
+ * Group 1 members
  * 2026248015 Lin Xiaoyi
  * 2026248027 Ren Zongxuan
  * 2026248068 Tang Chuanyue
@@ -24,8 +24,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Expands the configured block grid into parking spaces and estimates travel along its roads. */
-class ParkingLayoutGenerator {
+/**
+ * Expands the configured block grid into parking spaces and estimates travel along its roads.
+ */
+public class ParkingLayoutGenerator {
     private final LayoutGeometry geometry;
     private final SpaceAllocationRules allocation;
 
@@ -34,6 +36,16 @@ class ParkingLayoutGenerator {
         this.allocation = allocation;
     }
 
+    /**
+     * Builds the zone geometry, aisle inventory, space inventory, and distance estimates.
+     *
+     * @param airportCode the configured airport code
+     * @param airportName the configured airport name
+     * @param halls       the configured hall codes and IDs in display order
+     * @param zones       the zone definitions in map order
+     * @param gates       the gates indexed by their display code
+     * @return the generated parking layout
+     */
     ParkingLayout generate(String airportCode, String airportName, Map<String, Long> halls,
                            List<ZoneDefinition> zones, Map<String, ParkingLayout.Gate> gates) {
         List<ParkingAisle> aisles = new ArrayList<>();
@@ -75,18 +87,40 @@ class ParkingLayoutGenerator {
                 geometry.junctionToEntrance, geometry.zoneExitToHall);
     }
 
+    /**
+     * Calculates the zone's width from its block columns and access roads.
+     *
+     * @param zone the layout definition of the zone
+     * @return the zone width in meters
+     */
     private double width(ZoneDefinition zone) {
         int columns = zone.blocks.stream().mapToInt(block -> block.column).max().orElseThrow();
         return columns * geometry.blockWidth + (columns + 1.0) * geometry.roadWidth;
     }
 
+    /**
+     * Calculates the zone's depth from its block rows and cross roads.
+     *
+     * @param zone the layout definition of the zone
+     * @return the zone depth in meters
+     */
     private double depth(ZoneDefinition zone) {
         int rows = zone.blocks.stream().mapToInt(block -> block.row).max().orElseThrow();
         return rows * geometry.blockDepth + (rows - 1.0) * geometry.roadWidth;
     }
 
+    /**
+     * Generates numbered space positions and the aisles that serve them.
+     *
+     * @param zone      the layout definition of the zone
+     * @param block     the block and its grid position
+     * @param aisles    the list that receives the generated aisles
+     * @param zoneWidth the zone width in meters
+     * @param zoneDepth the zone depth in meters
+     * @return the space positions in block numbering order
+     */
     private List<SpaceSlot> generateBlock(ZoneDefinition zone, Block block, List<ParkingAisle> aisles,
-                                         double zoneWidth, double zoneDepth) {
+                                          double zoneWidth, double zoneDepth) {
         double blockWest = geometry.roadWidth + (block.column - 1) * (geometry.blockWidth + geometry.roadWidth);
         double blockNorth = (block.row - 1) * (geometry.blockDepth + geometry.roadWidth);
         double centerX = zoneWidth / 2;
@@ -130,6 +164,15 @@ class ParkingLayoutGenerator {
         return slots;
     }
 
+    /**
+     * Estimates travel to one aisle entrance along the zone roads.
+     *
+     * @param entranceX the horizontal coordinate of the zone entrance in meters
+     * @param sideRoadX the horizontal coordinate of the side road in meters
+     * @param aisleY    the depth of the parking aisle center line in meters
+     * @param zoneDepth the zone depth in meters
+     * @return the estimated distance from the zone entrance in meters
+     */
     private double distanceAlongRoads(double entranceX, double sideRoadX, double aisleY, double zoneDepth) {
         double lateral = Math.abs(entranceX - sideRoadX);
         double direct = zoneDepth - aisleY + lateral;
@@ -145,6 +188,14 @@ class ParkingLayoutGenerator {
         return direct + 2 * Math.max(0, aisleY - southernCrossRoad);
     }
 
+    /**
+     * Places combined facilities first and distributes the remaining parking and facility quotas.
+     *
+     * @param quotas   the parking and facility quotas for the zone
+     * @param blocks   the positions grouped by block
+     * @param slots    the complete list of positions in the zone
+     * @param zoneCode the configured zone code
+     */
     private void assignFeatures(List<Quota> quotas, List<List<SpaceSlot>> blocks, List<SpaceSlot> slots,
                                 String zoneCode) {
         List<SpaceSlot> nearHall = new ArrayList<>(slots);
@@ -190,6 +241,16 @@ class ParkingLayoutGenerator {
         }
     }
 
+    /**
+     * Assigns a quota to eligible slots in the order of the supplied candidates.
+     *
+     * @param candidates the candidate positions in preferred placement order
+     * @param quota      the space category, vehicle type, and requested quantities
+     * @param count      the number of positions to assign
+     * @param charging   whether the placement requires a charger
+     * @param accessible whether the placement is designated as accessible
+     * @param zoneCode   the configured zone code
+     */
     private void assign(List<SpaceSlot> candidates, Quota quota, int count, boolean charging, boolean accessible,
                         String zoneCode) {
         if (count == 0) {
@@ -206,7 +267,7 @@ class ParkingLayoutGenerator {
         throw new IllegalArgumentException("Zone " + zoneCode + ": not enough positions for configured facilities");
     }
 
-    private static class SpaceSlot {
+    public static class SpaceSlot {
         final String code;
         final String blockCode;
         final int blockPosition;
@@ -232,6 +293,13 @@ class ParkingLayoutGenerator {
             this.distanceToAisleEnd = distanceToAisleEnd;
         }
 
+        /**
+         * Sets the category, vehicle type, and facilities for this space position.
+         *
+         * @param quota      the space category, vehicle type, and requested quantities
+         * @param charging   whether the placement requires a charger
+         * @param accessible whether the placement is designated as accessible
+         */
         void assign(Quota quota, boolean charging, boolean accessible) {
             category = quota.category;
             vehicle = quota.vehicle;
