@@ -26,6 +26,7 @@ import tiei.ajp.project.repository.SecurityIncidentRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -36,28 +37,37 @@ public class ParkingService {
     private static final Duration LONG_STAY_THRESHOLD = Duration.ofDays(3);
     private static final Duration TRANSPORT_OPERATOR_STAY_LIMIT = Duration.ofHours(24);
 
+    private final ParkingLayout layout;
     private final List<ParkingSpace> spaces;
     private final ParkingSessionRepository sessions;
     private final WrongParkingService wrongParking;
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions) {
-        this(layout.spaces(), sessions);
+        this(layout, layout.spaces(), sessions, new InMemorySecurityIncidentRepository(), List.of(),
+                Duration.ofMinutes(3), new BigDecimal("50.00"));
     }
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions,
                           SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
                           Duration moveGracePeriod, BigDecimal wrongParkingFine) {
-        this(layout.spaces(), sessions, incidents, officers, moveGracePeriod, wrongParkingFine);
+        this(layout, layout.spaces(), sessions, incidents, officers, moveGracePeriod, wrongParkingFine);
     }
 
     public ParkingService(List<ParkingSpace> spaces, ParkingSessionRepository sessions) {
-        this(spaces, sessions, new InMemorySecurityIncidentRepository(), List.of(),
+        this(null, spaces, sessions, new InMemorySecurityIncidentRepository(), List.of(),
                 Duration.ofMinutes(3), new BigDecimal("50.00"));
     }
 
     public ParkingService(List<ParkingSpace> spaces, ParkingSessionRepository sessions,
                           SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
                           Duration moveGracePeriod, BigDecimal wrongParkingFine) {
+        this(null, spaces, sessions, incidents, officers, moveGracePeriod, wrongParkingFine);
+    }
+
+    private ParkingService(ParkingLayout layout, List<ParkingSpace> spaces, ParkingSessionRepository sessions,
+                           SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
+                           Duration moveGracePeriod, BigDecimal wrongParkingFine) {
+        this.layout = layout;
         this.spaces = List.copyOf(spaces);
         this.sessions = sessions;
         this.wrongParking = new WrongParkingService(incidents, officers, moveGracePeriod, wrongParkingFine);
@@ -87,7 +97,7 @@ public class ParkingService {
     }
 
     /**
-     * Reserves the first eligible space that is neither reserved nor occupied.
+     * Reserves an eligible space, preferring the shortest walk to the requested hall when supplied.
      *
      * @param request the driver's entry request
      * @param user    the parking account, or {@code null} for an occasional user
@@ -97,6 +107,7 @@ public class ParkingService {
     public synchronized long reserveSpaceForRequest(ParkingRequest request, ParkingUser user, Instant at) {
         Objects.requireNonNull(request, "Parking request is required");
         Objects.requireNonNull(at, "Reservation time is required");
+        validateDestinationHall(request);
         UserType userType = user == null ? UserType.OCCASIONAL : user.type();
         if (request.needsAccessibleSpace() && !request.hasAccessiblePermit()) {
             throw new IllegalArgumentException("An accessible space requires a verified permit");
@@ -116,16 +127,42 @@ public class ParkingService {
         }
 
         // Check reservations and actual occupancy separately so a space occupied by the wrong vehicle is unavailable.
-        ParkingSpace space = spaces.stream()
+        List<ParkingSpace> candidates = spaces.stream()
                 .filter(candidate -> matchesRequest(candidate, request, userType))
                 .filter(candidate -> existingSessions.stream().noneMatch(session ->
                         reservesSpace(session, candidate.id()) || session.occupiesSpace(candidate.id())))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("No available parking space matches the request"));
+                .toList();
+        if (candidates.isEmpty()) {
+            throw new IllegalStateException("No available parking space matches the request");
+        }
+        ParkingSpace space = request.destinationHallCode() == null
+                ? candidates.getFirst()
+                : candidates.stream()
+                .sorted(Comparator.comparingDouble(candidate -> layout.walkingDistanceToHallMeters(
+                        candidate.id(), request.destinationHallCode())))
+                .findFirst().orElseThrow();
 
         long sessionId = sessions.nextId();
         sessions.save(new ParkingSession(sessionId, space.id(), at, user, request));
         return sessionId;
+    }
+
+    /**
+     * Checks that a supplied destination can be resolved by the configured layout.
+     *
+     * @param request the entry request to validate
+     */
+    private void validateDestinationHall(ParkingRequest request) {
+        String hallCode = request.destinationHallCode();
+        if (hallCode == null) {
+            return;
+        }
+        if (layout == null) {
+            throw new IllegalStateException("Destination hall allocation requires a configured parking layout");
+        }
+        if (!layout.hallCodes().contains(hallCode)) {
+            throw new IllegalArgumentException("Unknown destination hall: " + hallCode);
+        }
     }
 
     /**

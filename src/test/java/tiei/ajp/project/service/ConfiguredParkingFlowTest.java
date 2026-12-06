@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,21 +55,67 @@ public class ConfiguredParkingFlowTest {
     @Test
     void configuredSpaceSupportsTheFullParkingLifecycleAndCanBeAllocatedAgain() {
         ParkingService parking = new ParkingService(layout, sessions);
-        long visit = parking.reserveSpace("CAR-1", START);
+        ParkingRequest request = request("CAR-1", "H6");
+        long visit = parking.reserveSpaceForRequest(request, null, START);
         long space = session(visit).spaceId();
+        assertEquals("H6", session(visit).request().destinationHallCode());
+        assertEquals("C", layout.positionOf(space).zoneCode());
         parking.confirmEntry(visit, START);
         parking.confirmParking(visit, space, minutes(5));
 
         long nextVisit = parking.reserveSpace("CAR-2", minutes(6));
         assertFalse(space == session(nextVisit).spaceId());
         parking.confirmSpaceDeparture(visit, space, minutes(120));
-        assertEquals(space, session(parking.reserveSpace("CAR-3", minutes(121))).spaceId());
+        long nextH6Visit = parking.reserveSpaceForRequest(request("CAR-3", "H6"), null, minutes(121));
+        assertEquals(space, session(nextH6Visit).spaceId());
 
         parking.confirmExitArrival(visit, minutes(125));
         parking.confirmPayment(visit, minutes(125));
         parking.confirmExit(visit, minutes(126));
         assertEquals(Duration.ofMinutes(115), session(visit).billableDuration());
         assertEquals(ParkingSession.Status.EXITED, session(visit).status());
+    }
+
+    /**
+     * Verifies that the destination hall selects the nearest eligible spaces and then skips reservations.
+     */
+    @Test
+    void destinationHallSelectsTheNearestZoneAndNextClosestSpaceWhenReserved() {
+        ParkingService parking = new ParkingService(layout, sessions);
+        ParkingRequest toH1 = request("H1-CAR", " h1 ");
+        ParkingRequest toH6 = request("H6-CAR", "H6");
+
+        long h1Visit = parking.reserveSpaceForRequest(toH1, null, START);
+        long firstH6Visit = parking.reserveSpaceForRequest(toH6, null, START);
+        long secondH6Visit = parking.reserveSpaceForRequest(request("H6-CAR-2", "H6"), null, START);
+
+        assertEquals("A", layout.positionOf(session(h1Visit).spaceId()).zoneCode());
+        assertEquals("C", layout.positionOf(session(firstH6Visit).spaceId()).zoneCode());
+        assertEquals("C", layout.positionOf(session(secondH6Visit).spaceId()).zoneCode());
+
+        List<Long> closestH6Spaces = layout.spaces().stream()
+                .filter(space -> space.category() == SpaceCategory.GENERAL_USE)
+                .filter(space -> space.vehicleType() == VehicleType.CAR && !space.accessible())
+                .sorted(Comparator.comparingDouble(space -> layout.walkingDistanceToHallMeters(space.id(), "H6")))
+                .map(ParkingSpace::id)
+                .limit(2)
+                .toList();
+        assertEquals(closestH6Spaces.get(0), session(firstH6Visit).spaceId());
+        assertEquals(closestH6Spaces.get(1), session(secondH6Visit).spaceId());
+    }
+
+    /**
+     * Verifies that invalid halls fail before a parking session is created.
+     */
+    @Test
+    void rejectsAnUnknownDestinationHallWithoutCreatingASession() {
+        ParkingService parking = new ParkingService(layout, sessions);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> parking.reserveSpaceForRequest(request("CAR-1", "H7"), null, START));
+
+        assertEquals("Unknown destination hall: H7", error.getMessage());
+        assertTrue(sessions.findAll().isEmpty());
     }
 
     /**
@@ -143,6 +190,17 @@ public class ConfiguredParkingFlowTest {
      */
     private ParkingSession session(long visit) {
         return sessions.findById(visit).orElseThrow();
+    }
+
+    /**
+     * Creates a standard car request for a destination hall.
+     *
+     * @param plate    the registration plate
+     * @param hallCode the destination hall code
+     * @return the configured parking request
+     */
+    private static ParkingRequest request(String plate, String hallCode) {
+        return new ParkingRequest(plate, VehicleType.CAR, Duration.ofHours(2), false, false, false, hallCode);
     }
 
     /**

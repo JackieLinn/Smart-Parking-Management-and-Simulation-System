@@ -21,12 +21,13 @@ public class ParkingRequest {
     private final boolean needsCharging;
     private final boolean needsAccessibleSpace;
     private final boolean hasAccessiblePermit;
+    private final String destinationHallCode;
 
     /**
      * Defaults to a car with a stay under 24 hours and no special requirements.
      */
     public ParkingRequest(String licensePlate) {
-        this(licensePlate, VehicleType.CAR, Duration.ofDays(1).minusMinutes(1), false, false, false);
+        this(licensePlate, VehicleType.CAR, Duration.ofDays(1).minusMinutes(1), false, false, false, null);
     }
 
     /**
@@ -34,6 +35,23 @@ public class ParkingRequest {
      */
     public ParkingRequest(String licensePlate, VehicleType vehicleType, Duration intendedStay,
                           boolean needsCharging, boolean needsAccessibleSpace, boolean hasAccessiblePermit) {
+        this(licensePlate, vehicleType, intendedStay, needsCharging, needsAccessibleSpace, hasAccessiblePermit, null);
+    }
+
+    /**
+     * Creates an entry request with an optional destination hall for space allocation.
+     *
+     * @param licensePlate         the vehicle's registration plate
+     * @param vehicleType          the vehicle type used for space matching
+     * @param intendedStay         the expected parking duration
+     * @param needsCharging        whether the vehicle needs a charging space
+     * @param needsAccessibleSpace whether the vehicle needs an accessible space
+     * @param hasAccessiblePermit  whether the accessible-space permit has been verified
+     * @param destinationHallCode  the destination hall code, or {@code null} when not supplied
+     */
+    public ParkingRequest(String licensePlate, VehicleType vehicleType, Duration intendedStay,
+                          boolean needsCharging, boolean needsAccessibleSpace, boolean hasAccessiblePermit,
+                          String destinationHallCode) {
         this.licensePlate = Objects.requireNonNull(licensePlate, "License plate is required")
                 .strip().toUpperCase(Locale.ROOT);
         if (this.licensePlate.isEmpty()) {
@@ -47,6 +65,8 @@ public class ParkingRequest {
         this.needsCharging = needsCharging;
         this.needsAccessibleSpace = needsAccessibleSpace;
         this.hasAccessiblePermit = hasAccessiblePermit;
+        this.destinationHallCode = destinationHallCode == null || destinationHallCode.isBlank()
+                ? null : destinationHallCode.strip().toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -101,5 +121,14 @@ public class ParkingRequest {
      */
     public boolean hasAccessiblePermit() {
         return hasAccessiblePermit;
+    }
+
+    /**
+     * Provides the normalized destination hall, if one was supplied.
+     *
+     * @return the destination hall code, or {@code null} when absent
+     */
+    public String destinationHallCode() {
+        return destinationHallCode;
     }
 }

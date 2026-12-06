@@ -216,6 +216,23 @@ public class ParkingAllocationTest {
     }
 
     /**
+     * Verifies that a destination hall requires a layout capable of resolving its distances.
+     */
+    @Test
+    @DisplayName("A destination hall requires a configured parking layout")
+    void destinationHallRequiresConfiguredLayout() {
+        ParkingService parking = parking(new ParkingSpace(1L, "A-1"));
+        ParkingRequest request = new ParkingRequest("CAR-123", VehicleType.CAR, ONE_HOUR,
+                false, false, false, "H1");
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> parking.reserveSpaceForRequest(request, null, ENTRY_TIME));
+
+        assertEquals("Destination hall allocation requires a configured parking layout", error.getMessage());
+        assertTrue(sessions.findAll().isEmpty());
+    }
+
+    /**
      * Creates a service over the supplied fixture spaces.
      *
      * @param spaces the parking spaces available to the test
