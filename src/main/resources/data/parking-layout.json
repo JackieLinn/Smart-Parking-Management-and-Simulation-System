@@ -49,11 +49,30 @@
     "zoneOrder": ["A", "B", "C"],
     "hallRow": "north",
     "zoneRow": "south",
+    "geometry": {
+      "blockWidthMeters": 40,
+      "blockDepthMeters": 100,
+      "parkingAisleWidthMeters": 6,
+      "internalRoadWidthMeters": 6,
+      "zoneSideRoads": ["west", "east"],
+      "zoneGapMeters": 0,
+      "parkingSpacePlacement": "evenly-spaced-along-row",
+      "parkingAislePlacement": "centered-in-equal-depth-bands"
+    },
     "mainRoad": {
       "orientation": "east-west",
       "side": "south-of-zones",
       "connectsZones": ["A", "B", "C"],
+      "zoneJunctionAlignment": "zone-center",
+      "zoneVehicleEntrancePosition": "front-center",
+      "junctionToZoneEntranceMeters": 15,
       "bidirectional": true
+    },
+    "walkingPaths": {
+      "zoneExitPosition": "rear-center",
+      "interZoneConnection": "straight-between-adjacent-zone-exits",
+      "zoneExitToServedHallElevatorMeters": 50,
+      "northernmostAisleEntranceToBlockWalkingExitMeters": 10
     }
   },
   "halls": [
@@ -157,10 +176,10 @@
     }
   ],
   "gates": [
-    { "id": 1, "code": "G1", "relativePosition": { "side": "west", "nearZone": "A" } },
-    { "id": 2, "code": "G2", "relativePosition": { "side": "front", "nearZone": "A" } },
-    { "id": 3, "code": "G3", "relativePosition": { "side": "front", "nearZone": "B" } },
-    { "id": 4, "code": "G4", "relativePosition": { "side": "front", "nearZone": "C" } },
-    { "id": 5, "code": "G5", "relativePosition": { "side": "east", "nearZone": "C" } }
+    { "id": 1, "code": "G1", "relativePosition": { "side": "west", "nearZone": "A" }, "distanceToZoneMainRoadJunctionMeters": 60 },
+    { "id": 2, "code": "G2", "relativePosition": { "side": "front", "nearZone": "A" }, "distanceToZoneMainRoadJunctionMeters": 25 },
+    { "id": 3, "code": "G3", "relativePosition": { "side": "front", "nearZone": "B" }, "distanceToZoneMainRoadJunctionMeters": 25 },
+    { "id": 4, "code": "G4", "relativePosition": { "side": "front", "nearZone": "C" }, "distanceToZoneMainRoadJunctionMeters": 25 },
+    { "id": 5, "code": "G5", "relativePosition": { "side": "east", "nearZone": "C" }, "distanceToZoneMainRoadJunctionMeters": 60 }
   ]
 }
