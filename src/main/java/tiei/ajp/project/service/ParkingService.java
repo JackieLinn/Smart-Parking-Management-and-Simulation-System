@@ -12,6 +12,7 @@ import tiei.ajp.project.model.ParkingRequest;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.ParkingUser;
+import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SecurityIncident;
@@ -34,6 +35,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -51,6 +53,8 @@ public class ParkingService {
     private final WrongParkingService wrongParking;
     private final List<ZoneOccupancyAlert> zoneAlerts = new ArrayList<>();
     private final Map<String, Integer> activeZoneAlerts = new HashMap<>();
+    private final List<EntryQueueRequest> entryQueueRequests = new ArrayList<>();
+    private long nextEntryRequestId = 1;
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions) {
         this(layout, layout.spaces(), sessions, new InMemorySecurityIncidentRepository(), List.of(),
@@ -118,6 +122,65 @@ public class ParkingService {
     public synchronized long reserveSpaceForRequest(ParkingRequest request, ParkingUser user, Instant at) {
         Objects.requireNonNull(request, "Parking request is required");
         Objects.requireNonNull(at, "Reservation time is required");
+        validateRequest(request, user);
+
+        List<ParkingSession> existingSessions = sessions.findAll();
+        if (hasActiveSession(existingSessions, request.licensePlate())
+                || hasWaitingEntryRequest(request.licensePlate())) {
+            throw new IllegalStateException("Vehicle already has an active parking session");
+        }
+
+        ParkingSpace space = findAvailableSpace(request, user, existingSessions);
+        if (space == null) {
+            throw new IllegalStateException("No available parking space matches the request");
+        }
+        return createSession(request, user, space, at);
+    }
+
+    /**
+     * Records a gate scan and either assigns a space or leaves the request in the shared FIFO admission queue.
+     *
+     * @param request  the driver's entry request
+     * @param user     the parking account, or {@code null} for an occasional user
+     * @param gateCode the gate that scanned the vehicle
+     * @param at       the scan time
+     * @return the request's current waiting or assigned state
+     */
+    public synchronized EntryQueueRequest requestEntryAtGate(ParkingRequest request, ParkingUser user,
+                                                             String gateCode, Instant at) {
+        Objects.requireNonNull(request, "Parking request is required");
+        Objects.requireNonNull(gateCode, "Gate code is required");
+        Objects.requireNonNull(at, "Entry request time is required");
+        requireConfiguredLayout();
+        validateRequest(request, user);
+
+        String normalizedGateCode = gateCode.strip().toUpperCase(Locale.ROOT);
+        if (!layout.gates().containsKey(normalizedGateCode)) {
+            throw new IllegalArgumentException("Unknown gate: " + normalizedGateCode);
+        }
+        List<ParkingSession> existingSessions = sessions.findAll();
+        if (hasActiveSession(existingSessions, request.licensePlate())
+                || hasWaitingEntryRequest(request.licensePlate())) {
+            throw new IllegalStateException("Vehicle already has an active parking session or entry request");
+        }
+
+        EntryQueueRequest queued = new EntryQueueRequest(nextEntryRequestId++, request, user,
+                normalizedGateCode, at, EntryQueueRequest.Status.WAITING, null, null);
+        entryQueueRequests.add(queued);
+        processWaitingEntryRequests(at);
+        return entryQueueRequests.get(entryQueueRequests.size() - 1);
+    }
+
+    /**
+     * Lists gate requests in their original cross-gate scan order.
+     *
+     * @return a snapshot of waiting and assigned gate requests
+     */
+    public synchronized List<EntryQueueRequest> entryQueueRequests() {
+        return List.copyOf(entryQueueRequests);
+    }
+
+    private void validateRequest(ParkingRequest request, ParkingUser user) {
         validateDestinationHall(request);
         UserType userType = user == null ? UserType.OCCASIONAL : user.type();
         if (request.needsAccessibleSpace() && !request.hasAccessiblePermit()) {
@@ -127,19 +190,23 @@ public class ParkingService {
                 && request.intendedStay().compareTo(TRANSPORT_OPERATOR_STAY_LIMIT) > 0) {
             throw new IllegalArgumentException("Transport operator stays cannot exceed 24 hours");
         }
+    }
 
-        List<ParkingSession> existingSessions = sessions.findAll();
-        // A plate can start a new session only after the previous session records the vehicle's exit.
-        boolean hasActiveSession = existingSessions.stream()
-                .anyMatch(session -> session.plate().equals(request.licensePlate())
-                        && session.status() != ParkingSession.Status.EXITED);
-        if (hasActiveSession) {
-            throw new IllegalStateException("Vehicle already has an active parking session");
-        }
+    private boolean hasActiveSession(List<ParkingSession> currentSessions, String plate) {
+        return currentSessions.stream().anyMatch(session -> session.plate().equals(plate)
+                && session.status() != ParkingSession.Status.EXITED);
+    }
 
+    private boolean hasWaitingEntryRequest(String plate) {
+        return entryQueueRequests.stream().anyMatch(entry -> entry.waiting()
+                && entry.request().licensePlate().equals(plate));
+    }
+
+    private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
+                                            List<ParkingSession> existingSessions) {
+        UserType userType = user == null ? UserType.OCCASIONAL : user.type();
         Map<String, ZoneOccupancy> occupancy = layout == null
                 ? Map.of() : occupancyByZone(existingSessions);
-        // Check reservations and actual occupancy separately so a space occupied by the wrong vehicle is unavailable.
         List<ParkingSpace> candidates = spaces.stream()
                 .filter(candidate -> matchesRequest(candidate, request, userType))
                 .filter(candidate -> acceptsNewAssignment(candidate, occupancy))
@@ -147,18 +214,41 @@ public class ParkingService {
                         reservesSpace(session, candidate.id()) || session.occupiesSpace(candidate.id())))
                 .toList();
         if (candidates.isEmpty()) {
-            throw new IllegalStateException("No available parking space matches the request");
+            return null;
         }
-        ParkingSpace space = request.destinationHallCode() == null
-                ? candidates.getFirst()
-                : candidates.stream()
-                .sorted(Comparator.comparingDouble(candidate -> layout.walkingDistanceToHallMeters(
+        if (request.destinationHallCode() == null) {
+            return candidates.getFirst();
+        }
+        return candidates.stream()
+                .min(Comparator.comparingDouble(candidate -> layout.walkingDistanceToHallMeters(
                         candidate.id(), request.destinationHallCode())))
-                .findFirst().orElseThrow();
+                .orElseThrow();
+    }
 
+    private long createSession(ParkingRequest request, ParkingUser user, ParkingSpace space, Instant at) {
         long sessionId = sessions.nextId();
         sessions.save(new ParkingSession(sessionId, space.id(), at, user, request));
         return sessionId;
+    }
+
+    private void processWaitingEntryRequests(Instant at) {
+        if (layout == null || entryQueueRequests.isEmpty()) {
+            return;
+        }
+        List<ParkingSession> currentSessions = new ArrayList<>(sessions.findAll());
+        for (int index = 0; index < entryQueueRequests.size(); index++) {
+            EntryQueueRequest entry = entryQueueRequests.get(index);
+            if (!entry.waiting() || entry.requestedAt().isAfter(at)) {
+                continue;
+            }
+            ParkingSpace space = findAvailableSpace(entry.request(), entry.user(), currentSessions);
+            if (space == null) {
+                continue;
+            }
+            long sessionId = createSession(entry.request(), entry.user(), space, at);
+            currentSessions.add(sessions.findById(sessionId).orElseThrow());
+            entryQueueRequests.set(index, entry.assign(sessionId, at));
+        }
     }
 
     /**
@@ -380,6 +470,7 @@ public class ParkingService {
         }
         sessions.save(session);
         updateZoneOccupancyAlerts(at);
+        processWaitingEntryRequests(at);
     }
 
     /**

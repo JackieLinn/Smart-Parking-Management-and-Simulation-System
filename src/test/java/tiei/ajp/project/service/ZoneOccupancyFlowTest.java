@@ -8,6 +8,7 @@
 package tiei.ajp.project.service;
 
 import org.junit.jupiter.api.Test;
+import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingAisle;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingRequest;
@@ -115,14 +116,15 @@ public class ZoneOccupancyFlowTest {
         assertTrue(fullForAllocation.warningActive());
         assertTrue(fullForAllocation.allocationPaused());
 
-        long diverted = lot.parking.reserveSpaceForRequest(request("DIVERTED", "H1"), null, START);
+        Instant divertedAt = START.plusSeconds(20);
+        long diverted = lot.parking.reserveSpaceForRequest(request("DIVERTED", "H1"), null, divertedAt);
         assertEquals("B", lot.layout.positionOf(lot.session(diverted).spaceId()).zoneCode());
-        lot.parking.confirmEntry(diverted, START);
-        lot.parking.confirmParking(diverted, lot.session(diverted).spaceId(), START.plusSeconds(1));
+        lot.parking.confirmEntry(diverted, divertedAt);
+        lot.parking.confirmParking(diverted, lot.session(diverted).spaceId(), divertedAt.plusSeconds(1));
         assertEquals(1, lot.occupancy("B").occupiedSpaces());
 
         long leaving = parkedInA.getFirst();
-        lot.parking.confirmSpaceDeparture(leaving, lot.session(leaving).spaceId(), START.plusSeconds(2));
+        lot.parking.confirmSpaceDeparture(leaving, lot.session(leaving).spaceId(), START.plusSeconds(22));
         ZoneOccupancy belowPauseThreshold = lot.occupancy("A");
         assertEquals(80.0, belowPauseThreshold.occupancyPercent());
         assertFalse(belowPauseThreshold.allocationPaused());
@@ -162,11 +164,103 @@ public class ZoneOccupancyFlowTest {
         assertEquals(ParkingSession.Status.PARKED, sessions.findById(visit).orElseThrow().status());
     }
 
+    /**
+     * Verifies the shared gate queue preserves scan order and assigns the first requests with matching spaces.
+     */
+    @Test
+    void queuesGateScansAndAssignsTheOldestCompatibleRequestsWhenSpacesReturn() {
+        TestParkingLot lot = parkingLot();
+        List<Long> parkedInA = parkSpaces(lot, "A", 8);
+        long preReservedOne = lot.parking.reserveSpaceForRequest(request("PRE-1", "H1"), null,
+                START.plusSeconds(18));
+        long preReservedTwo = lot.parking.reserveSpaceForRequest(request("PRE-2", "H1"), null,
+                START.plusSeconds(19));
+        lot.parking.confirmEntry(preReservedOne, START.plusSeconds(20));
+        lot.parking.confirmParking(preReservedOne, lot.session(preReservedOne).spaceId(), START.plusSeconds(21));
+        lot.parking.confirmEntry(preReservedTwo, START.plusSeconds(20));
+        lot.parking.confirmParking(preReservedTwo, lot.session(preReservedTwo).spaceId(), START.plusSeconds(22));
+        parkSpaces(lot, "B", 9, START.plusSeconds(23));
+
+        ParkingRequest chargingRequest = new ParkingRequest("WAIT-CHARGING", VehicleType.CAR,
+                Duration.ofHours(1), true, false, false, "H1");
+        EntryQueueRequest first = lot.parking.requestEntryAtGate(chargingRequest, null, "G1", START.plusSeconds(42));
+        EntryQueueRequest second = lot.parking.requestEntryAtGate(request("WAIT-2", "H1"), null,
+                "G2", START.plusSeconds(43));
+        EntryQueueRequest third = lot.parking.requestEntryAtGate(request("WAIT-3", "H1"), null,
+                "G1", START.plusSeconds(44));
+
+        assertTrue(first.waiting());
+        assertTrue(second.waiting());
+        assertTrue(third.waiting());
+        assertEquals(List.of("G1", "G2", "G1"), lot.parking.entryQueueRequests().stream()
+                .map(EntryQueueRequest::gateCode).toList());
+        assertTrue(lot.sessions.findAll().stream().noneMatch(session -> session.plate().startsWith("WAIT-")));
+
+        lot.parking.confirmSpaceDeparture(parkedInA.getFirst(), lot.session(parkedInA.getFirst()).spaceId(),
+                START.plusSeconds(45));
+        assertTrue(lot.parking.entryQueueRequests().stream().allMatch(EntryQueueRequest::waiting));
+
+        lot.parking.confirmSpaceDeparture(parkedInA.get(1), lot.session(parkedInA.get(1)).spaceId(),
+                START.plusSeconds(46));
+
+        List<EntryQueueRequest> queue = lot.parking.entryQueueRequests();
+        assertEquals(List.of(1L, 2L, 3L), queue.stream().map(EntryQueueRequest::id).toList());
+        assertTrue(queue.getFirst().waiting());
+        assertEquals(EntryQueueRequest.Status.ASSIGNED, queue.get(1).status());
+        assertEquals(EntryQueueRequest.Status.ASSIGNED, queue.get(2).status());
+        assertEquals("WAIT-CHARGING", queue.getFirst().request().licensePlate());
+        assertEquals("A", lot.layout.positionOf(lot.session(queue.get(1).sessionId()).spaceId()).zoneCode());
+        assertEquals("A", lot.layout.positionOf(lot.session(queue.get(2).sessionId()).spaceId()).zoneCode());
+        assertEquals(START.plusSeconds(46), queue.get(1).assignedAt());
+        assertEquals(START.plusSeconds(46), queue.get(2).assignedAt());
+        assertTrue(lot.sessions.findAll().stream().noneMatch(session -> session.plate().equals("WAIT-CHARGING")));
+    }
+
+    /**
+     * Verifies that duplicate waiting plates and unknown gates are rejected without adding queue entries.
+     */
+    @Test
+    void rejectsDuplicateWaitingPlatesAndUnknownGates() {
+        TestParkingLot lot = parkingLot();
+        parkSpaces(lot, "A", 9);
+        parkSpaces(lot, "B", 9, START.plusSeconds(20));
+
+        EntryQueueRequest waiting = lot.parking.requestEntryAtGate(request("WAITING", "H1"), null,
+                "G1", START.plusSeconds(40));
+        assertTrue(waiting.waiting());
+        assertThrows(IllegalStateException.class,
+                () -> lot.parking.requestEntryAtGate(request(" waiting ", "H1"), null, "G2", START.plusSeconds(41)));
+        assertThrows(IllegalArgumentException.class,
+                () -> lot.parking.requestEntryAtGate(request("OTHER", "H1"), null, "G9", START.plusSeconds(41)));
+        assertEquals(1, lot.parking.entryQueueRequests().size());
+    }
+
+    /**
+     * Verifies that an available-space gate request is assigned immediately and creates its session only then.
+     */
+    @Test
+    void assignsAnEntryRequestImmediatelyWhenACompatibleSpaceIsAvailable() {
+        TestParkingLot lot = parkingLot();
+
+        EntryQueueRequest entry = lot.parking.requestEntryAtGate(request("READY", "H1"), null,
+                "g1", START);
+
+        assertEquals(EntryQueueRequest.Status.ASSIGNED, entry.status());
+        assertEquals("G1", entry.gateCode());
+        assertEquals(START, entry.assignedAt());
+        assertEquals(ParkingSession.Status.RESERVED, lot.session(entry.sessionId()).status());
+        assertEquals(1, lot.sessions.findAll().size());
+    }
+
     private static List<Long> parkSpaces(TestParkingLot lot, String zone, int count) {
+        return parkSpaces(lot, zone, count, START);
+    }
+
+    private static List<Long> parkSpaces(TestParkingLot lot, String zone, int count, Instant firstArrival) {
         String hall = zone.equals("A") ? "H1" : "H2";
         List<Long> sessions = new ArrayList<>();
         for (int index = 1; index <= count; index++) {
-            sessions.add(lot.park(zone + "-CAR-" + index, hall, START.plusSeconds(index)));
+            sessions.add(lot.park(zone + "-CAR-" + index, hall, firstArrival.plusSeconds(index * 2L)));
         }
         return sessions;
     }
@@ -184,7 +278,9 @@ public class ZoneOccupancyFlowTest {
                 aisles, spaces, Map.of(
                 "A", new ParkingLayout.ZoneGeometry(20, 20, 0, 0),
                 "B", new ParkingLayout.ZoneGeometry(20, 20, 100, 0)),
-                Map.of(), positions, 0, 0);
+                Map.of("G1", new ParkingLayout.Gate(1, "front", "A", 0),
+                        "G2", new ParkingLayout.Gate(2, "front", "B", 0)),
+                positions, 0, 0);
         InMemoryParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
         return new TestParkingLot(layout, sessions, new ParkingService(layout, sessions));
     }
