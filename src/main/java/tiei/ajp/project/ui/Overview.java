@@ -409,7 +409,17 @@ final class Overview extends JPanel implements Scrollable {
         if (names.contains(old))
             box.setSelectedItem(old);
     }
-    private record Load(long used, long free, long reserved) {
+    private static class Load {
+        private final long used;
+        private final long free;
+        private final long reserved;
+
+        private Load(long used, long free, long reserved) {
+            this.used = used;
+            this.free = free;
+            this.reserved = reserved;
+        }
+
         static Load from(List<Space> list) {
             long used = 0, free = 0, reserved = 0;
             for (Space s : list) {
@@ -569,7 +579,24 @@ final class Overview extends JPanel implements Scrollable {
     }
 
     /** 从进场、实际占位区间和出场时间中选最近的三条，保留错停和移车的真实位置。 */
-    private record Movement(Instant at, String action, String plate, String location) {}
+    private static class Movement {
+        private final Instant at;
+        private final String action;
+        private final String plate;
+        private final String location;
+
+        private Movement(Instant at, String action, String plate, String location) {
+            this.at = at;
+            this.action = action;
+            this.plate = plate;
+            this.location = location;
+        }
+
+        Instant at() { return at; }
+        String action() { return action; }
+        String plate() { return plate; }
+        String location() { return location; }
+    }
 
     private void updateTraffic(OverviewData data) {
         List<Movement> recent = new ArrayList<>();

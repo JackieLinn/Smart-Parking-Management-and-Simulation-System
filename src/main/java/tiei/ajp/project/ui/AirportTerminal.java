@@ -16,7 +16,19 @@ final class AirportTerminal {
     private final List<Building> buildings = new ArrayList<>();
 
     /** 各个立面的屏幕轮廓、窗带和窗框；只生成朝向观察者的立面。 */
-    private record Wall(Shape facade, Color color, Shape windows, Shape dividers) {
+    private static class Wall {
+        private final Shape facade;
+        private final Color color;
+        private final Shape windows;
+        private final Shape dividers;
+
+        private Wall(Shape facade, Color color, Shape windows, Shape dividers) {
+            this.facade = facade;
+            this.color = color;
+            this.windows = windows;
+            this.dividers = dividers;
+        }
+
         void paint(Graphics2D g) {
             g.setColor(color);
             g.fill(facade);
@@ -29,7 +41,21 @@ final class AirportTerminal {
     }
 
     /** 一座建筑的屋顶和可见外墙同时用于绘图和地面遮挡判定。 */
-    private record Building(String hall, Shape roof, Shape seams, Point2D label, List<Wall> walls) {
+    private static class Building {
+        private final String hall;
+        private final Shape roof;
+        private final Shape seams;
+        private final Point2D label;
+        private final List<Wall> walls;
+
+        private Building(String hall, Shape roof, Shape seams, Point2D label, List<Wall> walls) {
+            this.hall = hall;
+            this.roof = roof;
+            this.seams = seams;
+            this.label = label;
+            this.walls = walls;
+        }
+
         boolean covers(double x, double y) {
             if (roof.contains(x, y)) return true;
             for (Wall wall : walls) if (wall.facade.contains(x, y)) return true;

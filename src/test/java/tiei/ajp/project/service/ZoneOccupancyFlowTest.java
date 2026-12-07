@@ -306,8 +306,18 @@ public class ZoneOccupancyFlowTest {
         return new ParkingRequest(plate, VehicleType.CAR, Duration.ofHours(1), false, false, false, hall);
     }
 
-    private record TestParkingLot(ParkingLayout layout, InMemoryParkingSessionRepository sessions,
-                                  ParkingService parking) {
+    private static class TestParkingLot {
+        private final ParkingLayout layout;
+        private final InMemoryParkingSessionRepository sessions;
+        private final ParkingService parking;
+
+        private TestParkingLot(ParkingLayout layout, InMemoryParkingSessionRepository sessions,
+                               ParkingService parking) {
+            this.layout = layout;
+            this.sessions = sessions;
+            this.parking = parking;
+        }
+
         long park(String plate, String hall) {
             return park(plate, hall, START);
         }

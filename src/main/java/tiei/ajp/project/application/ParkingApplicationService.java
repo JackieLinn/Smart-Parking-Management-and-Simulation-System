@@ -35,9 +35,9 @@ public class ParkingApplicationService {
     /**
      * Submits a gate scan to the shared admission queue.
      *
-     * @param request the entry request data
+     * @param request  the entry request data
      * @param gateCode the scanning gate code
-     * @param at the scan time
+     * @param at       the scan time
      * @return the current queue request state
      */
     public EntryQueueRequestDto requestEntryAtGate(ParkingRequestDto request, ParkingUserDto user,
@@ -50,7 +50,7 @@ public class ParkingApplicationService {
      * Performs a direct reservation for callers that do not use gate queuing.
      *
      * @param request the entry request data
-     * @param at the reservation time
+     * @param at      the reservation time
      * @return the created parking session
      */
     public ParkingSessionDto reserveSpace(ParkingRequestDto request, ParkingUserDto user, Instant at) {

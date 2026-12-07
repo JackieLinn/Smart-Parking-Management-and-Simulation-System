@@ -38,8 +38,31 @@ final class ParkingDesk {
     final Map<String, List<String>> zoneHalls;
     private final List<Lane> locations;
 
-    private record Zone(int lanes, List<String> halls) {}
-    private record Lane(String zone, String number) {}
+    private static class Zone {
+        private final int lanes;
+        private final List<String> halls;
+
+        private Zone(int lanes, List<String> halls) {
+            this.lanes = lanes;
+            this.halls = halls;
+        }
+
+        int lanes() { return lanes; }
+        List<String> halls() { return halls; }
+    }
+
+    private static class Lane {
+        private final String zone;
+        private final String number;
+
+        private Lane(String zone, String number) {
+            this.zone = zone;
+            this.number = number;
+        }
+
+        String zone() { return zone; }
+        String number() { return number; }
+    }
 
     /** 将布局中的六种车位名称映射为停车服务使用的用途和车型。 */
     private enum Kind {
@@ -60,7 +83,27 @@ final class ParkingDesk {
     }
 
     /** 每条通道复用同一编号区间；设施从区间首个车位开始按间隔设置。 */
-    private record Range(int first, int last, Kind kind, int chargingEvery, int accessibleEvery) {
+    private static class Range {
+        private final int first;
+        private final int last;
+        private final Kind kind;
+        private final int chargingEvery;
+        private final int accessibleEvery;
+
+        private Range(int first, int last, Kind kind, int chargingEvery, int accessibleEvery) {
+            this.first = first;
+            this.last = last;
+            this.kind = kind;
+            this.chargingEvery = chargingEvery;
+            this.accessibleEvery = accessibleEvery;
+        }
+
+        int first() { return first; }
+        int last() { return last; }
+        Kind kind() { return kind; }
+        int chargingEvery() { return chargingEvery; }
+        int accessibleEvery() { return accessibleEvery; }
+
         boolean hasFeature(int number, int interval) {
             return interval > 0 && (number - first) % interval == 0;
         }

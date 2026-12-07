@@ -12,15 +12,32 @@ import java.util.Objects;
 /**
  * Current actual occupancy and threshold state of one parking zone.
  */
-public record ZoneOccupancy(String zoneCode, int occupiedSpaces, int capacity) {
+public class ZoneOccupancy {
     private static final int WARNING_PERCENT = 80;
     private static final int ALLOCATION_PAUSE_PERCENT = 90;
+    private final String zoneCode;
+    private final int occupiedSpaces;
+    private final int capacity;
 
-    public ZoneOccupancy {
-        zoneCode = Objects.requireNonNull(zoneCode, "Zone code is required");
-        if (zoneCode.isBlank() || capacity <= 0 || occupiedSpaces < 0 || occupiedSpaces > capacity) {
+    public ZoneOccupancy(String zoneCode, int occupiedSpaces, int capacity) {
+        this.zoneCode = Objects.requireNonNull(zoneCode, "Zone code is required");
+        if (this.zoneCode.isBlank() || capacity <= 0 || occupiedSpaces < 0 || occupiedSpaces > capacity) {
             throw new IllegalArgumentException("Invalid zone occupancy counts");
         }
+        this.occupiedSpaces = occupiedSpaces;
+        this.capacity = capacity;
+    }
+
+    public String zoneCode() {
+        return zoneCode;
+    }
+
+    public int occupiedSpaces() {
+        return occupiedSpaces;
+    }
+
+    public int capacity() {
+        return capacity;
     }
 
     public double occupancyPercent() {
@@ -43,5 +60,24 @@ public record ZoneOccupancy(String zoneCode, int occupiedSpaces, int capacity) {
      */
     public boolean allocationPaused() {
         return (long) occupiedSpaces * 100 >= (long) capacity * ALLOCATION_PAUSE_PERCENT;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof ZoneOccupancy that)) return false;
+        return occupiedSpaces == that.occupiedSpaces && capacity == that.capacity
+                && Objects.equals(zoneCode, that.zoneCode);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(zoneCode, occupiedSpaces, capacity);
+    }
+
+    @Override
+    public String toString() {
+        return "ZoneOccupancy[zoneCode=" + zoneCode + ", occupiedSpaces=" + occupiedSpaces
+                + ", capacity=" + capacity + "]";
     }
 }

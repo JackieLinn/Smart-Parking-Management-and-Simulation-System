@@ -15,13 +15,30 @@ final class AirportCamera {
     private double zoom, offsetX, offsetY;
 
     /** 视图坐标轴在世界坐标系中的方向，用于投影坐标或包围盒。 */
-    private record Axis(double x, double y, double z) {
+    private static class Axis {
+        private final double x, y, z;
+
+        private Axis(double x, double y, double z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
         double dot(double a, double b, double c) { return x * a + y * b + z * c; }
         double span(double a, double b, double c) { return Math.abs(x) * a + Math.abs(y) * b + Math.abs(z) * c; }
     }
 
     /** 用单位四元数保存累计朝向；组合后重新归一化，连续拖动也能保持正交。 */
-    private record Rotation(double w, double x, double y, double z) {
+    private static class Rotation {
+        private final double w, x, y, z;
+
+        private Rotation(double w, double x, double y, double z) {
+            this.w = w;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
         Rotation times(Rotation b) {
             double nw = w * b.w - x * b.x - y * b.y - z * b.z;
             double nx = w * b.x + x * b.w + y * b.z - z * b.y;

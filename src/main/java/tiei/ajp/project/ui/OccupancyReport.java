@@ -8,10 +8,27 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LongSummaryStatistics;
 import java.util.Map;
+import java.util.Objects;
 
 /** 按实际车位统计半开时间段内的停入次数、进出耗时和分时占用率。 */
-record OccupancyReport(Map<String, Long> parkingStarts, Map<Integer, Double> hourlyOccupancy,
-                       double averageInMinutes, double averageOutMinutes) {
+class OccupancyReport {
+    private final Map<String, Long> parkingStarts;
+    private final Map<Integer, Double> hourlyOccupancy;
+    private final double averageInMinutes;
+    private final double averageOutMinutes;
+
+    OccupancyReport(Map<String, Long> parkingStarts, Map<Integer, Double> hourlyOccupancy,
+                    double averageInMinutes, double averageOutMinutes) {
+        this.parkingStarts = parkingStarts;
+        this.hourlyOccupancy = hourlyOccupancy;
+        this.averageInMinutes = averageInMinutes;
+        this.averageOutMinutes = averageOutMinutes;
+    }
+
+    Map<String, Long> parkingStarts() { return parkingStarts; }
+    Map<Integer, Double> hourlyOccupancy() { return hourlyOccupancy; }
+    double averageInMinutes() { return averageInMinutes; }
+    double averageOutMinutes() { return averageOutMinutes; }
 
     static OccupancyReport calculate(ParkingDesk desk, LocalDate firstDay, LocalDate endDay, String zone) {
         Instant from = firstDay.atStartOfDay(UiText.ZONE).toInstant();
@@ -78,5 +95,26 @@ record OccupancyReport(Map<String, Long> parkingStarts, Map<Integer, Double> hou
 
     private static double minutes(LongSummaryStatistics elapsed) {
         return elapsed.getCount() == 0 ? Double.NaN : elapsed.getAverage() / 60_000;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof OccupancyReport that)) return false;
+        return Double.compare(averageInMinutes, that.averageInMinutes) == 0
+                && Double.compare(averageOutMinutes, that.averageOutMinutes) == 0
+                && Objects.equals(parkingStarts, that.parkingStarts)
+                && Objects.equals(hourlyOccupancy, that.hourlyOccupancy);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(parkingStarts, hourlyOccupancy, averageInMinutes, averageOutMinutes);
+    }
+
+    @Override
+    public String toString() {
+        return "OccupancyReport[parkingStarts=" + parkingStarts + ", hourlyOccupancy=" + hourlyOccupancy
+                + ", averageInMinutes=" + averageInMinutes + ", averageOutMinutes=" + averageOutMinutes + "]";
     }
 }

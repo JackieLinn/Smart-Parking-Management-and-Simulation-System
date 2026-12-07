@@ -6,15 +6,35 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static tiei.ajp.project.ui.OverviewData.Space;
 import static tiei.ajp.project.ui.OverviewData.Status;
 
 /** 汇总当前分区的可用车位和进场后尚未停入的车辆，供通道地图估算压力。 */
-record LaneTraffic(String lane, int total, int free, int inbound, int delayed) {
+class LaneTraffic {
     static final Duration LONG_APPROACH = Duration.ofMinutes(5);
+    private final String lane;
+    private final int total;
+    private final int free;
+    private final int inbound;
+    private final int delayed;
 
-    private static final class Counts {
+    LaneTraffic(String lane, int total, int free, int inbound, int delayed) {
+        this.lane = lane;
+        this.total = total;
+        this.free = free;
+        this.inbound = inbound;
+        this.delayed = delayed;
+    }
+
+    String lane() { return lane; }
+    int total() { return total; }
+    int free() { return free; }
+    int inbound() { return inbound; }
+    int delayed() { return delayed; }
+
+    private static class Counts {
         int total, free, inbound, delayed;
     }
 
@@ -45,5 +65,22 @@ record LaneTraffic(String lane, int total, int free, int inbound, int delayed) {
     String pressure() {
         if (inbound >= 2 && delayed >= 1) return "可能拥堵";
         return inbound >= 3 ? "集中到达" : "正常";
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof LaneTraffic that)) return false;
+        return total == that.total && free == that.free && inbound == that.inbound && delayed == that.delayed
+                && Objects.equals(lane, that.lane);
+    }
+
+    @Override
+    public int hashCode() { return Objects.hash(lane, total, free, inbound, delayed); }
+
+    @Override
+    public String toString() {
+        return "LaneTraffic[lane=" + lane + ", total=" + total + ", free=" + free
+                + ", inbound=" + inbound + ", delayed=" + delayed + "]";
     }
 }

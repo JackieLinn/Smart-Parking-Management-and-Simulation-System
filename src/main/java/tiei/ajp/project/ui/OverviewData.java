@@ -9,9 +9,27 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** 把同一次刷新的分配记录与实停记录按车位关联，供首页各层地图共用。 */
-record OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<SecurityIncident> incidents, Instant at) {
+class OverviewData {
+    private final List<Space> spaces;
+    private final List<ParkingSession> sessions;
+    private final List<SecurityIncident> incidents;
+    private final Instant at;
+
+    OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<SecurityIncident> incidents, Instant at) {
+        this.spaces = spaces;
+        this.sessions = sessions;
+        this.incidents = incidents;
+        this.at = at;
+    }
+
+    List<Space> spaces() { return spaces; }
+    List<ParkingSession> sessions() { return sessions; }
+    List<SecurityIncident> incidents() { return incidents; }
+    Instant at() { return at; }
+
     enum Status {
         FREE("空闲"), RESERVED("已预留"), OCCUPIED("已停入"), WRONG("错停");
 
@@ -20,7 +38,27 @@ record OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<Secu
     }
 
     /** 同一位置可同时有预约车辆与另一辆错停车辆，实占优先决定地图颜色。 */
-    record Space(ParkingSpace spot, String zone, String lane, ParkingSession assigned, ParkingSession actual) {
+    static class Space {
+        private final ParkingSpace spot;
+        private final String zone;
+        private final String lane;
+        private final ParkingSession assigned;
+        private final ParkingSession actual;
+
+        Space(ParkingSpace spot, String zone, String lane, ParkingSession assigned, ParkingSession actual) {
+            this.spot = spot;
+            this.zone = zone;
+            this.lane = lane;
+            this.assigned = assigned;
+            this.actual = actual;
+        }
+
+        ParkingSpace spot() { return spot; }
+        String zone() { return zone; }
+        String lane() { return lane; }
+        ParkingSession assigned() { return assigned; }
+        ParkingSession actual() { return actual; }
+
         Status status() {
             if (actual != null)
                 return actual.lastOccupancy().correctlyParked() ? Status.OCCUPIED : Status.WRONG;
@@ -29,6 +67,24 @@ record OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<Secu
 
         boolean inbound() {
             return assigned != null && assigned.status() == ParkingSession.Status.ENTERED;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof Space that)) return false;
+            return Objects.equals(spot, that.spot) && Objects.equals(zone, that.zone)
+                    && Objects.equals(lane, that.lane) && Objects.equals(assigned, that.assigned)
+                    && Objects.equals(actual, that.actual);
+        }
+
+        @Override
+        public int hashCode() { return Objects.hash(spot, zone, lane, assigned, actual); }
+
+        @Override
+        public String toString() {
+            return "Space[spot=" + spot + ", zone=" + zone + ", lane=" + lane + ", assigned=" + assigned
+                    + ", actual=" + actual + "]";
         }
     }
 
@@ -54,5 +110,22 @@ record OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<Secu
             case COMMERCIAL -> "商用车辆";
             case LONG_TERM -> "长期停车";
         };
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof OverviewData that)) return false;
+        return Objects.equals(spaces, that.spaces) && Objects.equals(sessions, that.sessions)
+                && Objects.equals(incidents, that.incidents) && Objects.equals(at, that.at);
+    }
+
+    @Override
+    public int hashCode() { return Objects.hash(spaces, sessions, incidents, at); }
+
+    @Override
+    public String toString() {
+        return "OverviewData[spaces=" + spaces + ", sessions=" + sessions + ", incidents=" + incidents
+                + ", at=" + at + "]";
     }
 }

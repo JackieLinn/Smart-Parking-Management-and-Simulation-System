@@ -92,7 +92,7 @@ final class ParkingDtoMapper {
         PatrolAssignment assignment = incident.assignment();
         SecurityIncidentDto.AssignmentDto assignmentDto = assignment == null ? null
                 : new SecurityIncidentDto.AssignmentDto(assignment.officerId(), assignment.assignedAt(),
-                        assignment.completedAt());
+                assignment.completedAt());
         List<SecurityIncidentDto.MessageDto> messages = incident.messages().stream()
                 .map(message -> new SecurityIncidentDto.MessageDto(message.officerId(),
                         PatrolMessageRequestDto.Type.valueOf(message.type().name()),
@@ -101,7 +101,7 @@ final class ParkingDtoMapper {
         Fine fine = incident.fine();
         SecurityIncidentDto.FineDto fineDto = fine == null ? null
                 : new SecurityIncidentDto.FineDto(SecurityIncidentDto.FineDto.Reason.valueOf(fine.reason().name()),
-                        fine.amount(), fine.issuedAt());
+                fine.amount(), fine.issuedAt());
         return new SecurityIncidentDto(incident.id(), incident.sessionId(), incident.assignedSpaceId(),
                 incident.lastWrongSpaceId(), SecurityIncidentDto.Status.valueOf(incident.status().name()), incident.detectedAt(),
                 incident.moveDeadline(), assignmentDto, messages, fineDto);

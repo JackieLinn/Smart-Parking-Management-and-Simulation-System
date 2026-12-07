@@ -19,7 +19,15 @@ final class AirportPlatform {
     private boolean topVisible;
 
     /** 侧壁的屏幕轮廓与随世界朝向区分的明暗。 */
-    private record Side(Shape contour, Color fill) {}
+    private static class Side {
+        private final Shape contour;
+        private final Color fill;
+
+        private Side(Shape contour, Color fill) {
+            this.contour = contour;
+            this.fill = fill;
+        }
+    }
 
     AirportPlatform(int maxY) {
         x = new int[] {MIN_X + BEVEL, MAX_X - BEVEL, MAX_X, MAX_X,

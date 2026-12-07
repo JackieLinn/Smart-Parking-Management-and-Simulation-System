@@ -194,7 +194,13 @@ public final class Dashboard extends JFrame {
     }
 
     /** 依据告警数绘制导航徽标，超过两位时显示 99+。 */
-    private record AlertBadge(int count) implements Icon {
+    private static class AlertBadge implements Icon {
+        private final int count;
+
+        private AlertBadge(int count) {
+            this.count = count;
+        }
+
         public int getIconWidth(){return count>99?27:count>9?21:16;}
         public int getIconHeight(){return 16;}
         public void paintIcon(Component c,Graphics graphics,int x,int y){
@@ -208,7 +214,15 @@ public final class Dashboard extends JFrame {
     }
 
     /** 两个原生矢量标识：机场字标及标题两翼，随屏幕缩放保持线条清晰。 */
-    private record HeaderMark(boolean logo,boolean mirror) implements Icon {
+    private static class HeaderMark implements Icon {
+        private final boolean logo;
+        private final boolean mirror;
+
+        private HeaderMark(boolean logo, boolean mirror) {
+            this.logo = logo;
+            this.mirror = mirror;
+        }
+
         public int getIconWidth(){return logo?25:48;}
         public int getIconHeight(){return logo?25:12;}
         public void paintIcon(Component c,Graphics graphics,int x,int y){
