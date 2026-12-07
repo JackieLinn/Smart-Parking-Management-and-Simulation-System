@@ -19,6 +19,8 @@ import tiei.ajp.project.model.SpaceCategory;
 import tiei.ajp.project.model.SpaceOccupancy;
 import tiei.ajp.project.model.UserType;
 import tiei.ajp.project.model.VehicleType;
+import tiei.ajp.project.model.ZoneOccupancy;
+import tiei.ajp.project.model.ZoneOccupancyAlert;
 import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.repository.ParkingSessionRepository;
 import tiei.ajp.project.repository.SecurityIncidentRepository;
@@ -26,8 +28,13 @@ import tiei.ajp.project.repository.SecurityIncidentRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -38,9 +45,12 @@ public class ParkingService {
     private static final Duration TRANSPORT_OPERATOR_STAY_LIMIT = Duration.ofHours(24);
 
     private final ParkingLayout layout;
+    private final Map<String, Integer> zoneCapacities;
     private final List<ParkingSpace> spaces;
     private final ParkingSessionRepository sessions;
     private final WrongParkingService wrongParking;
+    private final List<ZoneOccupancyAlert> zoneAlerts = new ArrayList<>();
+    private final Map<String, Integer> activeZoneAlerts = new HashMap<>();
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions) {
         this(layout, layout.spaces(), sessions, new InMemorySecurityIncidentRepository(), List.of(),
@@ -71,6 +81,7 @@ public class ParkingService {
         this.spaces = List.copyOf(spaces);
         this.sessions = sessions;
         this.wrongParking = new WrongParkingService(incidents, officers, moveGracePeriod, wrongParkingFine);
+        this.zoneCapacities = configuredZoneCapacities(layout);
     }
 
     /**
@@ -126,9 +137,12 @@ public class ParkingService {
             throw new IllegalStateException("Vehicle already has an active parking session");
         }
 
+        Map<String, ZoneOccupancy> occupancy = layout == null
+                ? Map.of() : occupancyByZone(existingSessions);
         // Check reservations and actual occupancy separately so a space occupied by the wrong vehicle is unavailable.
         List<ParkingSpace> candidates = spaces.stream()
                 .filter(candidate -> matchesRequest(candidate, request, userType))
+                .filter(candidate -> acceptsNewAssignment(candidate, occupancy))
                 .filter(candidate -> existingSessions.stream().noneMatch(session ->
                         reservesSpace(session, candidate.id()) || session.occupiesSpace(candidate.id())))
                 .toList();
@@ -163,6 +177,88 @@ public class ParkingService {
         if (!layout.hallCodes().contains(hallCode)) {
             throw new IllegalArgumentException("Unknown destination hall: " + hallCode);
         }
+    }
+
+    /**
+     * Reports actual occupancy for every configured zone.
+     *
+     * @return zone occupancy snapshots in layout order
+     */
+    public synchronized List<ZoneOccupancy> zoneOccupancy() {
+        requireConfiguredLayout();
+        return List.copyOf(occupancyByZone(sessions.findAll()).values());
+    }
+
+    /**
+     * Lists current and resolved 80 percent zone warning periods.
+     *
+     * @return a snapshot of zone warning history
+     */
+    public synchronized List<ZoneOccupancyAlert> zoneOccupancyAlerts() {
+        return List.copyOf(zoneAlerts);
+    }
+
+    private static Map<String, Integer> configuredZoneCapacities(ParkingLayout layout) {
+        Map<String, Integer> capacities = new LinkedHashMap<>();
+        if (layout == null) {
+            return Map.of();
+        }
+        for (var zone : layout.zones()) {
+            int capacity = (int) layout.spaces().stream()
+                    .filter(space -> layout.positionOf(space.id()).zoneCode().equals(zone.code()))
+                    .count();
+            if (capacity == 0) {
+                throw new IllegalArgumentException("Configured zone has no parking spaces: " + zone.code());
+            }
+            capacities.put(zone.code(), capacity);
+        }
+        return Collections.unmodifiableMap(new LinkedHashMap<>(capacities));
+    }
+
+    private Map<String, ZoneOccupancy> occupancyByZone(List<ParkingSession> currentSessions) {
+        requireConfiguredLayout();
+        Map<String, Integer> occupied = new HashMap<>();
+        for (ParkingSession session : currentSessions) {
+            if (session.status() == ParkingSession.Status.PARKED) {
+                String zoneCode = layout.positionOf(session.lastOccupancy().spaceId()).zoneCode();
+                occupied.merge(zoneCode, 1, Integer::sum);
+            }
+        }
+        Map<String, ZoneOccupancy> result = new LinkedHashMap<>();
+        zoneCapacities.forEach((zoneCode, capacity) -> result.put(zoneCode,
+                new ZoneOccupancy(zoneCode, occupied.getOrDefault(zoneCode, 0), capacity)));
+        return result;
+    }
+
+    private boolean acceptsNewAssignment(ParkingSpace candidate, Map<String, ZoneOccupancy> occupancy) {
+        if (layout == null) {
+            return true;
+        }
+        String zoneCode = layout.positionOf(candidate.id()).zoneCode();
+        return !occupancy.get(zoneCode).allocationPaused();
+    }
+
+    private void requireConfiguredLayout() {
+        if (layout == null) {
+            throw new IllegalStateException("Zone occupancy requires a configured parking layout");
+        }
+    }
+
+    private void updateZoneOccupancyAlerts(Instant at) {
+        if (layout == null) {
+            return;
+        }
+        Map<String, ZoneOccupancy> occupancy = occupancyByZone(sessions.findAll());
+        occupancy.forEach((zoneCode, status) -> {
+            Integer alertIndex = activeZoneAlerts.get(zoneCode);
+            if (status.warningActive() && alertIndex == null) {
+                activeZoneAlerts.put(zoneCode, zoneAlerts.size());
+                zoneAlerts.add(new ZoneOccupancyAlert(zoneCode, status.occupiedSpaces(), status.capacity(), at, null));
+            } else if (!status.warningActive() && alertIndex != null) {
+                zoneAlerts.set(alertIndex, zoneAlerts.get(alertIndex).resolve(at));
+                activeZoneAlerts.remove(zoneCode);
+            }
+        });
     }
 
     /**
@@ -243,6 +339,7 @@ public class ParkingService {
             wrongParking.observeWrongParking(session, observedSpaceId, at);
         }
         sessions.save(session);
+        updateZoneOccupancyAlerts(at);
     }
 
     /**
@@ -282,6 +379,7 @@ public class ParkingService {
             wrongParking.checkDeadline(session.id(), at);
         }
         sessions.save(session);
+        updateZoneOccupancyAlerts(at);
     }
 
     /**
