@@ -288,6 +288,25 @@ public class ParkingService {
         return List.copyOf(zoneAlerts);
     }
 
+    /**
+     * Finds a parking session by its identifier for application-layer response mapping.
+     *
+     * @param sessionId the parking session ID
+     * @return the stored session
+     */
+    public synchronized ParkingSession findSession(long sessionId) {
+        return requireSession(sessionId);
+    }
+
+    /**
+     * Lists current and completed parking sessions for application-layer response mapping.
+     *
+     * @return a snapshot of stored sessions
+     */
+    public synchronized List<ParkingSession> parkingSessions() {
+        return sessions.findAll();
+    }
+
     private static Map<String, Integer> configuredZoneCapacities(ParkingLayout layout) {
         Map<String, Integer> capacities = new LinkedHashMap<>();
         if (layout == null) {

@@ -26,11 +26,6 @@ public record ZoneOccupancyAlert(String zoneCode, int occupiedSpaces, int capaci
         }
     }
 
-    /**
-     * Checks whether this warning period is still active.
-     *
-     * @return whether the alert has not been resolved
-     */
     public boolean active() {
         return resolvedAt == null;
     }

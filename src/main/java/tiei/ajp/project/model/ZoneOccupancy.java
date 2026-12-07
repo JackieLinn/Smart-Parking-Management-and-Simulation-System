@@ -10,7 +10,7 @@ package tiei.ajp.project.model;
 import java.util.Objects;
 
 /**
- * Reports the current actual occupancy and threshold state of one parking zone.
+ * Current actual occupancy and threshold state of one parking zone.
  */
 public record ZoneOccupancy(String zoneCode, int occupiedSpaces, int capacity) {
     private static final int WARNING_PERCENT = 80;
@@ -23,11 +23,6 @@ public record ZoneOccupancy(String zoneCode, int occupiedSpaces, int capacity) {
         }
     }
 
-    /**
-     * Provides the actual occupancy as a percentage of configured capacity.
-     *
-     * @return the occupancy percentage from 0 to 100
-     */
     public double occupancyPercent() {
         return 100.0 * occupiedSpaces / capacity;
     }
