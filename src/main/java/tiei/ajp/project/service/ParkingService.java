@@ -41,11 +41,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Coordinates space allocation and parking events. The session validates state transitions and the repository saves the results.
@@ -65,6 +67,7 @@ public class ParkingService {
     private final List<ZoneOccupancyAlert> zoneAlerts = new ArrayList<>();
     private final Map<String, Integer> activeZoneAlerts = new HashMap<>();
     private final List<EntryQueueRequest> entryQueueRequests = new ArrayList<>();
+    private final Set<Long> unavailableSpaces = new HashSet<>();
     private long nextEntryRequestId = 1;
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions) {
@@ -241,6 +244,7 @@ public class ParkingService {
         List<ParkingSpace> candidates = spaces.stream()
                 .filter(candidate -> matchesRequest(candidate, request, userType))
                 .filter(candidate -> acceptsNewAssignment(candidate, occupancy))
+                .filter(candidate -> !unavailableSpaces.contains(candidate.id()))
                 .filter(candidate -> existingSessions.stream().noneMatch(session ->
                         reservesSpace(session, candidate.id()) || session.occupiesSpace(candidate.id())))
                 .toList();
@@ -260,6 +264,37 @@ public class ParkingService {
         long sessionId = sessions.nextId();
         sessions.save(new ParkingSession(sessionId, space.id(), at, user, request));
         return sessionId;
+    }
+
+    /**
+     * Prevents new admissions from using a parking space after maintenance or a device fault.
+     * Existing assignments and actual occupancy remain recorded until their normal events complete.
+     *
+     * @param spaceId     the parking-space ID
+     * @param unavailable whether the space should be disabled for new allocation
+     * @param at          the effective time of the change
+     */
+    public synchronized void setSpaceUnavailable(long spaceId, boolean unavailable, Instant at) {
+        Objects.requireNonNull(at, "Change time is required");
+        requireSpace(spaceId);
+        if (unavailable) {
+            unavailableSpaces.add(spaceId);
+        } else if (unavailableSpaces.remove(spaceId)) {
+            processWaitingEntryRequests(at);
+        }
+    }
+
+    public synchronized boolean spaceUnavailable(long spaceId) {
+        requireSpace(spaceId);
+        return unavailableSpaces.contains(spaceId);
+    }
+
+    public synchronized ParkingSession findActiveSessionByPlate(String plate) {
+        String normalizedPlate = Objects.requireNonNull(plate, "License plate is required").strip().toUpperCase(Locale.ROOT);
+        return sessions.findAll().stream()
+                .filter(session -> session.plate().equals(normalizedPlate))
+                .filter(session -> session.status() != ParkingSession.Status.EXITED)
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("No active session for plate: " + plate));
     }
 
     private void processWaitingEntryRequests(Instant at) {
@@ -458,9 +493,7 @@ public class ParkingService {
      */
     public synchronized void confirmParking(long sessionId, long observedSpaceId, Instant at) {
         ParkingSession session = requireSession(sessionId);
-        if (spaces.stream().noneMatch(space -> space.id() == observedSpaceId)) {
-            throw new IllegalArgumentException("Unknown parking space: " + observedSpaceId);
-        }
+        requireSpace(observedSpaceId);
         List<ParkingSession> otherSessions = sessions.findAll().stream()
                 .filter(other -> other.id() != sessionId).toList();
         if (otherSessions.stream().anyMatch(other -> other.occupiesSpace(observedSpaceId))) {
@@ -571,8 +604,12 @@ public class ParkingService {
     public synchronized void confirmExit(long sessionId, Instant at) {
         ParkingSession session = requireSession(sessionId);
         billing.checkExitMonth(session, at);
+        boolean releasesSpace = session.holdsSpace();
         session.confirmExit(at);
         sessions.save(session);
+        if (releasesSpace) {
+            processWaitingEntryRequests(at);
+        }
     }
 
     /**
@@ -773,5 +810,11 @@ public class ParkingService {
     private ParkingSession requireSession(long sessionId) {
         return sessions.findById(sessionId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown parking session: " + sessionId));
+    }
+
+    private void requireSpace(long spaceId) {
+        if (spaces.stream().noneMatch(space -> space.id() == spaceId)) {
+            throw new IllegalArgumentException("Unknown parking space: " + spaceId);
+        }
     }
 }
