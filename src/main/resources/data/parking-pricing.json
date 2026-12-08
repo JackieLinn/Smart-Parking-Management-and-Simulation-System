@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "currency": "CNY",
+  "parkingRates": {
+    "durationBasis": "ACTUAL_SPACE_OCCUPANCY",
+    "hourlyRate": 2,
+    "partialHourRounding": "ROUND_UP",
+    "partialHoursCap": "NEXT_DAY_OR_WEEK_RATE",
+    "dailyRates": {
+      "1": 40,
+      "2": 65,
+      "3": 90
+    },
+    "weeklyRate": 200,
+    "wholeWeekRule": "CHARGE_WHOLE_WEEKS_FIRST",
+    "remainingDaysRule": "USE_THREE_DAY_BLOCKS_FIRST"
+  },
+  "monthlySettlement": {
+    "period": "CALENDAR_MONTH",
+    "employeeBillingMonth": "EXIT_MONTH"
+  },
+  "userPolicies": {
+    "OCCASIONAL": { "discountPercent": 0, "settlement": "ELECTRONIC_PAYMENT_AT_EXIT" },
+    "SUBSCRIBER": { "discountPercent": 20, "settlement": "AUTOMATIC_DEBIT_PER_VISIT" },
+    "AIRPORT_EMPLOYEE": {
+      "discountPercent": 50,
+      "discountAppliesBelowHours": 24,
+      "settlement": "MONTHLY_AUTOMATIC_DEBIT"
+    },
+    "AIRLINE_STAFF": { "discountPercent": 50, "settlement": "MONTHLY_AUTOMATIC_DEBIT" },
+    "TRANSPORT_OPERATOR": {
+      "settlement": "MONTHLY_PASS",
+      "monthlyPassPricePerVehicle": 500,
+      "includedHoursPerVisit": 24,
+      "excessPricing": "STANDARD_RATE_ON_EXCESS_DURATION",
+      "excessSettlement": "ELECTRONIC_PAYMENT_AT_EXIT"
+    }
+  },
+  "fines": {
+    "settlement": "ELECTRONIC_PAYMENT_AT_EXIT",
+    "discountsApply": false,
+    "amounts": {
+      "WRONG_PARKING": 50,
+      "UNAUTHORIZED_ACCESSIBLE_SPACE_USE": 150,
+      "DECLARED_STAY_OVERRUN": 100
+    }
+  }
+}
