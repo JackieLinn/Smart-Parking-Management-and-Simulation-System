@@ -8,17 +8,22 @@
 package tiei.ajp.project.application;
 
 import tiei.ajp.project.dto.EntryQueueRequestDto;
+import tiei.ajp.project.dto.MonthlyParkingBillDto;
+import tiei.ajp.project.dto.ParkingChargeDto;
+import tiei.ajp.project.dto.ParkingPenaltyDto;
 import tiei.ajp.project.dto.ParkingRequestDto;
 import tiei.ajp.project.dto.ParkingSessionDto;
 import tiei.ajp.project.dto.ParkingUserDto;
 import tiei.ajp.project.dto.PatrolMessageRequestDto;
 import tiei.ajp.project.dto.SecurityIncidentDto;
+import tiei.ajp.project.dto.TransportPassPaymentDto;
 import tiei.ajp.project.dto.ZoneOccupancyAlertDto;
 import tiei.ajp.project.dto.ZoneOccupancyDto;
 import tiei.ajp.project.service.ParkingService;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Objects;
 
@@ -131,6 +136,34 @@ public class ParkingApplicationService {
 
     public void confirmPayment(long sessionId, Instant at) {
         parking.confirmPayment(sessionId, at);
+    }
+
+    public ParkingChargeDto exitCharge(long sessionId) {
+        return ParkingDtoMapper.charge(parking.exitCharge(sessionId));
+    }
+
+    public MonthlyParkingBillDto monthlyBill(long userId, YearMonth month) {
+        return ParkingDtoMapper.bill(parking.monthlyBill(userId, month));
+    }
+
+    public MonthlyParkingBillDto debitMonthlyBill(long userId, YearMonth month, Instant at) {
+        return ParkingDtoMapper.bill(parking.debitMonthlyBill(userId, month, at));
+    }
+
+    public List<TransportPassPaymentDto> transportPassPayments() {
+        return parking.transportPassPayments().stream().map(ParkingDtoMapper::passPayment).toList();
+    }
+
+    public ParkingPenaltyDto confirmAccessibleSpaceViolation(long sessionId, long spaceId, long officerId, Instant at) {
+        return ParkingDtoMapper.penalty(parking.confirmAccessibleSpaceViolation(sessionId, spaceId, officerId, at));
+    }
+
+    public void checkParkingOverstays(Instant at) {
+        parking.checkParkingOverstays(at);
+    }
+
+    public List<ParkingPenaltyDto> parkingPenalties(long sessionId) {
+        return parking.parkingPenalties(sessionId).stream().map(ParkingDtoMapper::penalty).toList();
     }
 
     public void confirmExit(long sessionId, Instant at) {

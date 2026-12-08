@@ -17,6 +17,7 @@ public class SpaceOccupancy {
     private final Instant parkedAt;
     private final boolean correctlyParked;
     private Instant leftAt;
+    private ParkingPenalty accessibleSpacePenalty;
 
     SpaceOccupancy(long spaceId, Instant parkedAt, boolean correctlyParked) {
         this.spaceId = spaceId;
@@ -67,5 +68,16 @@ public class SpaceOccupancy {
      */
     public boolean correctlyParked() {
         return correctlyParked;
+    }
+
+    public ParkingPenalty accessibleSpacePenalty() {
+        return accessibleSpacePenalty;
+    }
+
+    ParkingPenalty confirmAccessibleSpaceViolation(ParkingPenalty penalty) {
+        if (accessibleSpacePenalty == null) {
+            accessibleSpacePenalty = penalty;
+        }
+        return accessibleSpacePenalty;
     }
 }

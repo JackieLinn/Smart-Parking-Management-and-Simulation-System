@@ -7,7 +7,11 @@
 
 package tiei.ajp.project.service;
 
+import tiei.ajp.project.model.MonthlyParkingBill;
+import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingLayout;
+import tiei.ajp.project.model.ParkingPenalty;
+import tiei.ajp.project.model.ParkingPricing;
 import tiei.ajp.project.model.ParkingRequest;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
@@ -18,6 +22,7 @@ import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.SpaceCategory;
 import tiei.ajp.project.model.SpaceOccupancy;
+import tiei.ajp.project.model.TransportPassPayment;
 import tiei.ajp.project.model.UserType;
 import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.model.ZoneOccupancy;
@@ -25,10 +30,13 @@ import tiei.ajp.project.model.ZoneOccupancyAlert;
 import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.repository.ParkingSessionRepository;
 import tiei.ajp.project.repository.SecurityIncidentRepository;
+import tiei.ajp.project.utils.ParkingPricingLoader;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,13 +52,16 @@ import java.util.Objects;
  */
 public class ParkingService {
     private static final Duration LONG_STAY_THRESHOLD = Duration.ofDays(3);
-    private static final Duration TRANSPORT_OPERATOR_STAY_LIMIT = Duration.ofHours(24);
 
     private final ParkingLayout layout;
     private final Map<String, Integer> zoneCapacities;
     private final List<ParkingSpace> spaces;
     private final ParkingSessionRepository sessions;
     private final WrongParkingService wrongParking;
+    private final List<PatrolOfficer> officers;
+    private final ParkingPricing pricing;
+    private final ParkingPricingService pricingService;
+    private final ParkingBillingService billing;
     private final List<ZoneOccupancyAlert> zoneAlerts = new ArrayList<>();
     private final Map<String, Integer> activeZoneAlerts = new HashMap<>();
     private final List<EntryQueueRequest> entryQueueRequests = new ArrayList<>();
@@ -58,32 +69,52 @@ public class ParkingService {
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions) {
         this(layout, layout.spaces(), sessions, new InMemorySecurityIncidentRepository(), List.of(),
-                Duration.ofMinutes(3), new BigDecimal("50.00"));
+                Duration.ofMinutes(3), ParkingPricingLoader.loadDefault(), null);
     }
 
     public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions,
                           SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
                           Duration moveGracePeriod, BigDecimal wrongParkingFine) {
-        this(layout, layout.spaces(), sessions, incidents, officers, moveGracePeriod, wrongParkingFine);
+        this(layout, layout.spaces(), sessions, incidents, officers, moveGracePeriod,
+                ParkingPricingLoader.loadDefault(), Objects.requireNonNull(wrongParkingFine));
+    }
+
+    public ParkingService(ParkingLayout layout, ParkingSessionRepository sessions,
+                          SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
+                          Duration moveGracePeriod, ParkingPricing pricing) {
+        this(layout, layout.spaces(), sessions, incidents, officers, moveGracePeriod, pricing, null);
     }
 
     public ParkingService(List<ParkingSpace> spaces, ParkingSessionRepository sessions) {
         this(null, spaces, sessions, new InMemorySecurityIncidentRepository(), List.of(),
-                Duration.ofMinutes(3), new BigDecimal("50.00"));
+                Duration.ofMinutes(3), ParkingPricingLoader.loadDefault(), null);
     }
 
     public ParkingService(List<ParkingSpace> spaces, ParkingSessionRepository sessions,
                           SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
                           Duration moveGracePeriod, BigDecimal wrongParkingFine) {
-        this(null, spaces, sessions, incidents, officers, moveGracePeriod, wrongParkingFine);
+        this(null, spaces, sessions, incidents, officers, moveGracePeriod,
+                ParkingPricingLoader.loadDefault(), Objects.requireNonNull(wrongParkingFine));
+    }
+
+    public ParkingService(List<ParkingSpace> spaces, ParkingSessionRepository sessions,
+                          SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
+                          Duration moveGracePeriod) {
+        this(null, spaces, sessions, incidents, officers, moveGracePeriod, ParkingPricingLoader.loadDefault(), null);
     }
 
     private ParkingService(ParkingLayout layout, List<ParkingSpace> spaces, ParkingSessionRepository sessions,
                            SecurityIncidentRepository incidents, List<PatrolOfficer> officers,
-                           Duration moveGracePeriod, BigDecimal wrongParkingFine) {
+                           Duration moveGracePeriod, ParkingPricing pricing, BigDecimal wrongParkingFineOverride) {
         this.layout = layout;
         this.spaces = List.copyOf(spaces);
         this.sessions = sessions;
+        this.officers = List.copyOf(officers);
+        this.pricing = Objects.requireNonNull(pricing, "Pricing is required");
+        this.pricingService = new ParkingPricingService(pricing);
+        this.billing = new ParkingBillingService(pricing, sessions, ZoneId.of("Asia/Shanghai"));
+        BigDecimal wrongParkingFine = wrongParkingFineOverride == null
+                ? pricing.fineAmount(ParkingPenalty.Type.WRONG_PARKING) : wrongParkingFineOverride;
         this.wrongParking = new WrongParkingService(incidents, officers, moveGracePeriod, wrongParkingFine);
         this.zoneCapacities = configuredZoneCapacities(layout);
     }
@@ -186,9 +217,9 @@ public class ParkingService {
         if (request.needsAccessibleSpace() && !request.hasAccessiblePermit()) {
             throw new IllegalArgumentException("An accessible space requires a verified permit");
         }
-        if (userType == UserType.TRANSPORT_OPERATOR
-                && request.intendedStay().compareTo(TRANSPORT_OPERATOR_STAY_LIMIT) > 0) {
-            throw new IllegalArgumentException("Transport operator stays cannot exceed 24 hours");
+        if (userType == UserType.TRANSPORT_OPERATOR && request.intendedStay().compareTo(pricing.includedStayPerVisit()) > 0) {
+            throw new IllegalArgumentException("Transport operator stays cannot exceed "
+                    + pricing.includedStayPerVisit().toHours() + " hours");
         }
     }
 
@@ -413,6 +444,9 @@ public class ParkingService {
         ParkingSession session = requireSession(sessionId);
         session.confirmEntry(at);
         sessions.save(session);
+        if (session.userType() == UserType.TRANSPORT_OPERATOR) {
+            billing.activatePass(session, at);
+        }
     }
 
     /**
@@ -487,6 +521,7 @@ public class ParkingService {
         if (!session.lastOccupancy().correctlyParked()) {
             wrongParking.checkDeadline(session.id(), at);
         }
+        assessOverstay(session, at);
         sessions.save(session);
         updateZoneOccupancyAlerts(at);
         processWaitingEntryRequests(at);
@@ -502,6 +537,7 @@ public class ParkingService {
         ParkingSession session = requireSession(sessionId);
         session.confirmExitArrival(at);
         wrongParking.onExitArrival(sessionId, at);
+        assessOverstay(session, at);
         sessions.save(session);
     }
 
@@ -519,7 +555,10 @@ public class ParkingService {
         if (session.status() == ParkingSession.Status.LEFT_SPACE) {
             confirmExitArrival(sessionId, at);
         }
-        session.confirmPayment(at);
+        if (session.status() != ParkingSession.Status.AT_EXIT) {
+            throw new IllegalStateException("Expected AT_EXIT but session is " + session.status());
+        }
+        session.confirmSettlement(calculateExitCharge(session), at);
         sessions.save(session);
     }
 
@@ -531,8 +570,121 @@ public class ParkingService {
      */
     public synchronized void confirmExit(long sessionId, Instant at) {
         ParkingSession session = requireSession(sessionId);
+        billing.checkExitMonth(session, at);
         session.confirmExit(at);
         sessions.save(session);
+    }
+
+    /**
+     * Shows the amounts due at the exit or returns the previously settled charge.
+     *
+     * @param sessionId the parking session ID
+     * @return the itemized charge
+     */
+    public synchronized ParkingCharge exitCharge(long sessionId) {
+        ParkingSession session = requireSession(sessionId);
+        if (session.settledCharge() != null) {
+            return session.settledCharge();
+        }
+        if (session.status() != ParkingSession.Status.AT_EXIT) {
+            throw new IllegalStateException("The vehicle has not reached the exit");
+        }
+        if (wrongParking.needsReview(sessionId)) {
+            throw new IllegalStateException("Wrong parking requires review before settlement");
+        }
+        return calculateExitCharge(session);
+    }
+
+    private ParkingCharge calculateExitCharge(ParkingSession session) {
+        return pricingService.calculate(session.billableDuration(), session.userType(), penalties(session));
+    }
+
+    public synchronized MonthlyParkingBill monthlyBill(long userId, YearMonth month) {
+        return billing.monthlyBill(userId, month);
+    }
+
+    public synchronized MonthlyParkingBill debitMonthlyBill(long userId, YearMonth month, Instant at) {
+        return billing.debitMonthlyBill(userId, month, at);
+    }
+
+    public synchronized List<TransportPassPayment> transportPassPayments() {
+        return billing.transportPassPayments();
+    }
+
+    /**
+     * Records a patrol officer's verification of unauthorized use of the currently occupied accessible space.
+     *
+     * @param sessionId the offending visit
+     * @param spaceId   the observed space
+     * @param officerId the verifying patrol officer
+     * @param at        the verification time
+     * @return the fine for this occupancy, including on repeated reports
+     */
+    public synchronized ParkingPenalty confirmAccessibleSpaceViolation(long sessionId, long spaceId,
+                                                                       long officerId, Instant at) {
+        Objects.requireNonNull(at, "Verification time is required");
+        ParkingSession session = requireSession(sessionId);
+        if (officers.stream().noneMatch(officer -> officer.id() == officerId)) {
+            throw new IllegalArgumentException("Unknown patrol officer: " + officerId);
+        }
+        if (!session.occupiesSpace(spaceId) || at.isBefore(session.lastOccupancy().parkedAt())) {
+            throw new IllegalArgumentException("Report does not match a current occupancy at the verification time");
+        }
+        boolean accessibleSpace = spaces.stream().anyMatch(space -> space.id() == spaceId && space.accessible());
+        if (!accessibleSpace || session.request().hasAccessiblePermit()) {
+            throw new IllegalArgumentException("Occupancy is not an unauthorized use of an accessible space");
+        }
+        ParkingPenalty.Type type = ParkingPenalty.Type.UNAUTHORIZED_ACCESSIBLE_SPACE_USE;
+        ParkingPenalty penalty = session.recordAccessibleSpaceViolation(
+                new ParkingPenalty(type, pricing.fineAmount(type), at, spaceId, officerId));
+        sessions.save(session);
+        return penalty;
+    }
+
+    /**
+     * Checks parked vehicles against their declared parking durations at the supplied simulation time.
+     *
+     * @param at the current simulation time
+     */
+    public synchronized void checkParkingOverstays(Instant at) {
+        Objects.requireNonNull(at, "Check time is required");
+        for (ParkingSession session : sessions.findAll()) {
+            if (session.status() == ParkingSession.Status.PARKED && assessOverstay(session, at)) {
+                sessions.save(session);
+            }
+        }
+    }
+
+    private boolean assessOverstay(ParkingSession session, Instant at) {
+        if (session.overstayPenalty() != null || at.isBefore(session.lastOccupancy().parkedAt())
+                || session.occupiedDurationThrough(at).compareTo(session.request().intendedStay()) <= 0) {
+            return false;
+        }
+        ParkingPenalty.Type type = ParkingPenalty.Type.DECLARED_STAY_OVERRUN;
+        session.recordOverstayPenalty(new ParkingPenalty(type, pricing.fineAmount(type),
+                at, session.lastOccupancy().spaceId(), null));
+        return true;
+    }
+
+    public synchronized List<ParkingPenalty> parkingPenalties(long sessionId) {
+        return penalties(requireSession(sessionId));
+    }
+
+    private List<ParkingPenalty> penalties(ParkingSession session) {
+        List<ParkingPenalty> result = new ArrayList<>();
+        for (var fine : wrongParking.fines(session.id())) {
+            result.add(new ParkingPenalty(ParkingPenalty.Type.WRONG_PARKING, fine.amount(), fine.issuedAt(), null, null));
+        }
+        for (SpaceOccupancy occupancy : session.occupancies()) {
+            if (occupancy.accessibleSpacePenalty() != null) {
+                result.add(occupancy.accessibleSpacePenalty());
+            }
+        }
+        if (session.overstayPenalty() != null) {
+            result.add(session.overstayPenalty());
+        }
+        result.sort(Comparator.comparing(ParkingPenalty::issuedAt));
+        return List.copyOf(result);
     }
 
     /**

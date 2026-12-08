@@ -7,17 +7,7 @@ The Swing desktop console uses the parking allocation, session and patrol servic
 On a graphical desktop with JDK 25 and Maven, run the following from the repository root.
 
 ```sh
-mvn package
-java -cp target/classes tiei.ajp.project.Main
-```
-
-With only JDK 25, the same application can be built and launched from a macOS or Linux shell.
-
-```sh
-mkdir -p target/classes
-javac -encoding UTF-8 -sourcepath src/main/java -d target/classes src/main/java/tiei/ajp/project/Main.java
-cp src/main/resources/layout.csv target/classes/
-java -cp target/classes tiei.ajp.project.Main
+mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 ```
 
 ## Use the console
@@ -29,7 +19,7 @@ java -cp target/classes tiei.ajp.project.Main
 | 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
 | 历史统计 | Select a day or month and query parking starts, occupancy by hour, and average travel times for this run. A vehicle that moves between spaces contributes a parking start at each actual space. |
 
-The bundled [layout.csv](src/main/resources/layout.csv) defines the zones, service halls, lanes and space types. To use a different layout, pass `-Dparking.layout=/path/to/layout.csv` before `-cp` in the launch command. Allocation uses the existing parking service's eligibility rules. Zone colors show occupancy thresholds at 80% and 90%. Lane pressure is estimated from session activity. Automatic vehicle arrivals and device shutdowns are outside the current service interface.
+The bundled [layout.csv](src/main/resources/layout.csv) defines the zones, service halls, lanes and space types. To use a different layout, add `"-Dparking.layout=/path/to/layout.csv"` to the Maven launch command. Allocation uses the existing parking service's eligibility rules. Zone colors show occupancy thresholds at 80% and 90%. Lane pressure is estimated from session activity. Automatic vehicle arrivals and device shutdowns are outside the current service interface.
 A Java 25 prototype for an airport parking facility. The current implementation uses in-memory repositories, and JUnit tests simulate vehicle and patrol events.
 
 ## Current features

@@ -184,10 +184,14 @@ public class WrongParkingService {
      * @return the total amount, or zero when there are no fines
      */
     BigDecimal fineTotal(long sessionId) {
+        return fines(sessionId).stream().map(Fine::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    List<Fine> fines(long sessionId) {
         return incidents.findAll().stream()
                 .filter(incident -> incident.sessionId() == sessionId && incident.fine() != null)
-                .map(incident -> incident.fine().amount())
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .map(SecurityIncident::fine)
+                .toList();
     }
 
     /**

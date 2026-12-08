@@ -13,7 +13,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -134,7 +133,7 @@ final class ParkingDesk {
         locations = List.copyOf(positions);
         sessions = new InMemoryParkingSessionRepository();
         service = new ParkingService(spaces, sessions, new InMemorySecurityIncidentRepository(),
-                List.of(new PatrolOfficer(1, "P01", "巡逻员 01")), Duration.ofMinutes(3), new BigDecimal("50.00"));
+                List.of(new PatrolOfficer(1, "P01", "巡逻员 01")), Duration.ofMinutes(3));
     }
 
     /** 读取内置布局，或使用 parking.layout 系统属性指定的 UTF-8 CSV。 */

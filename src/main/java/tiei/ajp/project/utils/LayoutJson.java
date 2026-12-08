@@ -9,6 +9,7 @@ package tiei.ajp.project.utils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -116,6 +117,19 @@ public class LayoutJson {
         require(node.isIntegralNumber() && node.canConvertToInt() && node.intValue() >= 0 && node.intValue() <= 100,
                 "expected an integer percentage from 0 to 100");
         return node.intValue();
+    }
+
+    /**
+     * Reads a nonnegative currency amount with at most two fractional digits.
+     *
+     * @return the amount with scale two
+     */
+    BigDecimal money() {
+        require(node.isNumber(), "expected a numeric amount");
+        BigDecimal amount = node.decimalValue();
+        require(amount.signum() >= 0 && amount.stripTrailingZeros().scale() <= 2,
+                "expected a nonnegative amount with at most two fractional digits");
+        return amount.setScale(2);
     }
 
     /**

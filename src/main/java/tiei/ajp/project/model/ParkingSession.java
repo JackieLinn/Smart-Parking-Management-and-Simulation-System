@@ -41,6 +41,8 @@ public class ParkingSession {
     private Instant arrivedAtExit;
     private Instant paidAt;          // Time the simulated payment was confirmed
     private Instant exitedAt;        // Time the vehicle passed the exit barrier
+    private ParkingCharge settledCharge;
+    private ParkingPenalty overstayPenalty;
 
     public ParkingSession(long id, String plate, long spaceId, Instant reservedAt) {
         this(id, plate, spaceId, reservedAt, null);
@@ -143,6 +145,22 @@ public class ParkingSession {
     }
 
     /**
+     * Records the simulated settlement and preserves the final charges for this visit.
+     *
+     * @param charge the amounts being settled
+     * @param at     the settlement time
+     */
+    public void confirmSettlement(ParkingCharge charge, Instant at) {
+        Objects.requireNonNull(charge, "Parking charge is required");
+        confirmPayment(at);
+        settledCharge = charge;
+    }
+
+    public ParkingCharge settledCharge() {
+        return settledCharge;
+    }
+
+    /**
      * Records the final crossing of the exit barrier.
      *
      * @param at the timestamp of the event or operation
@@ -195,11 +213,41 @@ public class ParkingSession {
         if (leftSpaceAt() == null || status == Status.PARKED) {
             throw new IllegalStateException("Vehicle has not left the parking space");
         }
+        return occupiedDurationThrough(leftSpaceAt());
+    }
+
+    /**
+     * Measures the portions of occupancy periods up to the supplied time.
+     *
+     * @param at the time through which parking is measured
+     * @return the accumulated actual occupancy
+     */
+    public Duration occupiedDurationThrough(Instant at) {
         Duration total = Duration.ZERO;
         for (SpaceOccupancy occupancy : occupancies) {
-            total = total.plus(Duration.between(occupancy.parkedAt(), occupancy.leftAt()));
+            Instant end = occupancy.leftAt();
+            if (end == null || end.isAfter(at)) {
+                end = at;
+            }
+            if (end.isAfter(occupancy.parkedAt())) {
+                total = total.plus(Duration.between(occupancy.parkedAt(), end));
+            }
         }
         return total;
+    }
+
+    public ParkingPenalty overstayPenalty() {
+        return overstayPenalty;
+    }
+
+    public void recordOverstayPenalty(ParkingPenalty penalty) {
+        if (overstayPenalty == null) {
+            overstayPenalty = penalty;
+        }
+    }
+
+    public ParkingPenalty recordAccessibleSpaceViolation(ParkingPenalty penalty) {
+        return lastOccupancy().confirmAccessibleSpaceViolation(penalty);
     }
 
     /**

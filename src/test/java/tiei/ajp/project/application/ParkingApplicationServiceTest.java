@@ -68,6 +68,14 @@ public class ParkingApplicationServiceTest {
         assertEquals(1, application.parkingSessions().size());
         assertEquals(1, application.zoneOccupancy().stream()
                 .mapToInt(zone -> zone.occupiedSpaces()).sum());
+
+        application.confirmSpaceDeparture(session.id(), session.assignedSpaceId(), START.plusSeconds(2));
+        application.confirmExitArrival(session.id(), START.plusSeconds(3));
+        var charge = application.exitCharge(session.id());
+        assertEquals("CNY", charge.currency());
+        assertEquals(Duration.ofSeconds(1), charge.duration());
+        assertEquals(new BigDecimal("1.60"), charge.automaticDebitAtExit());
+        assertTrue(charge.penalties().isEmpty());
     }
 
     /**

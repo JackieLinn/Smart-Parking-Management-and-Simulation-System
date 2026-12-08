@@ -8,21 +8,29 @@
 package tiei.ajp.project.application;
 
 import tiei.ajp.project.dto.EntryQueueRequestDto;
+import tiei.ajp.project.dto.MonthlyParkingBillDto;
+import tiei.ajp.project.dto.ParkingChargeDto;
+import tiei.ajp.project.dto.ParkingPenaltyDto;
 import tiei.ajp.project.dto.ParkingRequestDto;
 import tiei.ajp.project.dto.ParkingSessionDto;
 import tiei.ajp.project.dto.ParkingUserDto;
 import tiei.ajp.project.dto.PatrolMessageRequestDto;
 import tiei.ajp.project.dto.SecurityIncidentDto;
+import tiei.ajp.project.dto.TransportPassPaymentDto;
 import tiei.ajp.project.dto.ZoneOccupancyAlertDto;
 import tiei.ajp.project.dto.ZoneOccupancyDto;
 import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.Fine;
+import tiei.ajp.project.model.MonthlyParkingBill;
+import tiei.ajp.project.model.ParkingCharge;
+import tiei.ajp.project.model.ParkingPenalty;
 import tiei.ajp.project.model.ParkingRequest;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingUser;
 import tiei.ajp.project.model.PatrolAssignment;
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.SecurityIncident;
+import tiei.ajp.project.model.TransportPassPayment;
 import tiei.ajp.project.model.ZoneOccupancy;
 import tiei.ajp.project.model.ZoneOccupancyAlert;
 
@@ -110,5 +118,25 @@ final class ParkingDtoMapper {
     static PatrolMessage patrolMessage(PatrolMessageRequestDto dto) {
         return new PatrolMessage(dto.officerId(), PatrolMessage.Type.valueOf(dto.type().name()),
                 dto.text(), dto.sentAt());
+    }
+
+    static ParkingChargeDto charge(ParkingCharge charge) {
+        return new ParkingChargeDto(charge.currency().getCurrencyCode(), charge.duration(), charge.baseParkingFee(),
+                charge.parkingFee(), charge.electronicPaymentAtExit(), charge.automaticDebitAtExit(),
+                charge.monthlyParkingFee(), charge.penalties().stream().map(ParkingDtoMapper::penalty).toList());
+    }
+
+    static ParkingPenaltyDto penalty(ParkingPenalty penalty) {
+        return new ParkingPenaltyDto(ParkingPenaltyDto.Type.valueOf(penalty.type().name()), penalty.amount(),
+                penalty.issuedAt(), penalty.spaceId(), penalty.officerId());
+    }
+
+    static MonthlyParkingBillDto bill(MonthlyParkingBill bill) {
+        return new MonthlyParkingBillDto(bill.userId(), bill.month(), bill.sessionIds(), bill.total(), bill.debitedAt());
+    }
+
+    static TransportPassPaymentDto passPayment(TransportPassPayment payment) {
+        return new TransportPassPaymentDto(payment.userId(), payment.plate(), payment.month(), payment.amount(),
+                payment.paidAt());
     }
 }
