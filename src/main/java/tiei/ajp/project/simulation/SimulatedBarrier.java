@@ -29,6 +29,10 @@ class SimulatedBarrier implements GateBarrier {
         return authorizedPlate != null;
     }
 
+    String authorizedPlate() {
+        return authorizedPlate;
+    }
+
     void requirePassage(String plate) {
         if (!plate.equals(authorizedPlate)) {
             throw new IllegalStateException("Barrier is closed for " + plate);

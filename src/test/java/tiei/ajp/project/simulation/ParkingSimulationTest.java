@@ -271,7 +271,7 @@ public class ParkingSimulationTest {
                 Duration.ofMinutes(3), ParkingPricingLoader.loadDefault());
     }
 
-    private static ParkingLayout singleSpaceLayout() {
+    static ParkingLayout singleSpaceLayout() {
         return new ParkingLayout("TEST", "Test airport", Map.of("H1", 1L),
                 List.of(new ParkingZone(1, "A", List.of("H1"))), List.of(), List.of(new ParkingSpace(1, "A1")),
                 Map.of("A", new ParkingLayout.ZoneGeometry(20, 20, 10, 0)),

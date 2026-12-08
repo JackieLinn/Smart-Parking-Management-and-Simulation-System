@@ -7,12 +7,9 @@
 
 package tiei.ajp.project.simulation;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.function.LongSupplier;
 
 /**
@@ -40,21 +37,8 @@ public class SimulationClock {
      * Loads the default rate in simulated seconds per real second.
      */
     public static SimulationClock configured(Instant start) {
-        Properties settings = new Properties();
-        try (var input = SimulationClock.class.getResourceAsStream("/simulation.properties")) {
-            if (input == null) {
-                throw new IOException("Missing simulation.properties");
-            }
-            settings.load(input);
-        } catch (IOException error) {
-            throw new UncheckedIOException(error);
-        }
-        String scale = settings.getProperty("timeScale");
-        try {
-            return new SimulationClock(start, Integer.parseInt(scale == null ? "" : scale.strip()));
-        } catch (NumberFormatException error) {
-            throw new IllegalArgumentException("simulation.properties timeScale must be a positive integer", error);
-        }
+        return new SimulationClock(start, TrafficSettings.positiveInt(TrafficSettings.readBundledProperties(),
+                "timeScale"));
     }
 
     public synchronized Instant instant() {
