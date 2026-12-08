@@ -15,8 +15,11 @@ import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
@@ -122,6 +125,44 @@ public class TrafficSimulationTest {
         assertTrue(traffic.runToEnd());
         assertEquals(5, parking.parkingSessions().size());
         assertTrue(parking.parkingSessions().stream().allMatch(visit -> visit.status() == ParkingSession.Status.EXITED));
+    }
+
+    @Test
+    void changingTheScenarioRunsDifferentTrafficAtTheMainConfigurationSpeed() {
+        Properties main = TrafficSettings.readBundledProperties();
+        assertEquals(5, TrafficSettings.fromScenario(main, TrafficSettings.class::getResourceAsStream).vehicleCount);
+        main.setProperty("timeScale", "120");
+        main.setProperty("scenario", "traffic/alternate.properties");
+        TrafficSettings settings = TrafficSettings.fromScenario(main, resource -> {
+            assertEquals("/traffic/alternate.properties", resource);
+            return new ByteArrayInputStream("""
+                    traffic.vehicleCount=2
+                    traffic.randomSeed=9
+                    traffic.arrivalGap.minSeconds=2
+                    traffic.arrivalGap.maxSeconds=2
+                    traffic.stay.minMinutes=3
+                    traffic.stay.maxMinutes=3
+                    traffic.travelSeconds=60
+                    """.getBytes(StandardCharsets.UTF_8));
+        });
+
+        assertEquals(120, settings.timeScale);
+        ParkingLayout layout = ParkingSimulationTest.singleSpaceLayout();
+        ParkingService parking = parking(layout);
+        assertTrue(new TrafficSimulation(layout, parking, START, settings).runToEnd());
+        List<EntryQueueRequest> scans = parking.entryQueueRequests();
+        assertEquals(2, scans.size());
+        assertEquals(START.plusSeconds(2), scans.getLast().requestedAt());
+        assertEquals(3, parking.findSession(scans.getLast().sessionId()).billableDuration().toMinutes());
+    }
+
+    @Test
+    void reportsTheMissingScenarioPath() {
+        Properties main = TrafficSettings.readBundledProperties();
+        main.setProperty("scenario", "traffic/missing.properties");
+        var error = assertThrows(UncheckedIOException.class,
+                () -> TrafficSettings.fromScenario(main, TrafficSettings.class::getResourceAsStream));
+        assertTrue(error.getMessage().contains("/traffic/missing.properties"));
     }
 
     @Test

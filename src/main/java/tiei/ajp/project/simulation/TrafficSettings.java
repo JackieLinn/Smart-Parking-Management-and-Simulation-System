@@ -8,9 +8,11 @@
 package tiei.ajp.project.simulation;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Properties;
+import java.util.function.Function;
 
 /**
  * Parameters for a finite run of randomly generated vehicles.
@@ -40,7 +42,7 @@ public class TrafficSettings {
     }
 
     public static TrafficSettings loadDefault() {
-        return from(readBundledProperties());
+        return fromScenario(readBundledProperties(), TrafficSettings.class::getResourceAsStream);
     }
 
     public static TrafficSettings from(Properties properties) {
@@ -48,15 +50,30 @@ public class TrafficSettings {
     }
 
     static Properties readBundledProperties() {
+        return readProperties("/simulation.properties", TrafficSettings.class::getResourceAsStream);
+    }
+
+    static TrafficSettings fromScenario(Properties main, Function<String, InputStream> openResource) {
+        String scenario = main.getProperty("scenario", "").strip();
+        if (scenario.isEmpty()) {
+            throw new IllegalArgumentException("simulation.properties must specify a scenario resource");
+        }
+        String resource = scenario.startsWith("/") ? scenario : "/" + scenario;
+        Properties settings = readProperties(resource, openResource);
+        settings.setProperty("timeScale", main.getProperty("timeScale", ""));
+        return from(settings);
+    }
+
+    private static Properties readProperties(String resource, Function<String, InputStream> openResource) {
         Properties settings = new Properties();
-        try (var input = TrafficSettings.class.getResourceAsStream("/simulation.properties")) {
+        try (var input = openResource.apply(resource)) {
             if (input == null) {
-                throw new IOException("Missing simulation.properties");
+                throw new IOException("Missing simulation resource: " + resource);
             }
             settings.load(input);
             return settings;
         } catch (IOException error) {
-            throw new UncheckedIOException(error);
+            throw new UncheckedIOException("Cannot load simulation resource: " + resource, error);
         }
     }
 
