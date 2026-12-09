@@ -15,18 +15,10 @@ import javax.swing.UnsupportedLookAndFeelException;
 import tiei.ajp.project.ui.ConsoleStyle;
 import tiei.ajp.project.ui.Dashboard;
 
-/**
- * 桌面入口。在图形环境中加载主题和停车场布局，显示 Swing 控制台。
- */
 public class Main {
-    /**
-     * Starts the desktop console on the Swing event dispatch thread.
-     *
-     * @param args Command-line arguments, currently unused
-     */
-    public static void main(String... args) {
+    public static void main(String[] args) {
         if (GraphicsEnvironment.isHeadless()) {
-            System.err.println("启动停车控制台需要图形桌面。");
+            System.err.println("The parking console requires a graphical desktop.");
             return;
         }
         SwingUtilities.invokeLater(() -> {
@@ -34,7 +26,7 @@ public class Main {
                 ConsoleStyle.install();
                 Dashboard.open();
             } catch (RuntimeException | UnsupportedLookAndFeelException error) {
-                JOptionPane.showMessageDialog(null, error.getMessage(), "停车控制台启动失败",
+                JOptionPane.showMessageDialog(null, error.getMessage(), "Unable to start the parking console",
                         JOptionPane.ERROR_MESSAGE);
             }
         });
