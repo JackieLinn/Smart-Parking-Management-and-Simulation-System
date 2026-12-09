@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -5,21 +12,26 @@ import java.awt.geom.*;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 带倒角的机场基座。根据视角投影其可见侧壁和顶面或底面，底部板缝随实体一起转动。 */
-final class AirportPlatform {
+/**
+ * Projects the chamfered airport platform, including visible sides, top, underside, and seams on the
+ * underside.
+ */
+public class AirportPlatform {
     static final int MIN_X = -76, MIN_Y = -75, MAX_X = 740;
     private static final int BEVEL = 16;
     private static final double EDGE_ON = 1e-7;
     private static final Color TOP = new Color(0x102431), BASE = new Color(0x213848),
-        EDGE = new Color(0x426070), RECESS = new Color(0x344e5e);
+            EDGE = new Color(0x426070), RECESS = new Color(0x344e5e);
     private final int[] x, y;
     private final Path2D outline = new Path2D.Double(), joints = new Path2D.Double();
     private final List<Side> sides = new ArrayList<>(4);
     private Shape face, bottomJoints;
     private boolean topVisible;
 
-    /** 侧壁的屏幕轮廓与随世界朝向区分的明暗。 */
-    private static class Side {
+    /**
+     * A side wall's screen outline and shading based on its orientation.
+     */
+    public static class Side {
         private final Shape contour;
         private final Color fill;
 
@@ -30,9 +42,9 @@ final class AirportPlatform {
     }
 
     AirportPlatform(int maxY) {
-        x = new int[] {MIN_X + BEVEL, MAX_X - BEVEL, MAX_X, MAX_X,
+        x = new int[]{MIN_X + BEVEL, MAX_X - BEVEL, MAX_X, MAX_X,
                 MAX_X - BEVEL, MIN_X + BEVEL, MIN_X, MIN_X};
-        y = new int[] {MIN_Y, MIN_Y, MIN_Y + BEVEL, maxY - BEVEL,
+        y = new int[]{MIN_Y, MIN_Y, MIN_Y + BEVEL, maxY - BEVEL,
                 maxY, maxY, maxY - BEVEL, MIN_Y + BEVEL};
         outline.moveTo(x[0], y[0]);
         for (int i = 1; i < x.length; i++) outline.lineTo(x[i], y[i]);
@@ -46,7 +58,13 @@ final class AirportPlatform {
         }
     }
 
-    /** 从剖面朝向确定可见表面，输出的投影在一次重绘中重复使用。 */
+    /**
+     * Determines visible faces and caches their projections for painting.
+     *
+     * @param camera the active airport camera
+     * @param width  the viewport width in pixels
+     * @param height the viewport height in pixels
+     */
     void project(AirportCamera camera, int width, int height) {
         double up = camera.upFacing();
         topVisible = up > EDGE_ON;
@@ -80,7 +98,9 @@ final class AirportPlatform {
         }
     }
 
-    boolean topVisible() { return topVisible; }
+    boolean topVisible() {
+        return topVisible;
+    }
 
     void paint(Graphics2D graphics) {
         graphics.setStroke(new BasicStroke(1));

@@ -1,11 +1,21 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.Point;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 
-/** 绕场地中心自由旋转的正交相机。输入指针手势，输出地面投影、三维点的屏幕坐标及深度。 */
-final class AirportCamera {
+/**
+ * Projects the ground and three-dimensional points with an orthographic camera that rotates around the site
+ * center.
+ */
+public class AirportCamera {
     static final double MIN_Z = -8;
     private static final double DEFAULT_PITCH = Math.toRadians(34);
     private static final double TRACKBALL_GAIN = 4;
@@ -14,8 +24,10 @@ final class AirportCamera {
     private Axis right, down, toward;
     private double zoom, offsetX, offsetY;
 
-    /** 视图坐标轴在世界坐标系中的方向，用于投影坐标或包围盒。 */
-    private static class Axis {
+    /**
+     * A view axis expressed in world coordinates for projecting points and bounds.
+     */
+    public static class Axis {
         private final double x, y, z;
 
         private Axis(double x, double y, double z) {
@@ -24,12 +36,20 @@ final class AirportCamera {
             this.z = z;
         }
 
-        double dot(double a, double b, double c) { return x * a + y * b + z * c; }
-        double span(double a, double b, double c) { return Math.abs(x) * a + Math.abs(y) * b + Math.abs(z) * c; }
+        double dot(double a, double b, double c) {
+            return x * a + y * b + z * c;
+        }
+
+        double span(double a, double b, double c) {
+            return Math.abs(x) * a + Math.abs(y) * b + Math.abs(z) * c;
+        }
     }
 
-    /** 用单位四元数保存累计朝向；组合后重新归一化，连续拖动也能保持正交。 */
-    private static class Rotation {
+    /**
+     * Stores the view orientation as a unit quaternion. Compositions are normalized to keep the view axes
+     * orthogonal.
+     */
+    public static class Rotation {
         private final double w, x, y, z;
 
         private Rotation(double w, double x, double y, double z) {
@@ -77,12 +97,20 @@ final class AirportCamera {
         toward = new Axis(2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y));
     }
 
-    /** 将两个地图坐标投向虚拟球面，根据两条射线的叉积和夹角旋转；从边缘沿弧拖动可翻滚。 */
+    /**
+     * Rotates the view using the angle and cross product between two virtual trackball rays. Dragging along the
+     * edge can roll the view.
+     *
+     * @param from   the initial pointer position
+     * @param to     the final pointer position
+     * @param width  the viewport width in pixels
+     * @param height the viewport height in pixels
+     */
     void orbit(Point from, Point to, int width, int height) {
         double rx = Math.max(1, width - 1) / 2d, ry = Math.max(1, height - 1) / 2d;
         double ax = from.x / rx - 1, ay = from.y / ry - 1;
         double bx = to.x / rx - 1, by = to.y / ry - 1;
-        // (ax, ay, -1) 和 (bx, by, -1) 是过指针的球面射线，无需在圆周处截断。
+        // The vectors (ax, ay, -1) and (bx, by, -1) are pointer rays that extend beyond the trackball rim.
         double x = by - ay, y = ax - bx, z = ax * by - ay * bx;
         double cross = Math.sqrt(x * x + y * y + z * z);
         if (cross == 0) return;
@@ -98,7 +126,15 @@ final class AirportCamera {
         limitPan(width, height);
     }
 
-    /** 以滚轮所在像素为锚点缩放；偏移以视口比例保存。 */
+    /**
+     * Zooms around the pointer and stores pan offsets as fractions of the viewport.
+     *
+     * @param turns  the mouse wheel rotation
+     * @param x      the pointer's horizontal pixel position
+     * @param y      the pointer's vertical pixel position
+     * @param width  the viewport width in pixels
+     * @param height the viewport height in pixels
+     */
     void zoomAt(double turns, int x, int y, int width, int height) {
         double next = clamp(zoom * Math.exp(-.15 * turns), .4, 5);
         double factor = next / zoom;
@@ -112,7 +148,7 @@ final class AirportCamera {
 
     private double scale(int width, int height) {
         return zoom * Math.min(Math.max(1, width - 22) / right.span(spanX, spanY, spanZ),
-                               Math.max(1, height - 32) / down.span(spanX, spanY, spanZ));
+                Math.max(1, height - 32) / down.span(spanX, spanY, spanZ));
     }
 
     private void limitPan(int width, int height) {
@@ -127,25 +163,56 @@ final class AirportCamera {
         return Math.max(min, Math.min(value, max));
     }
 
-    /** 地面投影与三维点使用同一组正交基；恰好侧视时地面投影自然退化为一条线。 */
+    /**
+     * Projects the ground using the same orthogonal basis as the three-dimensional points. An edge-on view
+     * reduces the ground to a line.
+     *
+     * @param width  the viewport width in pixels
+     * @param height the viewport height in pixels
+     * @return the transform from ground coordinates to screen pixels
+     */
     AffineTransform ground(int width, int height) {
         double s = scale(width, height);
         return new AffineTransform(s * right.x, s * down.x, s * right.y, s * down.y,
-            width * (.5 + offsetX) - s * right.dot(centerX, centerY, centerZ),
-            height * (.5 + offsetY) - s * down.dot(centerX, centerY, centerZ));
+                width * (.5 + offsetX) - s * right.dot(centerX, centerY, centerZ),
+                height * (.5 + offsetY) - s * down.dot(centerX, centerY, centerZ));
     }
 
-    /** 输入世界坐标，返回屏幕像素位置；z 为距地高度。 */
+    /**
+     * Projects a world point to screen coordinates.
+     *
+     * @param x      the world x coordinate
+     * @param y      the world y coordinate
+     * @param z      the height above the ground
+     * @param width  the viewport width in pixels
+     * @param height the viewport height in pixels
+     * @return the projected pixel position
+     */
     Point2D point(double x, double y, double z, int width, int height) {
         double s = scale(width, height);
         double dx = x - centerX, dy = y - centerY, dz = z - centerZ;
         return new Point2D.Double(width * (.5 + offsetX) + s * right.dot(dx, dy, dz),
-            height * (.5 + offsetY) + s * down.dot(dx, dy, dz));
+                height * (.5 + offsetY) + s * down.dot(dx, dy, dz));
     }
 
-    /** 深度越大越靠近观察者。 */
-    double depth(double x, double y, double z) { return toward.dot(x, y, z); }
+    /**
+     * Measures a point's depth along the viewing direction.
+     *
+     * @param x the world x coordinate
+     * @param y the world y coordinate
+     * @param z the height above the ground
+     * @return the depth, with larger values closer to the viewer
+     */
+    double depth(double x, double y, double z) {
+        return toward.dot(x, y, z);
+    }
 
-    /** 世界向上方向朝向观察者的分量；从模型下方观察时为负。 */
-    double upFacing() { return toward.z; }
+    /**
+     * Measures how much the world's upward direction faces the viewer.
+     *
+     * @return the upward component of the viewing axis, negative when viewed from below
+     */
+    double upFacing() {
+        return toward.z;
+    }
 }

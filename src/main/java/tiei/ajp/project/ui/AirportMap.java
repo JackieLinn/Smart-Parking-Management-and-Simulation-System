@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -12,14 +19,17 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicGraphicsUtils;
+
 import static tiei.ajp.project.ui.AirportTerminal.HALLS;
 import static tiei.ajp.project.ui.AirportTerminal.HALL_STEP;
 
-/** 按分区直接服务的大厅排布机场示意图，接收实时占用率，返回点选的分区编号。 */
-final class AirportMap extends JPanel {
+/**
+ * Places parking zones near the halls they serve, displays live occupancy, and reports the selected zone.
+ */
+public class AirportMap extends JPanel {
     private static final Color CYAN = new Color(0x68dfef), WARN = new Color(0xffc166),
-                               DIVERT = new Color(0xff9380), MUTED = new Color(0x98afbe),
-                               INK = new Color(0xe4f3fb), GRID = new Color(0x193246);
+            DIVERT = new Color(0xff9380), MUTED = new Color(0x98afbe),
+            INK = new Color(0xe4f3fb), GRID = new Color(0x193246);
     private static final int BACK = 91, FRONT = 275, LOT = 201, ROW_PITCH = 278;
     private final List<List<Hit>> rows = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
@@ -36,7 +46,7 @@ final class AirportMap extends JPanel {
         setBackground(new Color(0x0c1b2a));
         getAccessibleContext().setAccessibleName("机场布局示意");
 
-        // 先按直接服务大厅的平均位置对齐；同一位置的区按配置顺序向下一排避让。
+        // Align each zone with the average position of the halls it serves. Place overlapping zones in successive rows in configuration order.
         List<Hit> ordered = new ArrayList<>();
         zoneHalls.forEach((zone, halls) -> ordered.add(new Hit(zone, halls)));
         ordered.sort(Comparator.comparingInt(hit -> hit.left));
@@ -67,16 +77,22 @@ final class AirportMap extends JPanel {
                 hit.addActionListener(e -> onSelect.accept(hit.zone));
                 hit.getModel().addChangeListener(e -> repaint());
                 hit.addFocusListener(new FocusAdapter() {
-                    @Override public void focusGained(FocusEvent e) {
+                    @Override
+                    public void focusGained(FocusEvent e) {
                         if (e.getCause() != FocusEvent.Cause.MOUSE_EVENT) scrollRectToVisible(hit.getBounds());
                         repaint();
                     }
-                    @Override public void focusLost(FocusEvent e) { repaint(); }
+
+                    @Override
+                    public void focusLost(FocusEvent e) {
+                        repaint();
+                    }
                 });
-                for (int key : new int[] {KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_ENTER}) {
+                for (int key : new int[]{KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_ENTER}) {
                     hit.getInputMap().put(KeyStroke.getKeyStroke(key, 0), key);
                     hit.getActionMap().put(key, new AbstractAction() {
-                        @Override public void actionPerformed(ActionEvent e) {
+                        @Override
+                        public void actionPerformed(ActionEvent e) {
                             int delta = key == KeyEvent.VK_ENTER ? 0 : key == KeyEvent.VK_LEFT ? -1 : 1;
                             Hit next = hits.get(Math.floorMod(index + delta, hits.size()));
                             next.requestFocusInWindow();
@@ -91,7 +107,13 @@ final class AirportMap extends JPanel {
         describe();
     }
 
-    /** 0–1 为实占率；NaN 同样表示无数据，缺项表示无数据。无变化时保留现有焦点和绘制。 */
+    /**
+     * Updates the map when occupancy or selection changes, preserving focus and avoiding unnecessary
+     * repainting.
+     *
+     * @param occupancy    actual occupancy ratios from zero to one by zone, with missing values and {@code NaN} indicating no data
+     * @param selectedZone the currently selected zone
+     */
     void update(Map<String, Double> occupancy, String selectedZone) {
         boolean changed = !Objects.equals(selected, selectedZone);
         selected = selectedZone;
@@ -114,8 +136,8 @@ final class AirportMap extends JPanel {
         for (Hit hit : hits) {
             String status = state(hit.ratio);
             String message = hit.zone + " 区，服务大厅 " + String.join("、", hit.halls) + "，占用率 "
-                + rate(hit.ratio) + (status.isEmpty() ? "" : "，" + status)
-                + (hit.zone.equals(selected) ? "，当前选中" : "");
+                    + rate(hit.ratio) + (status.isEmpty() ? "" : "，" + status)
+                    + (hit.zone.equals(selected) ? "，当前选中" : "");
             hit.getAccessibleContext().setAccessibleName(message);
             hit.setToolTipText(message);
             if (all.length() > 0)
@@ -129,7 +151,9 @@ final class AirportMap extends JPanel {
         return Math.max(0, rows.size() - 1);
     }
 
-    /** 将视角恢复到可看到全部已配置分区的初始位置。 */
+    /**
+     * Resets the view so all configured zones are visible.
+     */
     void resetView() {
         camera.reset();
         viewChanged();
@@ -140,14 +164,17 @@ final class AirportMap extends JPanel {
         repaint();
     }
 
-    @Override public void doLayout() {
+    @Override
+    public void doLayout() {
         if (getWidth() <= 0 || getHeight() <= 0) return;
         terminal.project(camera, getWidth(), getHeight());
         platform.project(camera, getWidth(), getHeight());
         layoutZones();
     }
 
-    /** 将地面轮廓和正立标签投影到屏幕，供 Swing 命中和绘图共同使用。 */
+    /**
+     * Projects ground outlines and upright labels to screen coordinates for painting and hit testing.
+     */
     private void layoutZones() {
         AffineTransform tx = camera.ground(getWidth(), getHeight());
         boolean compact = getWidth() < 490;
@@ -161,7 +188,7 @@ final class AirportMap extends JPanel {
                 continue;
             }
             hit.footprint = tx.createTransformedShape(new RoundRectangle2D.Double(
-                hit.left, hit.rowY + BACK, LOT, FRONT - BACK, 8, 8));
+                    hit.left, hit.rowY + BACK, LOT, FRONT - BACK, 8, 8));
             Rectangle bounds = hit.footprint.getBounds();
             tx.transform(new Point2D.Double(hit.left + LOT / 2d, hit.rowY + (FRONT + BACK) / 2d), hit.anchor);
             int maxWidth = Math.max(54, bounds.width - 6);
@@ -176,7 +203,7 @@ final class AirportMap extends JPanel {
             }
         }
         labelOrder.sort(Comparator.comparingDouble(hit ->
-            camera.depth(hit.left + LOT / 2d, hit.rowY + (FRONT + BACK) / 2d, 0)));
+                camera.depth(hit.left + LOT / 2d, hit.rowY + (FRONT + BACK) / 2d, 0)));
         List<Rectangle> placed = new ArrayList<>();
         Rectangle viewport = new Rectangle(0, 0, getWidth(), getHeight());
         for (int i = labelOrder.size() - 1; i >= 0; i--) {
@@ -188,14 +215,22 @@ final class AirportMap extends JPanel {
         }
     }
 
-    /** 当远处分区的文字相互遮挡，寻找靠近原锚点的空隙，图外分区维持原投影。 */
+    /**
+     * Finds room near an overlapping label's anchor. Zones outside the viewport retain their original
+     * projection.
+     *
+     * @param badge    the label bounds to position
+     * @param placed   the bounds of labels already placed
+     * @param viewport the visible map bounds
+     * @return whether a non-overlapping position was found
+     */
     private static boolean offsetBadge(Rectangle badge, List<Rectangle> placed, Rectangle viewport) {
         Point best = null;
         double bestDistance = Math.pow(Math.max(badge.width, badge.height) * 2, 2);
         for (Rectangle other : placed) {
             Point[] options = {new Point(badge.x, other.y - badge.height - 3),
-                new Point(badge.x, other.y + other.height + 3), new Point(other.x - badge.width - 3, badge.y),
-                new Point(other.x + other.width + 3, badge.y)};
+                    new Point(badge.x, other.y + other.height + 3), new Point(other.x - badge.width - 3, badge.y),
+                    new Point(other.x + other.width + 3, badge.y)};
             for (Point p : options) {
                 double distance = p.distanceSq(badge.x, badge.y);
                 if (distance >= bestDistance) continue;
@@ -232,7 +267,7 @@ final class AirportMap extends JPanel {
         List<String> served = List.of();
         for (Hit hit : hits)
             if (hit.zone.equals(selected)) served = hit.halls;
-        // 建筑全部在地面以上。从下方看，底座必须最后绘制，才能正确遮住建筑和车位。
+        // The buildings sit above ground. In a view from below, paint the platform last so it occludes buildings and spaces.
         if (!platform.topVisible()) {
             terminal.paint(g, served, false);
             platform.paint(g);
@@ -273,9 +308,9 @@ final class AirportMap extends JPanel {
         site.setColor(new Color(0x1b3648));
         site.fillRoundRect(left - 34, 53, span + 78, 260, 25, 25);
         for (int layer = 0; layer < 3; layer++) {
-            site.setColor(new Color(new int[] {0x405d73, 0x132634, 0x6a8697}[layer]));
+            site.setColor(new Color(new int[]{0x405d73, 0x132634, 0x6a8697}[layer]));
             site.setStroke(layer == 2
-                    ? new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[] {7, 9}, 0)
+                    ? new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[]{7, 9}, 0)
                     : new BasicStroke(layer == 0 ? 14 : 11));
             site.drawRoundRect(left - 13, 72, span + 28, 222, 16, 16);
             for (Hit hit : row)
@@ -315,12 +350,12 @@ final class AirportMap extends JPanel {
         g.drawRoundRect(u, BACK, LOT, FRONT - BACK, 8, 8);
         if (focus) {
             g.setStroke(
-                new BasicStroke(1.4f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[] {4, 4}, 0));
+                    new BasicStroke(1.4f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[]{4, 4}, 0));
             g.drawRoundRect(u + 4, BACK + 4, LOT - 8, FRONT - BACK - 8, 5, 5);
         }
         g.setStroke(new BasicStroke(1));
         g.setColor(new Color(chosen ? 0x6594a6 : 0x567b91));
-        for (int v : new int[] {107, 136, 217, 246})
+        for (int v : new int[]{107, 136, 217, 246})
             for (int run = 0; run < 2; run++) {
                 int x = u + 10 + run * 98;
                 g.drawLine(x, v + 10, x + 81, v + 10);
@@ -328,11 +363,12 @@ final class AirportMap extends JPanel {
                     g.drawLine(x + n * 9, v, x + n * 9, v + 20);
             }
         g.setColor(new Color(0x304b54));
-        for (int v : new int[] {163, 199})
+        for (int v : new int[]{163, 199})
             g.fillRoundRect(u + 8, v, LOT - 16, 6, 6, 6);
         g.setColor(tint(hit.ratio));
         g.fillRect(u + 8, FRONT - 5, LOT - 16, 3);
     }
+
     static String rate(Double r) {
         if (r == null || r.isNaN())
             return "—";
@@ -342,21 +378,28 @@ final class AirportMap extends JPanel {
             return "<90%";
         return String.format(Locale.ROOT, r * 100 == Math.rint(r * 100) ? "%.0f%%" : "%.1f%%", r * 100);
     }
+
     private static String state(Double r) {
         return r == null ? "无数据" : r.isNaN() ? "无数据" : r >= .9 ? "高占用" : r >= .8 ? "关注" : "";
     }
+
     static Color tint(Double r) {
         return r == null || r.isNaN() ? MUTED : r >= .9 ? DIVERT : r >= .8 ? WARN : CYAN;
     }
+
     private static void caption(Graphics2D g, String text, double x, double y, int size, Color color) {
         g.setColor(color);
         g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, size));
         FontMetrics fm = g.getFontMetrics();
         g.drawString(
-            text, (float) (x - fm.stringWidth(text) / 2d), (float) (y + (fm.getAscent() - fm.getDescent()) / 2d));
+                text, (float) (x - fm.stringWidth(text) / 2d), (float) (y + (fm.getAscent() - fm.getDescent()) / 2d));
     }
-    /** 保留原生按钮的无障碍和按键行为，命中范围由对应分区的投影轮廓决定。 */
-    private final class Hit extends JButton {
+
+    /**
+     * Preserves Swing button keyboard and accessibility behavior while using the projected zone outline for hit
+     * testing.
+     */
+    public class Hit extends JButton {
         final String zone;
         final List<String> halls;
         final int left;
@@ -371,7 +414,7 @@ final class AirportMap extends JPanel {
             this.zone = zone;
             this.halls = List.copyOf(halls);
             double center = halls.stream().mapToInt(HALLS::indexOf).filter(i -> i >= 0)
-                .average().orElse((HALLS.size() - 1) / 2d);
+                    .average().orElse((HALLS.size() - 1) / 2d);
             left = (int) Math.max(0, Math.min((HALLS.size() - 2) * HALL_STEP, Math.round((center - .5) * HALL_STEP)));
             setName("airport-zone-" + zone);
             setText(zone + " 区");
@@ -381,16 +424,19 @@ final class AirportMap extends JPanel {
             setRolloverEnabled(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         }
+
         @Override
         public boolean contains(int x, int y) {
             int px = getX() + x, py = getY() + y;
-            // 标签位于三维场景上层，重叠时由最靠近观察者的可见标签接收点击。
+            // Labels sit above the scene. If labels overlap, the closest visible label receives the click.
             for (int i = labelOrder.size() - 1; i >= 0; i--) {
                 Hit labeled = labelOrder.get(i);
                 if (labeled.badge.contains(px, py)) return labeled == this;
             }
             return footprint != null && footprint.contains(px, py) && !terminal.contains(px, py);
         }
-        @Override protected void paintComponent(Graphics g) { /* 分区与标签由父组件一次绘制。 */ }
+
+        @Override
+        protected void paintComponent(Graphics g) { /* The parent paints the zones and labels together. */ }
     }
 }

@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import org.junit.jupiter.api.Test;
@@ -13,8 +20,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 验证 CSV、地图位置和业务服务对同一个车位编号的解释一致。 */
-class ParkingDeskTest {
+/**
+ * Verifies that CSV loading, the map, and the parking service interpret the same space codes consistently.
+ */
+public class ParkingDeskTest {
     private static final String ZONE = "ZONE,北-区,2,H3/H4,100,100,50,50,200,200\n";
 
     @Test

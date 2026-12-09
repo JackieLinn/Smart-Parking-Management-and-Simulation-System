@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.Cursor;
@@ -10,8 +17,10 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 
-/** 将画布及分区按钮上的鼠标手势传给相机，视角变化后通知地图重绘并更新命中区域。 */
-final class MapGestures extends MouseAdapter {
+/**
+ * Passes mouse gestures from the map and zone buttons to the camera, then refreshes the view and hit areas.
+ */
+public class MapGestures extends MouseAdapter {
     private static final int DRAG_THRESHOLD = 4;
     private final JComponent map;
     private final AirportCamera camera;
@@ -28,7 +37,11 @@ final class MapGestures extends MouseAdapter {
         attach(map);
     }
 
-    /** 分区原生按钮负责单击及键盘操作，拖动和滚轮由画布统一控制。 */
+    /**
+     * Registers drag and wheel listeners while preserving the zone buttons' native click and keyboard behavior.
+     *
+     * @param surface the map component or zone button that receives the gestures
+     */
     void attach(JComponent surface) {
         surface.addMouseListener(this);
         surface.addMouseMotionListener(this);
@@ -39,7 +52,8 @@ final class MapGestures extends MouseAdapter {
         return SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), map);
     }
 
-    @Override public void mousePressed(MouseEvent e) {
+    @Override
+    public void mousePressed(MouseEvent e) {
         if (!SwingUtilities.isLeftMouseButton(e)) return;
         start = previous = mapPoint(e);
         pressedButton = e.getComponent() instanceof JButton button ? button : null;
@@ -47,14 +61,15 @@ final class MapGestures extends MouseAdapter {
         dragging = false;
     }
 
-    @Override public void mouseDragged(MouseEvent e) {
+    @Override
+    public void mouseDragged(MouseEvent e) {
         if (start == null) return;
         Point point = mapPoint(e);
         if (!dragging) {
             if (start.distanceSq(point) < DRAG_THRESHOLD * DRAG_THRESHOLD) return;
             dragging = true;
             if (pressedButton != null) {
-                // 先取消 armed，再结束 pressed，释放鼠标时就不会触发按钮的选区动作。
+                // Clear the armed state before releasing the pressed state so a drag does not select the zone.
                 ButtonModel model = pressedButton.getModel();
                 model.setArmed(false);
                 model.setPressed(false);
@@ -69,7 +84,8 @@ final class MapGestures extends MouseAdapter {
         e.consume();
     }
 
-    @Override public void mouseReleased(MouseEvent e) {
+    @Override
+    public void mouseReleased(MouseEvent e) {
         if (!SwingUtilities.isLeftMouseButton(e)) return;
         if (dragging) e.consume();
         start = previous = null;
@@ -77,7 +93,8 @@ final class MapGestures extends MouseAdapter {
         dragging = false;
     }
 
-    @Override public void mouseWheelMoved(MouseWheelEvent e) {
+    @Override
+    public void mouseWheelMoved(MouseWheelEvent e) {
         Point point = mapPoint(e);
         camera.zoomAt(e.getPreciseWheelRotation(), point.x, point.y, map.getWidth(), map.getHeight());
         viewChanged.run();

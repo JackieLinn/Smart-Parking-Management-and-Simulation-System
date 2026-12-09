@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.time.Duration;
@@ -11,8 +18,10 @@ import java.util.Objects;
 import static tiei.ajp.project.ui.OverviewData.Space;
 import static tiei.ajp.project.ui.OverviewData.Status;
 
-/** 汇总当前分区的可用车位和进场后尚未停入的车辆，供通道地图估算压力。 */
-class LaneTraffic {
+/**
+ * Summarizes available spaces and inbound vehicles by lane to estimate traffic pressure.
+ */
+public class LaneTraffic {
     static final Duration LONG_APPROACH = Duration.ofMinutes(5);
     private final String lane;
     private final int total;
@@ -28,13 +37,27 @@ class LaneTraffic {
         this.delayed = delayed;
     }
 
-    String lane() { return lane; }
-    int total() { return total; }
-    int free() { return free; }
-    int inbound() { return inbound; }
-    int delayed() { return delayed; }
+    String lane() {
+        return lane;
+    }
 
-    private static class Counts {
+    int total() {
+        return total;
+    }
+
+    int free() {
+        return free;
+    }
+
+    int inbound() {
+        return inbound;
+    }
+
+    int delayed() {
+        return delayed;
+    }
+
+    public static class Counts {
         int total, free, inbound, delayed;
     }
 
@@ -58,8 +81,11 @@ class LaneTraffic {
     }
 
     private static long numericOrder(String lane) {
-        try { return Long.parseLong(lane); }
-        catch (NumberFormatException namedLane) { return Long.MAX_VALUE; }
+        try {
+            return Long.parseLong(lane);
+        } catch (NumberFormatException namedLane) {
+            return Long.MAX_VALUE;
+        }
     }
 
     String pressure() {
@@ -76,7 +102,9 @@ class LaneTraffic {
     }
 
     @Override
-    public int hashCode() { return Objects.hash(lane, total, free, inbound, delayed); }
+    public int hashCode() {
+        return Objects.hash(lane, total, free, inbound, delayed);
+    }
 
     @Override
     public String toString() {

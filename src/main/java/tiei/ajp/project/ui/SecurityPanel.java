@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import tiei.ajp.project.model.PatrolMessage;
@@ -13,8 +20,11 @@ import java.util.Map;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
-/** 安保值班页。以错停事件为单位显示巡逻队列、回报和复核结果，通过停车服务提交处置操作。 */
-final class SecurityPanel extends JPanel {
+/**
+ * Shows wrong-parking incidents, patrol reports, and review results. Actions are submitted through the
+ * parking service.
+ */
+public class SecurityPanel extends JPanel {
     private final Dashboard owner;
     private final Incidents model = new Incidents();
     private final JTable table = new JTable(model);
@@ -47,7 +57,8 @@ final class SecurityPanel extends JPanel {
         arrived.addActionListener(e -> submitPatrol(PatrolMessage.Type.ARRIVED));
         notified.addActionListener(e -> submitPatrol(PatrolMessage.Type.DRIVER_NOTIFIED));
         review.addActionListener(e -> {
-            if (selected != null) execute(() -> owner.desk.service.reportOccupancyUncertain(selected.id()), "已申请复核");
+            if (selected != null)
+                execute(() -> owner.desk.service.reportOccupancyUncertain(selected.id()), "已申请复核");
         });
         uphold.addActionListener(e -> resolve(true));
         dismiss.addActionListener(e -> resolve(false));
@@ -88,7 +99,10 @@ final class SecurityPanel extends JPanel {
         panel.add(scroll(summary));
         JPanel controls = clear(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0; c.gridy = 0; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL;
+        c.gridx = 0;
+        c.gridy = 0;
+        c.weightx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
         c.insets = new Insets(3, 0, 3, 0);
         JLabel caption = label("巡查备注（选填）", 13, MUTED, false);
         caption.setLabelFor(report);
@@ -140,7 +154,7 @@ final class SecurityPanel extends JPanel {
     }
 
     private static boolean pending(SecurityIncident incident) {
-        // 车辆可能已经离场；一旦提交复核，结算仍须等待复核结果。
+        // A vehicle may already have exited. Once a review is requested, settlement must wait for the outcome.
         return incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
     }
 
@@ -225,13 +239,26 @@ final class SecurityPanel extends JPanel {
         }
     }
 
-    /** 将可见事件映射到只读队列，车牌与车位从当前仓库和场地配置取得。 */
-    private final class Incidents extends AbstractTableModel {
+    /**
+     * Presents visible incidents in a read-only table and resolves plate and space details from the current
+     * repository and layout.
+     */
+    public class Incidents extends AbstractTableModel {
         private static final String[] HEADERS = {"编号", "车牌", "实际车位", "办理状态"};
         private List<SecurityIncident> rows = List.of();
-        public int getRowCount() { return rows.size(); }
-        public int getColumnCount() { return HEADERS.length; }
-        public String getColumnName(int col) { return HEADERS[col]; }
+
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        public int getColumnCount() {
+            return HEADERS.length;
+        }
+
+        public String getColumnName(int col) {
+            return HEADERS[col];
+        }
+
         public Object getValueAt(int row, int col) {
             var incident = rows.get(row);
             return switch (col) {

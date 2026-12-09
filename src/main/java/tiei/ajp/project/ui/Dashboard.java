@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -5,11 +12,16 @@ import java.awt.event.*;
 import java.awt.geom.Path2D;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+
 import tiei.ajp.project.model.SecurityIncident;
+
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
-/** 控制室主窗。从同一停车服务读取状态，在事件线程切换和刷新各业务页面。 */
-public final class Dashboard extends JFrame {
+/**
+ * Displays and refreshes the control room's pages on the Swing event dispatch thread using a shared parking
+ * service.
+ */
+public class Dashboard extends JFrame {
     private static final String SYSTEM_NAME = "智能停车管理仿真系统";
     private static final String[] PAGES = {SYSTEM_NAME, "安保处置", "历史统计", "现场仿真"};
     final ParkingDesk desk;
@@ -28,7 +40,9 @@ public final class Dashboard extends JFrame {
     private final Timer refreshTimer;
     private int page;
 
-    /** 加载停车场配置，打开共用业务服务的四页控制台。 */
+    /**
+     * Loads the parking layout and opens the four-page console.
+     */
     public static void open() {
         new Dashboard(ParkingDesk.load()).setVisible(true);
     }
@@ -44,24 +58,26 @@ public final class Dashboard extends JFrame {
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(BG);
         JPanel header = clear(new BorderLayout());
-        header.add(masthead(),BorderLayout.NORTH);
-        header.add(navigation(),BorderLayout.SOUTH);
-        root.add(header,BorderLayout.NORTH);
-        workspace.add(scroll(overview),PAGES[0]);
-        workspace.add(security,PAGES[1]);
-        workspace.add(statistics,PAGES[2]);
-        workspace.add(simulation,PAGES[3]);
+        header.add(masthead(), BorderLayout.NORTH);
+        header.add(navigation(), BorderLayout.SOUTH);
+        root.add(header, BorderLayout.NORTH);
+        workspace.add(scroll(overview), PAGES[0]);
+        workspace.add(security, PAGES[1]);
+        workspace.add(statistics, PAGES[2]);
+        workspace.add(simulation, PAGES[3]);
         root.add(workspace);
-        status.setBorder(new EmptyBorder(5,24,7,24));
+        status.setBorder(new EmptyBorder(5, 24, 7, 24));
         status.setVisible(false);
-        root.add(status,BorderLayout.SOUTH);
+        root.add(status, BorderLayout.SOUTH);
         setContentPane(root);
         root.addComponentListener(new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent event) {
-                boolean next = root.getWidth()<950;
-                if (compact!=next) {
-                    compact=next; title.setFont(BASE.deriveFont(Font.BOLD,compact ? 22f : 26f));
-                    clock.setFont(MONO.deriveFont(Font.BOLD,compact ? 14f : 16f));
+            @Override
+            public void componentResized(ComponentEvent event) {
+                boolean next = root.getWidth() < 950;
+                if (compact != next) {
+                    compact = next;
+                    title.setFont(BASE.deriveFont(Font.BOLD, compact ? 22f : 26f));
+                    clock.setFont(MONO.deriveFont(Font.BOLD, compact ? 14f : 16f));
                     pageInsets();
                 }
             }
@@ -72,7 +88,8 @@ public final class Dashboard extends JFrame {
         setLocationRelativeTo(null);
         refreshTimer = new Timer(1200, event -> refresh());
         addWindowListener(new WindowAdapter() {
-            @Override public void windowClosed(WindowEvent event) {
+            @Override
+            public void windowClosed(WindowEvent event) {
                 refreshTimer.stop();
             }
         });
@@ -80,93 +97,132 @@ public final class Dashboard extends JFrame {
         refreshTimer.start();
     }
 
-    /** 将机场标识、固定居中的系统名和模拟时钟放在同一条渐变页头。 */
+    /**
+     * Creates the gradient header with the airport branding, centered title, and clock.
+     *
+     * @return the header panel
+     */
     private JPanel masthead() {
         JPanel header = new JPanel(new BorderLayout()) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g=(Graphics2D)graphics.create();
-                Color edge=new Color(0x0c1b2b), center=new Color(0x16384d);
-                g.setPaint(new LinearGradientPaint(0,0,Math.max(1,getWidth()),0,new float[]{0,.5f,1},new Color[]{edge,center,edge}));
-                g.fillRect(0,0,getWidth(),getHeight());
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                Color edge = new Color(0x0c1b2b), center = new Color(0x16384d);
+                g.setPaint(new LinearGradientPaint(0, 0, Math.max(1, getWidth()), 0, new float[]{0, .5f, 1}, new Color[]{edge, center, edge}));
+                g.fillRect(0, 0, getWidth(), getHeight());
                 g.dispose();
             }
         };
         header.setOpaque(false);
-        header.setPreferredSize(new Dimension(0,61));
-        header.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,LINE),new EmptyBorder(0,24,0,24)));
-        JPanel brand=clear(new FlowLayout(FlowLayout.LEFT,0,0));
-        brand.add(new JLabel(new HeaderMark(true,false)));
+        header.setPreferredSize(new Dimension(0, 61));
+        header.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), new EmptyBorder(0, 24, 0, 24)));
+        JPanel brand = clear(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        brand.add(new JLabel(new HeaderMark(true, false)));
         brand.add(Box.createHorizontalStrut(8));
-        brand.add(mono("MIA",20,INK)); brand.add(Box.createHorizontalStrut(9));
-        brand.add(label("机场停车运行中心",12,MUTED,false));
-        JPanel left=clear(new GridBagLayout());
-        GridBagConstraints align=new GridBagConstraints(); align.weightx=1; align.anchor=GridBagConstraints.WEST;
-        left.add(brand,align); left.setPreferredSize(new Dimension(185,0));
-        header.add(left,BorderLayout.WEST);
-        JPanel headline=clear(new GridBagLayout());
-        JPanel line=clear(new FlowLayout(FlowLayout.CENTER,12,0));
-        line.add(new JLabel(new HeaderMark(false,false))); line.add(title); line.add(new JLabel(new HeaderMark(false,true)));
-        headline.add(line); header.add(headline);
-        JPanel time=clear(new GridLayout(2,1));
-        JLabel caption=label("北京时间",11,MUTED,false); caption.setHorizontalAlignment(SwingConstants.RIGHT);
-        clock.setHorizontalAlignment(SwingConstants.RIGHT); time.add(caption); time.add(clock);
-        JPanel right=clear(new GridBagLayout()); align.anchor=GridBagConstraints.EAST;
-        right.add(time,align); right.setPreferredSize(new Dimension(185,0)); header.add(right,BorderLayout.EAST);
+        brand.add(mono("MIA", 20, INK));
+        brand.add(Box.createHorizontalStrut(9));
+        brand.add(label("机场停车运行中心", 12, MUTED, false));
+        JPanel left = clear(new GridBagLayout());
+        GridBagConstraints align = new GridBagConstraints();
+        align.weightx = 1;
+        align.anchor = GridBagConstraints.WEST;
+        left.add(brand, align);
+        left.setPreferredSize(new Dimension(185, 0));
+        header.add(left, BorderLayout.WEST);
+        JPanel headline = clear(new GridBagLayout());
+        JPanel line = clear(new FlowLayout(FlowLayout.CENTER, 12, 0));
+        line.add(new JLabel(new HeaderMark(false, false)));
+        line.add(title);
+        line.add(new JLabel(new HeaderMark(false, true)));
+        headline.add(line);
+        header.add(headline);
+        JPanel time = clear(new GridLayout(2, 1));
+        JLabel caption = label("北京时间", 11, MUTED, false);
+        caption.setHorizontalAlignment(SwingConstants.RIGHT);
+        clock.setHorizontalAlignment(SwingConstants.RIGHT);
+        time.add(caption);
+        time.add(clock);
+        JPanel right = clear(new GridBagLayout());
+        align.anchor = GridBagConstraints.EAST;
+        right.add(time, align);
+        right.setPreferredSize(new Dimension(185, 0));
+        header.add(right, BorderLayout.EAST);
         return header;
     }
 
     private JPanel navigation() {
-        JPanel strip=new JPanel(new BorderLayout());
+        JPanel strip = new JPanel(new BorderLayout());
         strip.setBackground(NAV);
-        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,LINE),new EmptyBorder(0,24,0,24)));
-        JPanel tabs=clear(new FlowLayout(FlowLayout.LEFT,3,0));
-        for (int i=0;i<links.length;i++) {
-            int target=i;
-            JButton button=new JButton(PAGES[i]) {
-                @Override protected void paintComponent(Graphics graphics) {
-                    Graphics2D g=(Graphics2D)graphics.create();
+        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), new EmptyBorder(0, 24, 0, 24)));
+        JPanel tabs = clear(new FlowLayout(FlowLayout.LEFT, 3, 0));
+        for (int i = 0; i < links.length; i++) {
+            int target = i;
+            JButton button = new JButton(PAGES[i]) {
+                @Override
+                protected void paintComponent(Graphics graphics) {
+                    Graphics2D g = (Graphics2D) graphics.create();
                     if (isSelected() || getModel().isRollover()) {
-                        g.setColor(isSelected()? PALE : HOVER); g.fillRect(0,0,getWidth(),getHeight());
+                        g.setColor(isSelected() ? PALE : HOVER);
+                        g.fillRect(0, 0, getWidth(), getHeight());
                     }
-                    if (isSelected()) { g.setColor(TEAL); g.fillRect(0,getHeight()-2,getWidth(),2); }
-                    if (isFocusOwner()) { g.setColor(TEAL); g.drawRect(1,1,getWidth()-3,getHeight()-3); }
-                    g.dispose(); super.paintComponent(graphics);
+                    if (isSelected()) {
+                        g.setColor(TEAL);
+                        g.fillRect(0, getHeight() - 2, getWidth(), 2);
+                    }
+                    if (isFocusOwner()) {
+                        g.setColor(TEAL);
+                        g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
+                    }
+                    g.dispose();
+                    super.paintComponent(graphics);
                 }
             };
-            button.setName("nav-"+i); button.setFocusable(true); button.setContentAreaFilled(false);
-            button.setFocusPainted(false); button.setBorderPainted(false); button.setOpaque(false);
-            button.setBorder(new EmptyBorder(0,12,0,12)); button.setFont(BASE);
-            button.setHorizontalTextPosition(SwingConstants.LEADING); button.setIconTextGap(5);
+            button.setName("nav-" + i);
+            button.setFocusable(true);
+            button.setContentAreaFilled(false);
+            button.setFocusPainted(false);
+            button.setBorderPainted(false);
+            button.setOpaque(false);
+            button.setBorder(new EmptyBorder(0, 12, 0, 12));
+            button.setFont(BASE);
+            button.setHorizontalTextPosition(SwingConstants.LEADING);
+            button.setIconTextGap(5);
             button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            // 为安保数量留出宽度，事件更新时不挤动其余入口。
-            int width=button.getPreferredSize().width+(i==1?27:0);
-            button.setPreferredSize(new Dimension(width,40));
-            button.addActionListener(e->showPage(target)); links[i]=button; tabs.add(button);
+            // Reserve room for the alert count so updates do not shift the other navigation buttons.
+            int width = button.getPreferredSize().width + (i == 1 ? 27 : 0);
+            button.setPreferredSize(new Dimension(width, 40));
+            button.addActionListener(e -> showPage(target));
+            links[i] = button;
+            tabs.add(button);
         }
-        strip.add(tabs,BorderLayout.WEST);
-        JPanel right=clear(new GridBagLayout());
-        right.add(label("手动仿真 · 内存数据",12,MUTED,false)); strip.add(right,BorderLayout.EAST);
+        strip.add(tabs, BorderLayout.WEST);
+        JPanel right = clear(new GridBagLayout());
+        right.add(label("手动仿真 · 内存数据", 12, MUTED, false));
+        strip.add(right, BorderLayout.EAST);
         return strip;
     }
 
     private void pageInsets() {
-        int pad=compact?16:24;
-        workspace.setBorder(new EmptyBorder(page==0?0:12,pad,12,pad));
+        int pad = compact ? 16 : 24;
+        workspace.setBorder(new EmptyBorder(page == 0 ? 0 : 12, pad, 12, pad));
         workspace.revalidate();
     }
 
     void showPage(int index) {
-        page=index;
+        page = index;
         pageInsets();
-        for (int i=0;i<links.length;i++) {
-            links[i].setSelected(i==index); links[i].setForeground(i==index?TEAL:MUTED);
+        for (int i = 0; i < links.length; i++) {
+            links[i].setSelected(i == index);
+            links[i].setForeground(i == index ? TEAL : MUTED);
         }
         pages.show(workspace, PAGES[index]);
         if (index == 2) statistics.load();
         refresh();
     }
 
-    /** 使用业务时钟检查巡逻截止时间，再刷新当前可见页和安保角标。 */
+    /**
+     * Checks patrol deadlines using the parking clock, then refreshes the current page and the security badge.
+     */
     void refresh() {
         var now = desk.now();
         desk.service.checkMoveDeadlines(now);
@@ -193,28 +249,41 @@ public final class Dashboard extends JFrame {
         status.setToolTipText(value);
     }
 
-    /** 依据告警数绘制导航徽标，超过两位时显示 99+。 */
-    private static class AlertBadge implements Icon {
+    /**
+     * Draws the navigation alert count, capped visually at {@code 99+}.
+     */
+    public static class AlertBadge implements Icon {
         private final int count;
 
         private AlertBadge(int count) {
             this.count = count;
         }
 
-        public int getIconWidth(){return count>99?27:count>9?21:16;}
-        public int getIconHeight(){return 16;}
-        public void paintIcon(Component c,Graphics graphics,int x,int y){
-            Graphics2D g=(Graphics2D)graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(new Color(0x513923)); g.fillRoundRect(x,y,getIconWidth(),16,4,4);
-            g.setFont(MONO.deriveFont(11f)); g.setColor(new Color(0xffd1a0));
-            String text=count>99?"99+":String.valueOf(count);
-            g.drawString(text,x+(getIconWidth()-g.getFontMetrics().stringWidth(text))/2,y+12); g.dispose();
+        public int getIconWidth() {
+            return count > 99 ? 27 : count > 9 ? 21 : 16;
+        }
+
+        public int getIconHeight() {
+            return 16;
+        }
+
+        public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(0x513923));
+            g.fillRoundRect(x, y, getIconWidth(), 16, 4, 4);
+            g.setFont(MONO.deriveFont(11f));
+            g.setColor(new Color(0xffd1a0));
+            String text = count > 99 ? "99+" : String.valueOf(count);
+            g.drawString(text, x + (getIconWidth() - g.getFontMetrics().stringWidth(text)) / 2, y + 12);
+            g.dispose();
         }
     }
 
-    /** 两个原生矢量标识：机场字标及标题两翼，随屏幕缩放保持线条清晰。 */
-    private static class HeaderMark implements Icon {
+    /**
+     * Draws the airport logo and the title's wing ornaments as vectors so they stay sharp when scaled.
+     */
+    public static class HeaderMark implements Icon {
         private final boolean logo;
         private final boolean mirror;
 
@@ -223,20 +292,39 @@ public final class Dashboard extends JFrame {
             this.mirror = mirror;
         }
 
-        public int getIconWidth(){return logo?25:48;}
-        public int getIconHeight(){return logo?25:12;}
-        public void paintIcon(Component c,Graphics graphics,int x,int y){
-            Graphics2D g=(Graphics2D)graphics.create(); g.translate(x,y);
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-            if(logo){
+        public int getIconWidth() {
+            return logo ? 25 : 48;
+        }
+
+        public int getIconHeight() {
+            return logo ? 25 : 12;
+        }
+
+        public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.translate(x, y);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (logo) {
                 g.setColor(TEAL);
-                g.fillPolygon(new int[]{1,12,18,7},new int[]{23,3,3,23},4);
-                g.fillPolygon(new int[]{13,19,25,20,18,16},new int[]{23,12,23,23,19,23},6);
+                g.fillPolygon(new int[]{1, 12, 18, 7}, new int[]{23, 3, 3, 23}, 4);
+                g.fillPolygon(new int[]{13, 19, 25, 20, 18, 16}, new int[]{23, 12, 23, 23, 19, 23}, 6);
             } else {
-                if(mirror){g.translate(48,0);g.scale(-1,1);}
-                g.setColor(new Color(0x58a5bb)); g.setStroke(new BasicStroke(1.2f));
-                Path2D wing=new Path2D.Float(); wing.moveTo(0,10); wing.lineTo(32,10); wing.lineTo(40,2); wing.lineTo(47,2);
-                wing.moveTo(30,10); wing.lineTo(38,2); wing.moveTo(23,10); wing.lineTo(31,2); g.draw(wing);
+                if (mirror) {
+                    g.translate(48, 0);
+                    g.scale(-1, 1);
+                }
+                g.setColor(new Color(0x58a5bb));
+                g.setStroke(new BasicStroke(1.2f));
+                Path2D wing = new Path2D.Float();
+                wing.moveTo(0, 10);
+                wing.lineTo(32, 10);
+                wing.lineTo(40, 2);
+                wing.lineTo(47, 2);
+                wing.moveTo(30, 10);
+                wing.lineTo(38, 2);
+                wing.moveTo(23, 10);
+                wing.lineTo(31, 2);
+                g.draw(wing);
             }
             g.dispose();
         }

@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -13,24 +20,31 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import javax.swing.*;
+
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.SpaceOccupancy;
+
 import static tiei.ajp.project.ui.OverviewData.Space;
 import static tiei.ajp.project.ui.OverviewData.Status;
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
-/** 读取同一停车快照，联动容量图、机场示意、安保动态和可按键操作的车位图。 */
-final class Overview extends JPanel implements Scrollable {
+/**
+ * Uses a shared parking snapshot to update capacity charts, the airport map, security activity, and the
+ * keyboard-accessible space map.
+ */
+public class Overview extends JPanel implements Scrollable {
     private static final String ALL = "全场车位", ALL_LANES = "全部通道";
     private static final String AIRPORT_HINT = "单击分区看通道 · 拖动翻转 · 滚轮缩放";
     private static final String AIRPORT_HELP = "单击分区查看通道，拖动可翻到底面，Shift 拖动平移，滚轮缩放";
-    private enum Level { AIRPORT, ZONE, LANE }
+
+    private enum Level {AIRPORT, ZONE, LANE}
+
     private static final Map<Status, Color> COLORS = Map.of(Status.FREE, new Color(0x75a0b8),
-        Status.RESERVED, new Color(0x9bd78b), Status.OCCUPIED, new Color(0x7bd6bf), Status.WRONG, new Color(0xff8a80));
+            Status.RESERVED, new Color(0x9bd78b), Status.OCCUPIED, new Color(0x7bd6bf), Status.WRONG, new Color(0xff8a80));
     private static final Map<Status, Color> SURFACES = Map.of(Status.FREE, new Color(0x112634), Status.RESERVED,
-        new Color(0x213a2e), Status.OCCUPIED, new Color(0x143031), Status.WRONG, new Color(0x42282c));
+            new Color(0x213a2e), Status.OCCUPIED, new Color(0x143031), Status.WRONG, new Color(0x42282c));
     private final ParkingDesk desk;
     private final Runnable showSecurity;
     private final SpaceMixChart mix = new SpaceMixChart();
@@ -39,20 +53,20 @@ final class Overview extends JPanel implements Scrollable {
     private final JPanel mapPages = clear(new CardLayout()), detailHost = clear(new BorderLayout());
     private final JPanel board, boardFilters = clear(new FlowLayout(FlowLayout.LEADING, 5, 0));
     private final JLabel viewTitle = label("机场布局示意", 16, INK, true),
-                        gestureHint = label(AIRPORT_HINT, 11, MUTED, false);
+            gestureHint = label(AIRPORT_HINT, 11, MUTED, false);
     private final JButton resetView = button("复位", false), back = button("返回机场", false);
     private Level level = Level.AIRPORT;
     private final JComboBox<String> scope = new JComboBox<>(), lanes = new JComboBox<>(),
-                                    kinds = new JComboBox<>();
+            kinds = new JComboBox<>();
     private final JLabel rate = mono("—", 14, INK), parked = mono("—", 13, INK), inbound = mono("—", 13, INK);
     private final JPanel zoneRows = clear(new GridLayout(0, 1, 0, 2));
     private final List<String> zones;
     private final Map<String, ZoneGuide> guides = new HashMap<>();
     private final JLabel pending = label("0 条待处理", 11, MUTED, false),
-                         mapTitle = label("分区车位图", 17, INK, true);
+            mapTitle = label("分区车位图", 17, INK, true);
     private final JLabel range = label("—", 12, MUTED, false), summary = label("—", 12, INK, true);
     private final FeedLine[] alerts = {new FeedLine(), new FeedLine()},
-                             movements = {new FeedLine(), new FeedLine(), new FeedLine()};
+            movements = {new FeedLine(), new FeedLine(), new FeedLine()};
     private final JButton previous = button("上一页", false), next = button("下一页", false);
     private final JCheckBox active = new JCheckBox("仅活动车位");
     private final SlotMap map = new SlotMap();
@@ -112,11 +126,11 @@ final class Overview extends JPanel implements Scrollable {
                 if (snapshot.spaces().stream().noneMatch(
                         s -> Objects.equals(s.zone(), selectedZone) && s.status() != Status.FREE))
                     snapshot.spaces().stream()
-                        .filter(s -> s.status() != Status.FREE && guides.containsKey(s.zone()))
-                        .findFirst().ifPresent(s -> {
-                            selectedZone = s.zone();
-                            explicitZone = true;
-                        });
+                            .filter(s -> s.status() != Status.FREE && guides.containsKey(s.zone()))
+                            .findFirst().ifPresent(s -> {
+                                selectedZone = s.zone();
+                                explicitZone = true;
+                            });
             }
             filterChanged();
         });
@@ -126,15 +140,17 @@ final class Overview extends JPanel implements Scrollable {
     private static JPanel section(LayoutManager layout) {
         JPanel panel = clear(layout);
         panel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(1, 0, 0, 0, LINE), BorderFactory.createEmptyBorder(8, 0, 0, 0)));
+                BorderFactory.createMatteBorder(1, 0, 0, 0, LINE), BorderFactory.createEmptyBorder(8, 0, 0, 0)));
         return panel;
     }
+
     private static JPanel line(Component left, Component right) {
         JPanel row = clear(new BorderLayout(5, 0));
         row.add(left, BorderLayout.WEST);
         row.add(right, BorderLayout.EAST);
         return row;
     }
+
     private static JPanel stack(Component... items) {
         JPanel container = clear(null);
         container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
@@ -148,9 +164,11 @@ final class Overview extends JPanel implements Scrollable {
         }
         return container;
     }
+
     private static Component gap(int height) {
         return Box.createVerticalStrut(height);
     }
+
     private JPanel dispatch() {
         JPanel section = section(new BorderLayout());
         JPanel info = clear(new FlowLayout(FlowLayout.TRAILING, 3, 0));
@@ -163,7 +181,7 @@ final class Overview extends JPanel implements Scrollable {
         thresholds.add(label("● 80% 关注", 11, new Color(0xffc166), false));
         thresholds.add(label("● 90% 高占用", 11, new Color(0xff9380), false));
         JPanel foot = line(
-            line(label("实停车辆", 11, MUTED, false), parked), line(label("待停入", 11, MUTED, false), inbound));
+                line(label("实停车辆", 11, MUTED, false), parked), line(label("待停入", 11, MUTED, false), inbound));
         JPanel title = section(new BorderLayout());
         title.add(label("分区占用率", 15, INK, true));
         JPanel content = clear(new BorderLayout(0, 4));
@@ -173,6 +191,7 @@ final class Overview extends JPanel implements Scrollable {
         section.add(content, BorderLayout.NORTH);
         return section;
     }
+
     private JPanel airportPanel() {
         JPanel p = section(new BorderLayout(0, 8));
         JPanel header = clear(new BorderLayout(10, 0));
@@ -201,6 +220,7 @@ final class Overview extends JPanel implements Scrollable {
         p.add(mapPages, BorderLayout.CENTER);
         return p;
     }
+
     private JPanel incidentPanel() {
         JPanel p = section(new BorderLayout(0, 4));
         JButton more = button("查看告警 →", false);
@@ -210,20 +230,25 @@ final class Overview extends JPanel implements Scrollable {
         JPanel action = clear(new FlowLayout(FlowLayout.LEADING, 0, 0));
         action.add(more);
         p.add(stack(line(label("安全告警", 16, INK, true), pending), gap(7), alerts[0], alerts[1], action),
-            BorderLayout.NORTH);
-        return p;
-    }
-    private JPanel trafficPanel() {
-        JPanel p = section(new BorderLayout());
-        p.add(stack(label("通行动态", 16, INK, true), gap(5), movements[0], movements[1], movements[2]),
-            BorderLayout.NORTH);
+                BorderLayout.NORTH);
         return p;
     }
 
-    /** 桌面三列，窄窗把安保与通行排到下一行，控件和当前选择保持同一实例。 */
-    private final class Deck extends JPanel {
+    private JPanel trafficPanel() {
+        JPanel p = section(new BorderLayout());
+        p.add(stack(label("通行动态", 16, INK, true), gap(5), movements[0], movements[1], movements[2]),
+                BorderLayout.NORTH);
+        return p;
+    }
+
+    /**
+     * Uses three columns in wide windows and moves security and traffic below in narrow windows, retaining the
+     * controls and selection.
+     */
+    public class Deck extends JPanel {
         final JPanel left = dispatch(), center = airportPanel(), security = incidentPanel(),
-                     traffic = trafficPanel();
+                traffic = trafficPanel();
+
         Deck() {
             super(null);
             setOpaque(false);
@@ -232,23 +257,28 @@ final class Overview extends JPanel implements Scrollable {
             add(security);
             add(traffic);
         }
+
         private boolean wide() {
             return Overview.this.getWidth() >= 1000;
         }
+
         int mainHeight() {
-            // 机场沿用模型的自然高度；深入分区后将可用空间留给通道，超出的通道在图内滚动。
+            // Keep the airport model at its natural height. At zone level, give lanes the available space and scroll any overflow inside the map.
             int mapHeight = level == Level.AIRPORT ? airport.getPreferredSize().height + 48 : 368;
             if (level != Level.AIRPORT && Overview.this.getParent() instanceof JViewport viewport)
                 mapHeight = Math.max(mapHeight, viewport.getExtentSize().height - secondaryHeight());
             return Math.max(330, Math.max(left.getPreferredSize().height, mapHeight));
         }
+
         private int secondaryHeight() {
             return wide() ? 0 : Math.max(security.getPreferredSize().height, traffic.getPreferredSize().height) + 13;
         }
+
         @Override
         public Dimension getPreferredSize() {
             return new Dimension(1, mainHeight() + secondaryHeight());
         }
+
         @Override
         public void doLayout() {
             int w = getWidth(), gap = 14, h = mainHeight();
@@ -267,6 +297,7 @@ final class Overview extends JPanel implements Scrollable {
             }
         }
     }
+
     private JPanel createBoard() {
         JPanel board = section(new BorderLayout(0, 6));
         boardFilters.add(mapTitle);
@@ -294,34 +325,47 @@ final class Overview extends JPanel implements Scrollable {
         board.add(stack(legend, gap(3), line(range, paging)), BorderLayout.SOUTH);
         return board;
     }
+
     @Override
     public Dimension getPreferredScrollableViewportSize() {
         return new Dimension(880, 650);
     }
+
     @Override
     public int getScrollableUnitIncrement(Rectangle r, int orient, int dir) {
         return 20;
     }
+
     @Override
     public int getScrollableBlockIncrement(Rectangle r, int orient, int dir) {
         return Math.max(20, r.height - 20);
     }
+
     @Override
     public boolean getScrollableTracksViewportWidth() {
         return true;
     }
+
     @Override
     public boolean getScrollableTracksViewportHeight() {
         return false;
     }
+
     @Override
     public Dimension getPreferredSize() {
         return new Dimension(680, deck.getPreferredSize().height + (level == Level.AIRPORT ? boardHeight() + 14 : 0));
     }
+
     private int boardHeight() {
         return 108 + Math.max(1, (map.shown() + map.columns() - 1) / map.columns()) * 58;
     }
-    /** 切换地图层级；通道层借用原有车位图，机场模型一直保留当前位置和朝向。 */
+
+    /**
+     * Switches map levels. The lane view reuses the space map, while the airport view retains its position and
+     * orientation.
+     *
+     * @param nextLevel the map level to display
+     */
     private void showLevel(Level nextLevel) {
         if (level == nextLevel) return;
         level = nextLevel;
@@ -340,6 +384,7 @@ final class Overview extends JPanel implements Scrollable {
         revalidate();
         repaint();
     }
+
     private void openZone(String zone) {
         if (snapshot == null || !guides.containsKey(zone)) return;
         followZone = true;
@@ -347,6 +392,7 @@ final class Overview extends JPanel implements Scrollable {
         selectZone(zone);
         back.requestFocusInWindow();
     }
+
     private void openLane(String lane) {
         if (snapshot == null || level != Level.ZONE) return;
         changing = true;
@@ -358,6 +404,7 @@ final class Overview extends JPanel implements Scrollable {
         filterChanged();
         map.requestFocusInWindow();
     }
+
     private void backToParent() {
         if (level == Level.LANE) {
             showLevel(Level.ZONE);
@@ -373,6 +420,7 @@ final class Overview extends JPanel implements Scrollable {
             guides.get(selectedZone).requestFocusInWindow();
         else back.requestFocusInWindow();
     }
+
     private void selectZone(String zone) {
         if (snapshot == null || !guides.containsKey(zone))
             return;
@@ -384,6 +432,7 @@ final class Overview extends JPanel implements Scrollable {
         changing = false;
         filterChanged();
     }
+
     private void filterChanged() {
         if (changing || snapshot == null)
             return;
@@ -391,11 +440,13 @@ final class Overview extends JPanel implements Scrollable {
         map.focus = 0;
         update(snapshot);
     }
+
     private void changePage(int delta) {
         page += delta;
         map.focus = 0;
         drawPage();
     }
+
     private static void choices(JComboBox<String> box, List<String> names) {
         if (box.getItemCount() == names.size()) {
             boolean same = true;
@@ -405,11 +456,12 @@ final class Overview extends JPanel implements Scrollable {
                 return;
         }
         String old = (String) box.getSelectedItem();
-        box.setModel(new DefaultComboBoxModel<>(names.toArray(String[] ::new)));
+        box.setModel(new DefaultComboBoxModel<>(names.toArray(String[]::new)));
         if (names.contains(old))
             box.setSelectedItem(old);
     }
-    private static class Load {
+
+    public static class Load {
         private final long used;
         private final long free;
         private final long reserved;
@@ -431,12 +483,15 @@ final class Overview extends JPanel implements Scrollable {
             }
             return new Load(used, free, reserved);
         }
+
         long capacity() {
             return used + free + reserved;
         }
+
         Double ratio() {
             return capacity() == 0 ? null : (double) used / capacity();
         }
+
         int attention() {
             if (capacity() == 0) return 0;
             if (ratio() >= .9) return 4;
@@ -445,6 +500,7 @@ final class Overview extends JPanel implements Scrollable {
             return used + reserved > 0 ? 1 : 0;
         }
     }
+
     void refresh() {
         update(OverviewData.read(desk));
     }
@@ -496,7 +552,12 @@ final class Overview extends JPanel implements Scrollable {
         updateTraffic(data);
     }
 
-    /** 按当前通道、车型和活动开关刷新下方车位，不改变全场或分区占用率。 */
+    /**
+     * Refreshes the space board for the selected lane, category, and active-space filter. The airport and zone
+     * occupancy figures retain their full scope.
+     *
+     * @param spaces the spaces in the selected zone
+     */
     private void updateSlots(List<Space> spaces) {
         String category = kinds.getSelectedIndex() > 0 ? (String) kinds.getSelectedItem() : null;
         String lane = (String) lanes.getSelectedItem();
@@ -516,17 +577,23 @@ final class Overview extends JPanel implements Scrollable {
         }
         filtered = sorted;
         summary.setText(level == Level.LANE
-            ? "空位 " + number(visible.free) + "   已预留 " + number(visible.reserved) + "   已占 " + number(visible.used)
-            : "已占 " + number(visible.used) + " / 总位 " + number(visible.capacity()) + "   " + AirportMap.rate(visible.ratio()));
+                ? "空位 " + number(visible.free) + "   已预留 " + number(visible.reserved) + "   已占 " + number(visible.used)
+                : "已占 " + number(visible.used) + " / 总位 " + number(visible.capacity()) + "   " + AirportMap.rate(visible.ratio()));
         drawPage();
     }
-    /** 根据分区负荷选中优先巡视的区域，保留操作员已经做出的选择。 */
+
+    /**
+     * Selects a zone to inspect based on traffic and occupancy while preserving an operator's explicit
+     * selection.
+     *
+     * @param loads the current load by zone
+     */
     private void selectPriorityZone(Map<String, Load> loads) {
         if (!explicitZone && !loads.isEmpty()) {
             var priority = loads.entrySet()
-                               .stream()
-                               .max(Comparator.comparingInt(e -> e.getValue().attention()))
-                               .orElseThrow();
+                    .stream()
+                    .max(Comparator.comparingInt(e -> e.getValue().attention()))
+                    .orElseThrow();
             if (priority.getValue().attention() > 0) {
                 selectedZone = priority.getKey();
                 explicitZone = true;
@@ -537,6 +604,7 @@ final class Overview extends JPanel implements Scrollable {
     private static String number(long n) {
         return String.format(Locale.ROOT, "%,d", n);
     }
+
     private void drawPage() {
         int size = map.pageSize(), last = Math.max(0, (filtered.size() - 1) / size);
         page = Math.max(0, Math.min(last, page));
@@ -578,8 +646,11 @@ final class Overview extends JPanel implements Scrollable {
         return incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
     }
 
-    /** 从进场、实际占位区间和出场时间中选最近的三条，保留错停和移车的真实位置。 */
-    private static class Movement {
+    /**
+     * Represents an entry, parking, departure, or exit event. The recent activity list uses the actual location
+     * for wrong parking and moves.
+     */
+    public static class Movement {
         private final Instant at;
         private final String action;
         private final String plate;
@@ -592,10 +663,21 @@ final class Overview extends JPanel implements Scrollable {
             this.location = location;
         }
 
-        Instant at() { return at; }
-        String action() { return action; }
-        String plate() { return plate; }
-        String location() { return location; }
+        Instant at() {
+            return at;
+        }
+
+        String action() {
+            return action;
+        }
+
+        String plate() {
+            return plate;
+        }
+
+        String location() {
+            return location;
+        }
     }
 
     private void updateTraffic(OverviewData data) {
@@ -628,9 +710,10 @@ final class Overview extends JPanel implements Scrollable {
         return full.substring(full.lastIndexOf(' ') + 1);
     }
 
-    private static final class FeedLine extends JPanel {
+    public static class FeedLine extends JPanel {
         final JLabel title = label("—", 12, INK, true), time = mono("", 10, MUTED),
-                     info = label("—", 11, MUTED, false);
+                info = label("—", 11, MUTED, false);
+
         FeedLine() {
             super(new BorderLayout(0, 2));
             setOpaque(false);
@@ -641,6 +724,7 @@ final class Overview extends JPanel implements Scrollable {
             add(header, BorderLayout.NORTH);
             add(info, BorderLayout.CENTER);
         }
+
         void display(String heading, String at, String meta, Color color, String detail) {
             setVisible(!heading.isEmpty());
             title.setText(heading);
@@ -651,6 +735,7 @@ final class Overview extends JPanel implements Scrollable {
             title.setToolTipText(detail);
         }
     }
+
     private void open(Space space) {
         ParkingSpace spot = space.spot();
         StringBuilder detail = new StringBuilder()
@@ -679,9 +764,13 @@ final class Overview extends JPanel implements Scrollable {
         if (session.enteredAt() != null) detail.append("　进场 ").append(UiText.time(session.enteredAt()));
     }
 
-    /** 绘制当前页的车位、行车通道和焦点，鼠标及键盘均可打开对应业务记录。 */
-    private final class SlotMap extends JPanel {
+    /**
+     * Draws the current page of spaces, lanes, and focus. Mouse and keyboard input open the selected parking
+     * record.
+     */
+    public class SlotMap extends JPanel {
         private int focus, lastSize;
+
         SlotMap() {
             setName("spot-map");
             setFocusable(true);
@@ -733,7 +822,7 @@ final class Overview extends JPanel implements Scrollable {
                     getAccessibleContext().setAccessibleDescription(target.spot().code() + "，" + target.status().label);
                     if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_SPACE) {
                         e.consume();
-                        // 模态窗口仍处理后台快照。返回后不再读取可能已经清空或翻页的选择列表。
+                        // A modal dialog still allows refreshes. When it closes, the list may have changed or moved to another page.
                         open(target);
                         return;
                     }
@@ -741,27 +830,33 @@ final class Overview extends JPanel implements Scrollable {
                 }
             });
         }
+
         private Space focused() {
             return filtered.get(page * pageSize() + focus);
         }
+
         private int columns() {
             int w = getWidth() > 0 ? getWidth() : Overview.this.getWidth();
             return w >= 1150 ? 8 : w >= 930 ? 6 : w >= 630 ? 5 : 3;
         }
+
         private int pageSize() {
             int rows = level == Level.LANE && getHeight() > 0 ? Math.max(1, (getHeight() + 14) / 72) : 3;
             return columns() * rows;
         }
+
         private int shown() {
             return Math.max(0, Math.min(pageSize(), filtered.size() - page * pageSize()));
         }
+
         private Rectangle cellBounds(int index) {
             int cols = columns(), rows = Math.max(1, (shown() + cols - 1) / cols), row = index / cols,
-                col = index % cols;
+                    col = index % cols;
             int h = Math.max(1, (getHeight() - 14 * (rows - 1)) / rows), l = col * getWidth() / cols;
             if (level == Level.LANE) h = Math.min(66, h);
             return new Rectangle(l, row * (h + 14), Math.max(1, (col + 1) * getWidth() / cols - l - 5), h);
         }
+
         @Override
         public String getToolTipText(MouseEvent e) {
             for (int i = 0; i < shown(); i++)
@@ -771,6 +866,7 @@ final class Overview extends JPanel implements Scrollable {
                 }
             return null;
         }
+
         @Override
         protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
@@ -781,7 +877,7 @@ final class Overview extends JPanel implements Scrollable {
                 g.setFont(BASE.deriveFont(13f));
                 String empty = active.isSelected() ? "当前筛选没有活动车位" : "该分区或筛选下暂无车位";
                 g.drawString(empty, Math.max(3, (getWidth() - g.getFontMetrics().stringWidth(empty)) / 2),
-                    Math.max(18, getHeight() / 2));
+                        Math.max(18, getHeight() / 2));
             }
             for (int i = 0; i < shown(); i++) {
                 Space s = filtered.get(page * pageSize() + i);
@@ -818,7 +914,7 @@ final class Overview extends JPanel implements Scrollable {
                 g.setFont(BASE.deriveFont(11f));
                 g.setColor(accent);
                 String desc = status.label + (s.spot().hasCharger() ? " · 充电" : "")
-                    + (s.spot().accessible() ? " · 无障碍" : "");
+                        + (s.spot().accessible() ? " · 无障碍" : "");
                 g.drawString(desc, x + 17, y + 17);
                 if (status == Status.RESERVED) {
                     g.setColor(System.currentTimeMillis() / 1100 % 2 == 0 ? accent : accent.darker());

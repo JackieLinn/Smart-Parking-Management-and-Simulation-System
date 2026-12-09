@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -6,17 +13,22 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** 根据地图视角投影航站楼和六座登机厅，绘制可见立面并提供建筑遮挡查询。 */
-final class AirportTerminal {
+/**
+ * Projects the terminal and six boarding halls, paints visible facades, and checks whether buildings
+ * occlude the ground.
+ */
+public class AirportTerminal {
     static final int HEIGHT = 32;
     static final List<String> HALLS = List.of("H1", "H2", "H3", "H4", "H5", "H6");
     static final int HALL_STEP = 112;
     private static final Color OUTLINE = new Color(0x7896a8), GLASS = new Color(0x172f41),
-        MULLION = new Color(0x718d9c), HIGHLIGHT = new Color(0x68dfef);
+            MULLION = new Color(0x718d9c), HIGHLIGHT = new Color(0x68dfef);
     private final List<Building> buildings = new ArrayList<>();
 
-    /** 各个立面的屏幕轮廓、窗带和窗框；只生成朝向观察者的立面。 */
-    private static class Wall {
+    /**
+     * The screen outline, window band, and dividers for a facade facing the viewer.
+     */
+    public static class Wall {
         private final Shape facade;
         private final Color color;
         private final Shape windows;
@@ -40,8 +52,10 @@ final class AirportTerminal {
         }
     }
 
-    /** 一座建筑的屋顶和可见外墙同时用于绘图和地面遮挡判定。 */
-    private static class Building {
+    /**
+     * A building's roof and visible walls, used for painting and occlusion checks.
+     */
+    public static class Building {
         private final String hall;
         private final Shape roof;
         private final Shape seams;
@@ -78,12 +92,19 @@ final class AirportTerminal {
                 g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
                 FontMetrics fm = g.getFontMetrics();
                 g.drawString(hall, (float) (label.getX() - fm.stringWidth(hall) / 2d),
-                    (float) (label.getY() + (fm.getAscent() - fm.getDescent()) / 2d));
+                        (float) (label.getY() + (fm.getAscent() - fm.getDescent()) / 2d));
             }
         }
     }
 
-    /** 更新相机投影。各登机厅沿 X 轴并排，航站楼在它们后侧，沿两条轴确定遮挡顺序。 */
+    /**
+     * Updates the building projections. The halls sit side by side along the x-axis, with the terminal behind
+     * them. The view along both axes determines the painting order.
+     *
+     * @param camera the active airport camera
+     * @param width  the viewport width in pixels
+     * @param height the viewport height in pixels
+     */
     void project(AirportCamera camera, int width, int height) {
         buildings.clear();
         AffineTransform ground = camera.ground(width, height);
@@ -128,7 +149,7 @@ final class AirportTerminal {
                              double roofX, double roofY, int length, int color) {
         Point2D a = ground.transform(new Point2D.Double(x1, y1), null);
         Point2D b = ground.transform(new Point2D.Double(x2, y2), null);
-        // 以面宽和面高为单位，由外墙的局部坐标一次变换到屏幕。
+        // Transform the facade from local coordinates measured in units of its width and height.
         AffineTransform face = new AffineTransform(b.getX() - a.getX(), b.getY() - a.getY(),
                 roofX, roofY, a.getX(), a.getY());
         Path2D frames = new Path2D.Double();
@@ -140,7 +161,13 @@ final class AirportTerminal {
                 face.createTransformedShape(new Rectangle2D.Double(.025, .23, .95, .53)), face.createTransformedShape(frames));
     }
 
-    /** 输入屏幕坐标，判断其对应地面是否被建筑遮挡。 */
+    /**
+     * Checks whether a terminal building covers a screen position.
+     *
+     * @param x the horizontal screen position
+     * @param y the vertical screen position
+     * @return whether a building occludes the ground at that position
+     */
     boolean contains(double x, double y) {
         for (Building building : buildings) if (building.covers(x, y)) return true;
         return false;
@@ -150,7 +177,11 @@ final class AirportTerminal {
         for (Building building : buildings) building.paint(g, served.contains(building.hall), roofVisible);
     }
 
-    /** 在地面坐标系绘制航站楼前道路和各大厅过街线。 */
+    /**
+     * Draws the road in front of the terminal and the pedestrian crossings for each hall.
+     *
+     * @param g the graphics context in ground coordinates
+     */
     void drawApron(Graphics2D g) {
         g.setColor(new Color(0x203949));
         g.fillRect(-9, -64, 680, 127);

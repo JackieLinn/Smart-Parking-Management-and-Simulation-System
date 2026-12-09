@@ -1,6 +1,14 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import org.junit.jupiter.api.Test;
+
 import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
@@ -11,7 +19,7 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class OverviewTest {
+public class OverviewTest {
     private static ParkingDesk layout() throws IOException {
         String csv = """
                 ZONE,A,2,H1/H2,1,2,3,4,5,6
@@ -55,7 +63,8 @@ class OverviewTest {
         desk.service.confirmEntry(first, older);
         desk.service.confirmEntry(second, now);
         SwingUtilities.invokeAndWait(() -> {
-            var overview = new Overview(desk, () -> {});
+            var overview = new Overview(desk, () -> {
+            });
             overview.refresh();
             var mix = (JComponent) component(overview, "space-mix");
             assertTrue(mix.getAccessibleContext().getAccessibleName().contains("总车位 12"));

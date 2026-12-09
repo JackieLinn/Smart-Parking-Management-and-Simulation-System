@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -15,8 +22,10 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
 
-/** 控制室的深色主题和排版组件。输入界面内容或布局参数，返回可键盘操作的原生 Swing 控件。 */
-public final class ConsoleStyle {
+/**
+ * Provides the control room's dark theme and layout helpers for keyboard-accessible Swing components.
+ */
+public class ConsoleStyle {
     static final Color BG = new Color(0x081625), PAPER = new Color(0x102335), NAV = new Color(0x0c1c2b);
     static final Color FIELD = new Color(0x0a1b2b), RAISED = new Color(0x182e43), HOVER = new Color(0x203c51);
     static final Color INK = new Color(0xe6f2fa), MUTED = new Color(0x9fb4c8), LINE = new Color(0x355064);
@@ -25,83 +34,172 @@ public final class ConsoleStyle {
     static final Font BASE = font("Hiragino Sans GB", Font.SANS_SERIF);
     static final Font MONO = font("Menlo", Font.MONOSPACED);
 
-    private ConsoleStyle() {}
+    private ConsoleStyle() {
+    }
 
-    private static Font font(String preferred,String fallback) {
+    private static Font font(String preferred, String fallback) {
         var families = Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ROOT));
         return new Font(families.contains(preferred) ? preferred : fallback, Font.PLAIN, 13);
     }
 
-    /** 在创建窗口前安装 JDK 自带的外观，同时为编辑器、下拉列表及弹窗设置统一的前景和背景。 */
+    /**
+     * Installs the JDK look and feel and applies consistent colors to editors, drop-down lists, and dialogs
+     * before windows are created.
+     *
+     * @throws UnsupportedLookAndFeelException if Swing cannot install Metal
+     */
     public static void install() throws UnsupportedLookAndFeelException {
         MetalLookAndFeel.setCurrentTheme(new NightTheme());
         UIManager.setLookAndFeel(new MetalLookAndFeel());
-        var fieldBorder = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(3,6,3,6));
+        var fieldBorder = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(3, 6, 3, 6));
         UIManager.getDefaults().putDefaults(new Object[]{
-            "Panel.background", PAPER, "OptionPane.background", PAPER, "OptionPane.messageForeground", INK,
-            "Label.disabledForeground", MUTED, "Button.disabledText", MUTED, "Button.select", PALE,
-            "ComboBox.background", FIELD, "ComboBox.foreground", INK, "ComboBox.selectionBackground", PALE,
-            "ComboBox.selectionForeground", INK, "ComboBox.disabledForeground", MUTED,
-            "CheckBox.background", PAPER, "CheckBox.foreground", INK,
-            RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON,
-            "TabbedPaneUI", ConsoleTabsUI.class.getName(), "TabbedPane.background", NAV,
-            "TabbedPane.tabInsets", new Insets(5,10,5,10), "TabbedPane.focus", TEAL,
-            "TabbedPane.tabAreaInsets", new Insets(0,0,8,0), "TabbedPane.selectedTabPadInsets", new Insets(0,0,0,0),
-            "TabbedPane.contentBorderInsets", new Insets(0,0,0,0),
-            "TableHeader.background", NAV, "TableHeader.foreground", MUTED,
-            "Table.selectionBackground", PALE, "Table.selectionForeground", INK,
-            "TextField.border", fieldBorder, "FormattedTextField.border", fieldBorder,
-            "ScrollBar.width", 11, "ScrollBar.thumb", LINE, "ScrollBar.track", FIELD,
-            "ToolTip.background", RAISED, "ToolTip.foreground", INK,
-            "ToolTip.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(4,6,4,6))
+                "Panel.background", PAPER, "OptionPane.background", PAPER, "OptionPane.messageForeground", INK,
+                "Label.disabledForeground", MUTED, "Button.disabledText", MUTED, "Button.select", PALE,
+                "ComboBox.background", FIELD, "ComboBox.foreground", INK, "ComboBox.selectionBackground", PALE,
+                "ComboBox.selectionForeground", INK, "ComboBox.disabledForeground", MUTED,
+                "CheckBox.background", PAPER, "CheckBox.foreground", INK,
+                RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON,
+                "TabbedPaneUI", ConsoleTabsUI.class.getName(), "TabbedPane.background", NAV,
+                "TabbedPane.tabInsets", new Insets(5, 10, 5, 10), "TabbedPane.focus", TEAL,
+                "TabbedPane.tabAreaInsets", new Insets(0, 0, 8, 0), "TabbedPane.selectedTabPadInsets", new Insets(0, 0, 0, 0),
+                "TabbedPane.contentBorderInsets", new Insets(0, 0, 0, 0),
+                "TableHeader.background", NAV, "TableHeader.foreground", MUTED,
+                "Table.selectionBackground", PALE, "Table.selectionForeground", INK,
+                "TextField.border", fieldBorder, "FormattedTextField.border", fieldBorder,
+                "ScrollBar.width", 11, "ScrollBar.thumb", LINE, "ScrollBar.track", FIELD,
+                "ToolTip.background", RAISED, "ToolTip.foreground", INK,
+                "ToolTip.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(4, 6, 4, 6))
         });
         for (String type : new String[]{"TextField", "FormattedTextField", "PasswordField", "TextArea", "EditorPane"}) {
-            UIManager.put(type+".background", FIELD); UIManager.put(type+".foreground", INK);
-            UIManager.put(type+".caretForeground", TEAL); UIManager.put(type+".selectionBackground", PALE);
-            UIManager.put(type+".selectionForeground", INK); UIManager.put(type+".inactiveForeground", MUTED);
+            UIManager.put(type + ".background", FIELD);
+            UIManager.put(type + ".foreground", INK);
+            UIManager.put(type + ".caretForeground", TEAL);
+            UIManager.put(type + ".selectionBackground", PALE);
+            UIManager.put(type + ".selectionForeground", INK);
+            UIManager.put(type + ".inactiveForeground", MUTED);
         }
     }
 
-    /** 保留页签的焦点、键盘切换和无障碍操作，以底部青线标示当前选项。 */
-    public static final class ConsoleTabsUI extends BasicTabbedPaneUI {
-        public static ComponentUI createUI(JComponent component) { return new ConsoleTabsUI(); }
-        @Override protected void paintTabBackground(Graphics g,int place,int index,int x,int y,int w,int h,boolean selected) {
-            g.setColor(selected ? PALE : RAISED); g.fillRect(x,y,w,h);
+    /**
+     * Marks the current tab with a cyan underline and preserves Swing focus, keyboard navigation, and
+     * accessibility.
+     */
+    public static class ConsoleTabsUI extends BasicTabbedPaneUI {
+        public static ComponentUI createUI(JComponent component) {
+            return new ConsoleTabsUI();
         }
-        @Override protected void paintTabBorder(Graphics g,int place,int index,int x,int y,int w,int h,boolean selected) {
-            if (selected) { g.setColor(TEAL); g.fillRect(x,y+h-2,w,2); }
+
+        @Override
+        protected void paintTabBackground(Graphics g, int place, int index, int x, int y, int w, int h, boolean selected) {
+            g.setColor(selected ? PALE : RAISED);
+            g.fillRect(x, y, w, h);
         }
-        @Override protected void paintContentBorder(Graphics g,int placement,int selectedIndex) { }
+
+        @Override
+        protected void paintTabBorder(Graphics g, int place, int index, int x, int y, int w, int h, boolean selected) {
+            if (selected) {
+                g.setColor(TEAL);
+                g.fillRect(x, y + h - 2, w, 2);
+            }
+        }
+
+        @Override
+        protected void paintContentBorder(Graphics g, int placement, int selectedIndex) {
+        }
     }
 
-    /** 给 Swing 内置绘制器提供配色与字体，使弹出的菜单、表单和滚动条共享主窗口主题。 */
-    private static final class NightTheme extends DefaultMetalTheme {
+    /**
+     * Supplies colors and fonts to Swing's painters so menus, forms, and scroll bars share the window theme.
+     */
+    public static class NightTheme extends DefaultMetalTheme {
         private final FontUIResource font = new FontUIResource(BASE);
-        @Override public String getName() { return "MIA"; }
-        @Override protected ColorUIResource getBlack() { return new ColorUIResource(INK); }
-        @Override protected ColorUIResource getWhite() { return new ColorUIResource(FIELD); }
-        @Override protected ColorUIResource getPrimary1() { return new ColorUIResource(LINE); }
-        @Override protected ColorUIResource getPrimary2() { return new ColorUIResource(HOVER); }
-        @Override protected ColorUIResource getPrimary3() { return new ColorUIResource(PALE); }
-        @Override protected ColorUIResource getSecondary1() { return new ColorUIResource(LINE); }
-        @Override protected ColorUIResource getSecondary2() { return new ColorUIResource(RAISED); }
-        @Override protected ColorUIResource getSecondary3() { return new ColorUIResource(PAPER); }
-        @Override public ColorUIResource getFocusColor() { return new ColorUIResource(TEAL); }
-        @Override public ColorUIResource getControlDisabled() { return new ColorUIResource(MUTED); }
-        @Override public FontUIResource getControlTextFont() { return font; }
-        @Override public FontUIResource getSystemTextFont() { return font; }
-        @Override public FontUIResource getUserTextFont() { return font; }
-        @Override public FontUIResource getMenuTextFont() { return font; }
+
+        @Override
+        public String getName() {
+            return "MIA";
+        }
+
+        @Override
+        protected ColorUIResource getBlack() {
+            return new ColorUIResource(INK);
+        }
+
+        @Override
+        protected ColorUIResource getWhite() {
+            return new ColorUIResource(FIELD);
+        }
+
+        @Override
+        protected ColorUIResource getPrimary1() {
+            return new ColorUIResource(LINE);
+        }
+
+        @Override
+        protected ColorUIResource getPrimary2() {
+            return new ColorUIResource(HOVER);
+        }
+
+        @Override
+        protected ColorUIResource getPrimary3() {
+            return new ColorUIResource(PALE);
+        }
+
+        @Override
+        protected ColorUIResource getSecondary1() {
+            return new ColorUIResource(LINE);
+        }
+
+        @Override
+        protected ColorUIResource getSecondary2() {
+            return new ColorUIResource(RAISED);
+        }
+
+        @Override
+        protected ColorUIResource getSecondary3() {
+            return new ColorUIResource(PAPER);
+        }
+
+        @Override
+        public ColorUIResource getFocusColor() {
+            return new ColorUIResource(TEAL);
+        }
+
+        @Override
+        public ColorUIResource getControlDisabled() {
+            return new ColorUIResource(MUTED);
+        }
+
+        @Override
+        public FontUIResource getControlTextFont() {
+            return font;
+        }
+
+        @Override
+        public FontUIResource getSystemTextFont() {
+            return font;
+        }
+
+        @Override
+        public FontUIResource getUserTextFont() {
+            return font;
+        }
+
+        @Override
+        public FontUIResource getMenuTextFont() {
+            return font;
+        }
     }
 
     static JLabel label(String value, int size, Color ink, boolean bold) {
         JLabel label = new JLabel(value);
-        label.setFont(BASE.deriveFont(bold ? Font.BOLD : Font.PLAIN, (float)size));
+        label.setFont(BASE.deriveFont(bold ? Font.BOLD : Font.PLAIN, (float) size));
         label.setForeground(ink);
         return label;
     }
 
-    static JPanel row(int gap) { return clear(new FlowLayout(FlowLayout.LEADING, gap, 4)); }
+    static JPanel row(int gap) {
+        return clear(new FlowLayout(FlowLayout.LEADING, gap, 4));
+    }
 
     static JPanel clear(LayoutManager layout) {
         JPanel panel = new JPanel(layout);
@@ -112,29 +210,36 @@ public final class ConsoleStyle {
     static JPanel card(LayoutManager layout, int padding) {
         JPanel panel = new JPanel(layout);
         panel.setBackground(PAPER);
-        panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(padding,padding,padding,padding)));
+        panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(padding, padding, padding, padding)));
         return panel;
     }
 
     static JButton button(String text, boolean primary) {
         JButton button = new JButton(text) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D)graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 Color surface = primary ? TEAL : RAISED;
                 if (!isEnabled()) surface = NAV;
                 else if (getModel().isPressed()) surface = primary ? TEAL.darker() : PALE;
                 else if (getModel().isRollover()) surface = primary ? TEAL.brighter() : HOVER;
-                g.setColor(surface); g.fillRoundRect(0,0,getWidth()-1,getHeight()-1,6,6);
-                g.setColor(isFocusOwner() ? INK : primary ? surface : LINE); g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,6,6);
+                g.setColor(surface);
+                g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 6, 6);
+                g.setColor(isFocusOwner() ? INK : primary ? surface : LINE);
+                g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 6, 6);
                 g.dispose();
                 super.paintComponent(graphics);
             }
         };
-        button.setFont(BASE.deriveFont(primary ? Font.BOLD : Font.PLAIN,13f));
+        button.setFont(BASE.deriveFont(primary ? Font.BOLD : Font.PLAIN, 13f));
         button.setForeground(primary ? BG : INK);
-        button.setContentAreaFilled(false); button.setOpaque(false); button.setBorderPainted(false); button.setFocusPainted(false);
-        button.setBorder(new EmptyBorder(6,12,6,12)); button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setContentAreaFilled(false);
+        button.setOpaque(false);
+        button.setBorderPainted(false);
+        button.setFocusPainted(false);
+        button.setBorder(new EmptyBorder(6, 12, 6, 12));
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
     }
 
@@ -146,87 +251,141 @@ public final class ConsoleStyle {
         return pane;
     }
 
-    /** 视口决定内容宽度；根据页面实际高度决定是否垂直滚动。 */
-    static JPanel scrollBody(LayoutManager layout) { return new PageBody(layout); }
+    /**
+     * Creates a scrollable page body that follows the viewport width and scrolls vertically when the content is
+     * taller.
+     *
+     * @param layout the layout manager for the page body
+     * @return the page body panel
+     */
+    static JPanel scrollBody(LayoutManager layout) {
+        return new PageBody(layout);
+    }
 
-    private static final class PageBody extends JPanel implements Scrollable {
-        PageBody(LayoutManager layout) { super(layout); setOpaque(false); }
-        public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
-        public int getScrollableUnitIncrement(Rectangle visible,int orientation,int direction) { return 22; }
-        public int getScrollableBlockIncrement(Rectangle visible,int orientation,int direction) { return Math.max(22,visible.height-22); }
-        public boolean getScrollableTracksViewportWidth() { return true; }
+    public static class PageBody extends JPanel implements Scrollable {
+        PageBody(LayoutManager layout) {
+            super(layout);
+            setOpaque(false);
+        }
+
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return 22;
+        }
+
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(22, visible.height - 22);
+        }
+
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
         public boolean getScrollableTracksViewportHeight() {
-            return getParent() instanceof JViewport viewport && getPreferredSize().height<=viewport.getHeight();
+            return getParent() instanceof JViewport viewport && getPreferredSize().height <= viewport.getHeight();
         }
     }
 
-    /** 输入左右两块内容、断点、左侧占比和间距，返回宽窗并排、窄窗依次纵排的面板。 */
-    static JPanel responsiveColumns(JComponent left,JComponent right,int breakpoint,double fraction,int gap) {
-        return responsiveColumns(left,right,breakpoint,fraction,gap,false);
+    /**
+     * Arranges two components side by side in a wide window and stacks them in a narrow window.
+     *
+     * @param left       the component normally shown on the left
+     * @param right      the component normally shown on the right
+     * @param breakpoint the viewport width at which the columns switch to a stack
+     * @param fraction   the share of the available width given to the left column
+     * @param gap        the spacing between components
+     * @return the responsive panel
+     */
+    static JPanel responsiveColumns(JComponent left, JComponent right, int breakpoint, double fraction, int gap) {
+        return responsiveColumns(left, right, breakpoint, fraction, gap, false);
     }
 
-    static JPanel responsiveColumns(JComponent left,JComponent right,int breakpoint,double fraction,int gap,boolean equalHeight) {
+    static JPanel responsiveColumns(JComponent left, JComponent right, int breakpoint, double fraction, int gap, boolean equalHeight) {
         JPanel panel = new JPanel(null) {
-            @Override public Dimension getPreferredSize() {
-                Dimension first=left.getPreferredSize(), second=right.getPreferredSize();
-                boolean stacked = getWidth()>0 && getWidth()<breakpoint;
-                return new Dimension(first.width+second.width+gap, stacked ? first.height+second.height+gap : Math.max(first.height,second.height));
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension first = left.getPreferredSize(), second = right.getPreferredSize();
+                boolean stacked = getWidth() > 0 && getWidth() < breakpoint;
+                return new Dimension(first.width + second.width + gap, stacked ? first.height + second.height + gap : Math.max(first.height, second.height));
             }
-            @Override public void setBounds(int x,int y,int w,int h) {
-                boolean changed = (getWidth()<breakpoint)!=(w<breakpoint);
-                super.setBounds(x,y,w,h);
+
+            @Override
+            public void setBounds(int x, int y, int w, int h) {
+                boolean changed = (getWidth() < breakpoint) != (w < breakpoint);
+                super.setBounds(x, y, w, h);
                 if (changed) revalidate();
             }
-            @Override public void doLayout() {
-                int w=getWidth(), firstHeight=left.getPreferredSize().height, secondHeight=right.getPreferredSize().height;
-                if (w<breakpoint) {
-                    left.setBounds(0,0,w,firstHeight);
-                    right.setBounds(0,firstHeight+gap,w,secondHeight);
+
+            @Override
+            public void doLayout() {
+                int w = getWidth(), firstHeight = left.getPreferredSize().height, secondHeight = right.getPreferredSize().height;
+                if (w < breakpoint) {
+                    left.setBounds(0, 0, w, firstHeight);
+                    right.setBounds(0, firstHeight + gap, w, secondHeight);
                 } else {
-                    int firstWidth=(int)Math.round((w-gap)*fraction);
-                    if (equalHeight) firstHeight=secondHeight=Math.max(firstHeight,secondHeight);
-                    left.setBounds(0,0,firstWidth,firstHeight);
-                    right.setBounds(firstWidth+gap,0,w-firstWidth-gap,secondHeight);
+                    int firstWidth = (int) Math.round((w - gap) * fraction);
+                    if (equalHeight) firstHeight = secondHeight = Math.max(firstHeight, secondHeight);
+                    left.setBounds(0, 0, firstWidth, firstHeight);
+                    right.setBounds(firstWidth + gap, 0, w - firstWidth - gap, secondHeight);
                 }
             }
         };
-        panel.setOpaque(false); panel.add(left); panel.add(right);
+        panel.setOpaque(false);
+        panel.add(left);
+        panel.add(right);
         return panel;
     }
 
     static void styleTable(JTable table) {
-        table.setFont(BASE); table.setForeground(INK); table.setBackground(PAPER);
-        table.setSelectionBackground(PALE); table.setSelectionForeground(INK); table.setGridColor(LINE);
-        table.setShowVerticalLines(false); table.setRowHeight(31); table.setIntercellSpacing(new Dimension(0,1));
-        table.setFillsViewportHeight(true); table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        var inset = new EmptyBorder(0,6,0,6);
-        var activeEdge=BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,2,0,0,TEAL),new EmptyBorder(0,4,0,6));
-        DefaultTableCellRenderer cells = new DefaultTableCellRenderer(){
-            @Override public Component getTableCellRendererComponent(JTable t,Object v,boolean selected,boolean focus,int row,int column) {
-                super.getTableCellRendererComponent(t,v,selected,focus,row,column);
-                if (!focus) setBorder(selected && column==0 ? activeEdge : inset);
+        table.setFont(BASE);
+        table.setForeground(INK);
+        table.setBackground(PAPER);
+        table.setSelectionBackground(PALE);
+        table.setSelectionForeground(INK);
+        table.setGridColor(LINE);
+        table.setShowVerticalLines(false);
+        table.setRowHeight(31);
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setFillsViewportHeight(true);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        var inset = new EmptyBorder(0, 6, 0, 6);
+        var activeEdge = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 2, 0, 0, TEAL), new EmptyBorder(0, 4, 0, 6));
+        DefaultTableCellRenderer cells = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean selected, boolean focus, int row, int column) {
+                super.getTableCellRendererComponent(t, v, selected, focus, row, column);
+                if (!focus) setBorder(selected && column == 0 ? activeEdge : inset);
                 return this;
             }
         };
-        table.setDefaultRenderer(Object.class,cells);
-        JTableHeader header=table.getTableHeader();
-        header.setReorderingAllowed(false); header.setBackground(NAV); header.setForeground(MUTED);
-        header.setFont(BASE.deriveFont(Font.BOLD,12f)); header.setPreferredSize(new Dimension(0,30));
-        TableCellRenderer defaultHeader=header.getDefaultRenderer();
-        var headerEdge=BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,LINE),inset);
-        header.setDefaultRenderer((t,v,selected,focus,row,column)->{
-            Component result=defaultHeader.getTableCellRendererComponent(t,v,selected,focus,row,column);
-            if(result instanceof JLabel renderer){
-                renderer.setHorizontalAlignment(SwingConstants.LEADING); renderer.setBorder(headerEdge);
-                renderer.setOpaque(true); renderer.setBackground(NAV); renderer.setForeground(MUTED);
+        table.setDefaultRenderer(Object.class, cells);
+        JTableHeader header = table.getTableHeader();
+        header.setReorderingAllowed(false);
+        header.setBackground(NAV);
+        header.setForeground(MUTED);
+        header.setFont(BASE.deriveFont(Font.BOLD, 12f));
+        header.setPreferredSize(new Dimension(0, 30));
+        TableCellRenderer defaultHeader = header.getDefaultRenderer();
+        var headerEdge = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), inset);
+        header.setDefaultRenderer((t, v, selected, focus, row, column) -> {
+            Component result = defaultHeader.getTableCellRendererComponent(t, v, selected, focus, row, column);
+            if (result instanceof JLabel renderer) {
+                renderer.setHorizontalAlignment(SwingConstants.LEADING);
+                renderer.setBorder(headerEdge);
+                renderer.setOpaque(true);
+                renderer.setBackground(NAV);
+                renderer.setForeground(MUTED);
             }
             return result;
         });
     }
 
-    static JLabel mono(String content,int size,Color color) {
-        JLabel label=label(content,size,color,true);
-        label.setFont(MONO.deriveFont(Font.BOLD,(float)size));
+    static JLabel mono(String content, int size, Color color) {
+        JLabel label = label(content, size, color, true);
+        label.setFont(MONO.deriveFont(Font.BOLD, (float) size));
         return label;
     }
 }

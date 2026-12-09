@@ -1,12 +1,21 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
 import java.time.LocalDate;
+
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
-class OccupancyReportTest {
+public class OccupancyReportTest {
     @Test
     void countsPhysicalParkingAcrossZonesAndSplitsHoursAtMidnight() throws Exception {
         var desk = ParkingDesk.read(new BufferedReader(new StringReader("""

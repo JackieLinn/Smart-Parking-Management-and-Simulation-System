@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -6,13 +13,18 @@ import java.util.Locale;
 import java.util.Objects;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicGraphicsUtils;
+
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
-/** 可点击的分区容量条。显示总车位、实停位、空闲位及两条阈值，点击切换分区。 */
-final class ZoneGuide extends JButton {
+/**
+ * Displays a zone's capacity, occupied and free space counts, and occupancy thresholds. Clicking selects
+ * the zone.
+ */
+public class ZoneGuide extends JButton {
     private final String zone, halls;
     private long used, capacity, free;
     private Double ratio;
+
     ZoneGuide(String zone, List<String> serviceHalls) {
         this.zone = zone;
         halls = String.join(" / ", serviceHalls);
@@ -26,10 +38,19 @@ final class ZoneGuide extends JButton {
         setPreferredSize(new Dimension(180, 43));
         describe();
     }
-    /** 用分区计数刷新横条，无车位数据时隐藏百分比。 */
+
+    /**
+     * Refreshes the zone bar and hides the percentage when there is no capacity data.
+     *
+     * @param used     the number of occupied spaces
+     * @param capacity the total number of spaces
+     * @param free     the number of free spaces
+     * @param ratio    the actual occupancy ratio, or {@code null} when unavailable
+     * @param selected whether the zone is selected
+     */
     void update(long used, long capacity, long free, Double ratio, boolean selected) {
         if (used == this.used && capacity == this.capacity && free == this.free
-            && Objects.equals(this.ratio, ratio) && isSelected() == selected)
+                && Objects.equals(this.ratio, ratio) && isSelected() == selected)
             return;
         this.used = used;
         this.capacity = capacity;
@@ -39,17 +60,20 @@ final class ZoneGuide extends JButton {
         describe();
         repaint();
     }
+
     private void describe() {
         String msg = zone + " 区，服务大厅 " + halls + "，" + state();
         if (ratio != null) msg += "，占用率 " + AirportMap.rate(ratio)
-            + "，实占 " + used + " / 总数 " + capacity + "，空闲 " + free;
+                + "，实占 " + used + " / 总数 " + capacity + "，空闲 " + free;
         getAccessibleContext().setAccessibleName(msg + (isSelected() ? "，当前选中" : ""));
         setToolTipText(msg);
     }
+
     private String state() {
         return ratio == null ? "无数据" : ratio.isNaN() ? "无数据"
-            : ratio >= .9 ? "高占用" : ratio >= .8 ? "关注" : "正常";
+                : ratio >= .9 ? "高占用" : ratio >= .8 ? "关注" : "正常";
     }
+
     @Override
     protected void paintComponent(Graphics graphics) {
         Graphics2D g = (Graphics2D) graphics.create();
@@ -84,7 +108,7 @@ final class ZoneGuide extends JButton {
         if (capacity > 0) {
             g.setColor(accent);
             g.fillRect(left, 20, (int) Math.round(ratio * track), 5);
-            for (double tick : new double[] {.8, .9}) {
+            for (double tick : new double[]{.8, .9}) {
                 int x = left + (int) Math.round(tick * track);
                 g.setColor(new Color(0x102332));
                 g.fillRect(x - 1, 18, 3, 9);

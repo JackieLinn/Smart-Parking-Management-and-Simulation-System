@@ -28,6 +28,8 @@ public class MainTest {
         var process = new ProcessBuilder(java, "-Djava.awt.headless=true", "-cp",
                 classes.toString(), Main.class.getName()).redirectErrorStream(true).start();
         assertEquals(0, process.waitFor());
-        assertTrue(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).contains("图形桌面"));
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(output.contains("The parking console requires a graphical desktop."),
+                () -> "Unexpected startup output: " + output);
     }
 }

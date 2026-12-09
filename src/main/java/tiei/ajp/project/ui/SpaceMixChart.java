@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.awt.*;
@@ -5,13 +12,16 @@ import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.util.Locale;
 import javax.swing.*;
+
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
-/** 显示实占、空闲、预留的构成，接收互斥计数，并提供读屏摘要。 */
-final class SpaceMixChart extends JPanel {
+/**
+ * Charts mutually exclusive occupied, free, and reserved counts and provides a screen-reader summary.
+ */
+public class SpaceMixChart extends JPanel {
     private static final String[] NAMES = {"实占", "空闲", "已预留"};
     private static final Color[] COLORS = {
-        new Color(0x7bd6bf), new Color(0x4d86a6), new Color(0x9bd78b)};
+            new Color(0x7bd6bf), new Color(0x4d86a6), new Color(0x9bd78b)};
     private final long[] counts = {-1, 0, 0};
     private long total;
 
@@ -22,6 +32,7 @@ final class SpaceMixChart extends JPanel {
         setPreferredSize(new Dimension(190, 100));
         update(0, 0, 0);
     }
+
     void update(long used, long free, long reserved) {
         if (counts[0] == used && counts[1] == free && counts[2] == reserved)
             return;
@@ -36,13 +47,14 @@ final class SpaceMixChart extends JPanel {
         setToolTipText(text.toString());
         repaint();
     }
+
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
         Graphics2D g = (Graphics2D) graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         int d = Math.min(98, Math.min(getHeight() - 6, Math.max(50, getWidth() - 90))), cx = d / 2 + 2,
-            cy = getHeight() / 2;
+                cy = getHeight() / 2;
         int thickness = Math.max(7, d / 9), r = d / 2 - thickness / 2;
         Ellipse2D ring = new Ellipse2D.Double(cx - r, cy - r, 2 * r, 2 * r);
         g.setStroke(new BasicStroke(thickness, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));

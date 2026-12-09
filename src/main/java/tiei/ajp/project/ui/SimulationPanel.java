@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import tiei.ajp.project.model.ParkingRequest;
@@ -16,8 +23,11 @@ import java.util.List;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
-/** 手动仿真台。将值班员录入的车辆及设备事件交给停车服务，按行程状态显示可执行的下一步。 */
-final class SimulationPanel extends JPanel {
+/**
+ * Sends operator-entered vehicle and device events to the parking service and presents the next action for
+ * each visit.
+ */
+public class SimulationPanel extends JPanel {
     private final Dashboard owner;
     private final Sessions model = new Sessions();
     private final JTable table = new JTable(model);
@@ -108,12 +118,16 @@ final class SimulationPanel extends JPanel {
 
     private static void field(JPanel fields, String title, JComponent input, int row) {
         GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0; c.gridy = row; c.anchor = GridBagConstraints.LINE_START;
+        c.gridx = 0;
+        c.gridy = row;
+        c.anchor = GridBagConstraints.LINE_START;
         c.insets = new Insets(4, 0, 4, 8);
         JLabel caption = label(title, 13, MUTED, false);
         caption.setLabelFor(input);
         fields.add(caption, c);
-        c.gridx = 1; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL;
+        c.gridx = 1;
+        c.weightx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
         fields.add(input, c);
     }
 
@@ -217,7 +231,9 @@ final class SimulationPanel extends JPanel {
                 case LEFT_SPACE -> owner.desk.service.confirmExitArrival(s.id(), at);
                 case AT_EXIT -> owner.desk.service.confirmPayment(s.id(), at);
                 case PAID -> owner.desk.service.confirmExit(s.id(), at);
-                case EXITED -> { return; }
+                case EXITED -> {
+                    return;
+                }
             }
             owner.refresh();
             owner.note(s.plate() + " · " + UiText.phase(s.status()), false);
@@ -226,7 +242,10 @@ final class SimulationPanel extends JPanel {
         }
     }
 
-    /** 按配置中的车位编号录入实际位置；是否存在占用冲突由停车服务判断。 */
+    /**
+     * Prompts for the actual space code from the layout. The parking service checks whether that space is
+     * already occupied.
+     */
     private void chooseObservedSpace() {
         var s = selected();
         if (s == null) return;
@@ -252,20 +271,34 @@ final class SimulationPanel extends JPanel {
         }
     }
 
-    /** 将在办行程投影为只读表格，保留分配车位与实际占用的区别。 */
-    private final class Sessions extends AbstractTableModel {
+    /**
+     * Displays ongoing parking visits in a read-only table with separate columns for assigned and occupied
+     * spaces.
+     */
+    public class Sessions extends AbstractTableModel {
         private static final String[] HEADERS = {"车牌", "行程阶段", "分配车位", "实际占用"};
         private List<ParkingSession> rows = List.of();
-        public int getRowCount() { return rows.size(); }
-        public int getColumnCount() { return HEADERS.length; }
-        public String getColumnName(int column) { return HEADERS[column]; }
+
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        public int getColumnCount() {
+            return HEADERS.length;
+        }
+
+        public String getColumnName(int column) {
+            return HEADERS[column];
+        }
+
         public Object getValueAt(int row, int col) {
             var s = rows.get(row);
             return switch (col) {
                 case 0 -> s.plate();
                 case 1 -> UiText.phase(s.status());
                 case 2 -> owner.desk.space(s.spaceId()).code();
-                default -> s.status() == ParkingSession.Status.PARKED ? owner.desk.space(s.lastOccupancy().spaceId()).code() : "—";
+                default ->
+                        s.status() == ParkingSession.Status.PARKED ? owner.desk.space(s.lastOccupancy().spaceId()).code() : "—";
             };
         }
     }

@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import tiei.ajp.project.model.ParkingSession;
@@ -11,8 +18,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** 把同一次刷新的分配记录与实停记录按车位关联，供首页各层地图共用。 */
-class OverviewData {
+/**
+ * Associates reservations and actual occupancies with spaces for all map levels in a single refresh.
+ */
+public class OverviewData {
     private final List<Space> spaces;
     private final List<ParkingSession> sessions;
     private final List<SecurityIncident> incidents;
@@ -25,20 +34,37 @@ class OverviewData {
         this.at = at;
     }
 
-    List<Space> spaces() { return spaces; }
-    List<ParkingSession> sessions() { return sessions; }
-    List<SecurityIncident> incidents() { return incidents; }
-    Instant at() { return at; }
+    List<Space> spaces() {
+        return spaces;
+    }
+
+    List<ParkingSession> sessions() {
+        return sessions;
+    }
+
+    List<SecurityIncident> incidents() {
+        return incidents;
+    }
+
+    Instant at() {
+        return at;
+    }
 
     enum Status {
         FREE("空闲"), RESERVED("已预留"), OCCUPIED("已停入"), WRONG("错停");
 
         final String label;
-        Status(String label) { this.label = label; }
+
+        Status(String label) {
+            this.label = label;
+        }
     }
 
-    /** 同一位置可同时有预约车辆与另一辆错停车辆，实占优先决定地图颜色。 */
-    static class Space {
+    /**
+     * Keeps both the reservation and the actual vehicle when another vehicle has parked in the reserved space.
+     * Actual occupancy determines the map color.
+     */
+    public static class Space {
         private final ParkingSpace spot;
         private final String zone;
         private final String lane;
@@ -53,11 +79,25 @@ class OverviewData {
             this.actual = actual;
         }
 
-        ParkingSpace spot() { return spot; }
-        String zone() { return zone; }
-        String lane() { return lane; }
-        ParkingSession assigned() { return assigned; }
-        ParkingSession actual() { return actual; }
+        ParkingSpace spot() {
+            return spot;
+        }
+
+        String zone() {
+            return zone;
+        }
+
+        String lane() {
+            return lane;
+        }
+
+        ParkingSession assigned() {
+            return assigned;
+        }
+
+        ParkingSession actual() {
+            return actual;
+        }
 
         Status status() {
             if (actual != null)
@@ -79,7 +119,9 @@ class OverviewData {
         }
 
         @Override
-        public int hashCode() { return Objects.hash(spot, zone, lane, assigned, actual); }
+        public int hashCode() {
+            return Objects.hash(spot, zone, lane, assigned, actual);
+        }
 
         @Override
         public String toString() {
@@ -121,7 +163,9 @@ class OverviewData {
     }
 
     @Override
-    public int hashCode() { return Objects.hash(spaces, sessions, incidents, at); }
+    public int hashCode() {
+        return Objects.hash(spaces, sessions, incidents, at);
+    }
 
     @Override
     public String toString() {

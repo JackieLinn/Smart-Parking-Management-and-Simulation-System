@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.time.Duration;
@@ -10,8 +17,11 @@ import java.util.LongSummaryStatistics;
 import java.util.Map;
 import java.util.Objects;
 
-/** 按实际车位统计半开时间段内的停入次数、进出耗时和分时占用率。 */
-class OccupancyReport {
+/**
+ * Calculates parking starts, travel times, and hourly occupancy over a half-open interval using actual
+ * parking spaces.
+ */
+public class OccupancyReport {
     private final Map<String, Long> parkingStarts;
     private final Map<Integer, Double> hourlyOccupancy;
     private final double averageInMinutes;
@@ -25,10 +35,21 @@ class OccupancyReport {
         this.averageOutMinutes = averageOutMinutes;
     }
 
-    Map<String, Long> parkingStarts() { return parkingStarts; }
-    Map<Integer, Double> hourlyOccupancy() { return hourlyOccupancy; }
-    double averageInMinutes() { return averageInMinutes; }
-    double averageOutMinutes() { return averageOutMinutes; }
+    Map<String, Long> parkingStarts() {
+        return parkingStarts;
+    }
+
+    Map<Integer, Double> hourlyOccupancy() {
+        return hourlyOccupancy;
+    }
+
+    double averageInMinutes() {
+        return averageInMinutes;
+    }
+
+    double averageOutMinutes() {
+        return averageOutMinutes;
+    }
 
     static OccupancyReport calculate(ParkingDesk desk, LocalDate firstDay, LocalDate endDay, String zone) {
         Instant from = firstDay.atStartOfDay(UiText.ZONE).toInstant();
@@ -82,7 +103,13 @@ class OccupancyReport {
         return time != null && !time.isBefore(start) && time.isBefore(end);
     }
 
-    /** 将一次跨小时的停车或观测区间拆分到本地时钟对应的 24 个桶。 */
+    /**
+     * Splits a parking or observation interval across local hours of the day.
+     *
+     * @param totals the accumulated milliseconds for each local hour
+     * @param start  the inclusive start of the interval
+     * @param end    the exclusive end of the interval
+     */
     private static void addByHour(long[] totals, Instant start, Instant end) {
         while (start.isBefore(end)) {
             var local = start.atZone(UiText.ZONE);

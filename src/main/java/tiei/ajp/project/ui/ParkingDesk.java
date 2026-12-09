@@ -1,3 +1,10 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import tiei.ajp.project.model.ParkingSpace;
@@ -29,15 +36,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** 将布局配置展开为原生车位，供 Swing 界面和停车服务共享同一组车位及会话。 */
-final class ParkingDesk {
+/**
+ * Expands the layout into parking spaces and shares the inventory and sessions between Swing and the
+ * parking service.
+ */
+public class ParkingDesk {
     final ParkingService service;
     final ParkingSessionRepository sessions;
     final List<ParkingSpace> spaces;
     final Map<String, List<String>> zoneHalls;
     private final List<Lane> locations;
 
-    private static class Zone {
+    public static class Zone {
         private final int lanes;
         private final List<String> halls;
 
@@ -46,11 +56,16 @@ final class ParkingDesk {
             this.halls = halls;
         }
 
-        int lanes() { return lanes; }
-        List<String> halls() { return halls; }
+        int lanes() {
+            return lanes;
+        }
+
+        List<String> halls() {
+            return halls;
+        }
     }
 
-    private static class Lane {
+    public static class Lane {
         private final String zone;
         private final String number;
 
@@ -59,11 +74,18 @@ final class ParkingDesk {
             this.number = number;
         }
 
-        String zone() { return zone; }
-        String number() { return number; }
+        String zone() {
+            return zone;
+        }
+
+        String number() {
+            return number;
+        }
     }
 
-    /** 将布局中的六种车位名称映射为停车服务使用的用途和车型。 */
+    /**
+     * Maps the six layout categories to the space categories and vehicle types used by the parking service.
+     */
     private enum Kind {
         CAR(SpaceCategory.GENERAL_USE, VehicleType.CAR),
         MOTORCYCLE(SpaceCategory.GENERAL_USE, VehicleType.MOTORCYCLE),
@@ -81,8 +103,11 @@ final class ParkingDesk {
         }
     }
 
-    /** 每条通道复用同一编号区间；设施从区间首个车位开始按间隔设置。 */
-    private static class Range {
+    /**
+     * Defines a space-number range reused in every lane. Features are assigned at intervals starting with the
+     * first space.
+     */
+    public static class Range {
         private final int first;
         private final int last;
         private final Kind kind;
@@ -97,11 +122,25 @@ final class ParkingDesk {
             this.accessibleEvery = accessibleEvery;
         }
 
-        int first() { return first; }
-        int last() { return last; }
-        Kind kind() { return kind; }
-        int chargingEvery() { return chargingEvery; }
-        int accessibleEvery() { return accessibleEvery; }
+        int first() {
+            return first;
+        }
+
+        int last() {
+            return last;
+        }
+
+        Kind kind() {
+            return kind;
+        }
+
+        int chargingEvery() {
+            return chargingEvery;
+        }
+
+        int accessibleEvery() {
+            return accessibleEvery;
+        }
 
         boolean hasFeature(int number, int interval) {
             return interval > 0 && (number - first) % interval == 0;
@@ -136,7 +175,12 @@ final class ParkingDesk {
                 List.of(new PatrolOfficer(1, "P01", "巡逻员 01")), Duration.ofMinutes(3));
     }
 
-    /** 读取内置布局，或使用 parking.layout 系统属性指定的 UTF-8 CSV。 */
+    /**
+     * Loads the bundled layout or the UTF-8 CSV selected by the {@code parking.layout} system property.
+     *
+     * @return the parking desk for the configured layout
+     * @throws UncheckedIOException if the layout cannot be loaded
+     */
     static ParkingDesk load() {
         String override = System.getProperty("parking.layout");
         String source = override == null ? "/layout.csv" : override;
@@ -156,13 +200,20 @@ final class ParkingDesk {
         }
     }
 
-    /** 从配置流读取分区和通道模板；无效的配置会标明来源及所在行。 */
+    /**
+     * Reads zones and lane templates. Invalid rows are reported with the configuration source and line number.
+     *
+     * @param reader the reader supplying the CSV
+     * @param source the source name included in error messages
+     * @return the parking desk for the parsed layout
+     * @throws IOException if the input cannot be read or contains invalid configuration
+     */
     static ParkingDesk read(BufferedReader reader, String source) throws IOException {
         Map<String, Zone> zones = new LinkedHashMap<>();
         List<Range> ranges = new ArrayList<>();
         BitSet usedNumbers = new BitSet();
         int lineNumber = 0;
-        for (String raw; (raw = reader.readLine()) != null;) {
+        for (String raw; (raw = reader.readLine()) != null; ) {
             lineNumber++;
             String line = raw.strip();
             if (line.isEmpty() || line.startsWith("#")) continue;

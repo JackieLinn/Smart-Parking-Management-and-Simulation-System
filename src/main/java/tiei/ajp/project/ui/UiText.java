@@ -1,18 +1,29 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
 package tiei.ajp.project.ui;
 
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.SecurityIncident;
 
-/** 将停车状态、事件状态和时间转换为所有页面共用的中文显示值。 */
-final class UiText {
+/**
+ * Formats parking statuses, incident statuses, and times for the console's Chinese display.
+ */
+public class UiText {
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZONE);
 
-    private UiText() {}
+    private UiText() {
+    }
 
     static String time(Instant at) {
         return at == null ? "—" : TIME.format(at);
