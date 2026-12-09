@@ -103,7 +103,10 @@ public class TrafficRunPanel extends JPanel {
                 showState("请先完成现有行程，再开始自动仿真。", AMBER);
                 return;
             }
-            traffic = new TrafficSimulation(desk.service.parkingLayout(), desk.service, desk.now(), loadSettings.get());
+            TrafficSettings settings = loadSettings.get();
+            desk.prepareTrafficClock(settings);
+            traffic = new TrafficSimulation(desk.service.parkingLayout(), desk.service, desk.now(), settings,
+                    desk.simulationClock, desk.devices);
             firstEntryId = priorEntries.isEmpty() ? 1 : priorEntries.getLast().id() + 1;
         } catch (RuntimeException error) {
             showState("无法开始仿真：" + error.getMessage(), CORAL);

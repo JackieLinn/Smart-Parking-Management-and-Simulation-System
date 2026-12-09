@@ -12,6 +12,8 @@ import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.model.ZoneOccupancy;
+import tiei.ajp.project.model.ZoneOccupancyAlert;
+import tiei.ajp.project.device.DeviceAlert;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -27,14 +29,19 @@ public class OverviewData {
     private final List<ParkingSession> sessions;
     private final List<SecurityIncident> incidents;
     private final List<ZoneOccupancy> zoneOccupancy;
+    private final List<ZoneOccupancyAlert> zoneAlerts;
+    private final List<DeviceAlert> deviceAlerts;
     private final Instant at;
 
     OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<SecurityIncident> incidents,
-                 List<ZoneOccupancy> zoneOccupancy, Instant at) {
+                 List<ZoneOccupancy> zoneOccupancy, List<ZoneOccupancyAlert> zoneAlerts,
+                 List<DeviceAlert> deviceAlerts, Instant at) {
         this.spaces = spaces;
         this.sessions = sessions;
         this.incidents = incidents;
         this.zoneOccupancy = zoneOccupancy;
+        this.zoneAlerts = zoneAlerts;
+        this.deviceAlerts = deviceAlerts;
         this.at = at;
     }
 
@@ -54,12 +61,21 @@ public class OverviewData {
         return zoneOccupancy;
     }
 
+    List<ZoneOccupancyAlert> zoneAlerts() {
+        return zoneAlerts;
+    }
+
+    List<DeviceAlert> deviceAlerts() {
+        return deviceAlerts;
+    }
+
     Instant at() {
         return at;
     }
 
     enum Status {
-        FREE("空闲"), RESERVED("已预留"), OCCUPIED("已停入"), WRONG("错停");
+        FREE("空闲"), RESERVED("已预留"), OCCUPIED("已停入"), WRONG("错停"),
+        OVERSTAY("超时停放"), DISABLED("已停用");
 
         final String label;
 
@@ -78,13 +94,16 @@ public class OverviewData {
         private final String lane;
         private final ParkingSession assigned;
         private final ParkingSession actual;
+        private final boolean disabled;
 
-        Space(ParkingSpace spot, String zone, String lane, ParkingSession assigned, ParkingSession actual) {
+        Space(ParkingSpace spot, String zone, String lane, ParkingSession assigned, ParkingSession actual,
+              boolean disabled) {
             this.spot = spot;
             this.zone = zone;
             this.lane = lane;
             this.assigned = assigned;
             this.actual = actual;
+            this.disabled = disabled;
         }
 
         ParkingSpace spot() {
@@ -107,9 +126,16 @@ public class OverviewData {
             return actual;
         }
 
+        boolean disabled() {
+            return disabled;
+        }
+
         Status status() {
-            if (actual != null)
-                return actual.lastOccupancy().correctlyParked() ? Status.OCCUPIED : Status.WRONG;
+            if (actual != null) {
+                if (!actual.lastOccupancy().correctlyParked()) return Status.WRONG;
+                return actual.overstayPenalty() == null ? Status.OCCUPIED : Status.OVERSTAY;
+            }
+            if (disabled) return Status.DISABLED;
             return assigned == null ? Status.FREE : Status.RESERVED;
         }
 
@@ -122,19 +148,19 @@ public class OverviewData {
             if (this == other) return true;
             if (!(other instanceof Space that)) return false;
             return Objects.equals(spot, that.spot) && Objects.equals(zone, that.zone)
-                    && Objects.equals(lane, that.lane) && Objects.equals(assigned, that.assigned)
+                    && Objects.equals(lane, that.lane) && disabled == that.disabled && Objects.equals(assigned, that.assigned)
                     && Objects.equals(actual, that.actual);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(spot, zone, lane, assigned, actual);
+            return Objects.hash(spot, zone, lane, assigned, actual, disabled);
         }
 
         @Override
         public String toString() {
             return "Space[spot=" + spot + ", zone=" + zone + ", lane=" + lane + ", assigned=" + assigned
-                    + ", actual=" + actual + "]";
+                    + ", actual=" + actual + ", disabled=" + disabled + "]";
         }
     }
 
@@ -148,9 +174,10 @@ public class OverviewData {
                 occupants.put(session.lastOccupancy().spaceId(), session);
         }
         List<Space> spaces = desk.spaces.stream().map(spot -> new Space(spot, desk.zone(spot.id()),
-                desk.lane(spot.id()), reservations.get(spot.id()), occupants.get(spot.id()))).toList();
+                desk.lane(spot.id()), reservations.get(spot.id()), occupants.get(spot.id()),
+                desk.service.spaceUnavailable(spot.id()))).toList();
         return new OverviewData(spaces, sessions, desk.service.securityIncidents(),
-                desk.service.zoneOccupancy(), desk.now());
+                desk.service.zoneOccupancy(), desk.service.zoneOccupancyAlerts(), desk.devices.alerts(), desk.now());
     }
 
     static String category(ParkingSpace space) {
@@ -169,17 +196,19 @@ public class OverviewData {
         if (!(other instanceof OverviewData that)) return false;
         return Objects.equals(spaces, that.spaces) && Objects.equals(sessions, that.sessions)
                 && Objects.equals(incidents, that.incidents) && Objects.equals(zoneOccupancy, that.zoneOccupancy)
+                && Objects.equals(zoneAlerts, that.zoneAlerts) && Objects.equals(deviceAlerts, that.deviceAlerts)
                 && Objects.equals(at, that.at);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(spaces, sessions, incidents, zoneOccupancy, at);
+        return Objects.hash(spaces, sessions, incidents, zoneOccupancy, zoneAlerts, deviceAlerts, at);
     }
 
     @Override
     public String toString() {
         return "OverviewData[spaces=" + spaces + ", sessions=" + sessions + ", incidents=" + incidents
-                + ", zoneOccupancy=" + zoneOccupancy + ", at=" + at + "]";
+                + ", zoneOccupancy=" + zoneOccupancy + ", zoneAlerts=" + zoneAlerts
+                + ", deviceAlerts=" + deviceAlerts + ", at=" + at + "]";
     }
 }

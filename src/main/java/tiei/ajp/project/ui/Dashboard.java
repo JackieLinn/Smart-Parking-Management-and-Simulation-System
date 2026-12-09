@@ -231,14 +231,16 @@ public class Dashboard extends JFrame {
             var now = desk.now();
             boolean running = desk.isTrafficRunning();
             if (!running) {
-                desk.service.checkMoveDeadlines(now);
+                desk.devices.checkDeadlines(now);
             }
             clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
             clock.setText(UiText.time(now));
             runMode.setText(running ? "自动车流运行中" : "手动仿真 · 内存数据");
             int count = (int) desk.service.securityIncidents().stream()
                     .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
-                    .count();
+                    .count()
+                    + (int) desk.service.zoneOccupancyAlerts().stream().filter(alert -> alert.active()).count()
+                    + (int) desk.devices.alerts().stream().filter(alert -> alert.active()).count();
             if (count != pending) {
                 pending = count;
                 links[1].setIcon(count == 0 ? null : new AlertBadge(count));

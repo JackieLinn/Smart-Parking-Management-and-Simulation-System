@@ -13,10 +13,33 @@ import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
 import java.time.Instant;
+import java.util.Set;
+
+import tiei.ajp.project.device.SpaceDevice;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class OverviewTest {
+    @Test
+    void snapshotShowsDisabledSpacesAndDeviceFaultLifecycle() {
+        ParkingDesk desk = ParkingDeskTest.smallLayout(1, 1);
+        Instant at = desk.now();
+        desk.setSpaceEnabled(1, false);
+        desk.devices.reportSpaceSelfTest(1, Set.of(SpaceDevice.Component.CAMERA), at);
+
+        OverviewData disabled = OverviewData.read(desk);
+        assertEquals(OverviewData.Status.DISABLED, disabled.spaces().getFirst().status());
+        assertTrue(disabled.deviceAlerts().getFirst().active());
+
+        desk.devices.reportSpaceSelfTest(1, Set.of(), at.plusSeconds(1));
+        OverviewData restored = OverviewData.read(desk);
+        assertTrue(restored.deviceAlerts().getFirst().resolvedAt().equals(at.plusSeconds(1)));
+        assertEquals(OverviewData.Status.DISABLED, restored.spaces().getFirst().status());
+
+        desk.setSpaceEnabled(1, true);
+        assertEquals(OverviewData.Status.FREE, OverviewData.read(desk).spaces().getFirst().status());
+    }
+
     @Test
     void wrongParkingPreservesBothVehiclesAndCountsEachSpaceOnce() {
         ParkingDesk desk = ParkingDeskTest.smallLayout(2, 4);

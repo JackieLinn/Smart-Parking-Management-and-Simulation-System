@@ -71,6 +71,17 @@ public class SimulationClock {
         return timeScale;
     }
 
+    /**
+     * Resets a paused clock before a new traffic run.
+     */
+    public synchronized void reset(Instant start) {
+        if (running) {
+            throw new IllegalStateException("Cannot reset a running simulation clock");
+        }
+        anchor = Objects.requireNonNull(start);
+        realAnchor = 0;
+    }
+
     public synchronized Instant advanceBy(Duration elapsed) {
         if (running) {
             throw new IllegalStateException("Manual advancement requires a paused clock");

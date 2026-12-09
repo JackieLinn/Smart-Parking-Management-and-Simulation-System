@@ -14,7 +14,10 @@ import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.service.ParkingService;
+import tiei.ajp.project.simulation.ParkingSimulation;
+import tiei.ajp.project.simulation.SimulationClock;
 import tiei.ajp.project.simulation.TrafficSimulation;
+import tiei.ajp.project.simulation.TrafficSettings;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 import tiei.ajp.project.utils.ParkingPricingLoader;
 
@@ -43,6 +46,8 @@ public class ParkingDesk {
     private final ParkingLayout layout;
     private final Map<Long, ParkingSpace> spacesById;
     private final Map<Long, ParkingAisle> aislesById;
+    final SimulationClock simulationClock;
+    final ParkingSimulation devices;
     private Clock consoleClock = Clock.systemUTC();
     private TrafficSimulation runningTraffic;
     private boolean simulationTime;
@@ -58,6 +63,9 @@ public class ParkingDesk {
         spacesById = spaces.stream().collect(Collectors.toUnmodifiableMap(ParkingSpace::id, Function.identity()));
         aislesById = layout.aisles().stream()
                 .collect(Collectors.toUnmodifiableMap(ParkingAisle::id, Function.identity()));
+        TrafficSettings settings = TrafficSettings.loadDefault();
+        simulationClock = new SimulationClock(Instant.now(), settings.timeScale());
+        devices = new ParkingSimulation(layout, service, simulationClock);
     }
 
     /**
@@ -122,5 +130,13 @@ public class ParkingDesk {
         Instant lastEvent = runningTraffic.currentTime();
         consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), lastEvent));
         runningTraffic = null;
+    }
+
+    void prepareTrafficClock(TrafficSettings settings) {
+        simulationClock.setTimeScale(settings.timeScale());
+    }
+
+    void setSpaceEnabled(long spaceId, boolean enabled) {
+        devices.setSpaceEnabled(spaceId, enabled, now());
     }
 }

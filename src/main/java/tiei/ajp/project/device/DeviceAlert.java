@@ -20,6 +20,7 @@ public class DeviceAlert {
     private final Long sessionId;
     private final SpaceDevice.Component component;
     private final Instant detectedAt;
+    private Instant resolvedAt;
 
     public DeviceAlert(Type type, long spaceId, Long sessionId, SpaceDevice.Component component, Instant detectedAt) {
         this.type = type;
@@ -47,5 +48,19 @@ public class DeviceAlert {
 
     public Instant detectedAt() {
         return detectedAt;
+    }
+
+    public Instant resolvedAt() {
+        return resolvedAt;
+    }
+
+    public boolean active() {
+        return resolvedAt == null;
+    }
+
+    void resolve(Instant at) {
+        if (resolvedAt == null) {
+            resolvedAt = at;
+        }
     }
 }

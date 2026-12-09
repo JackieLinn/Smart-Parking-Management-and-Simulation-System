@@ -41,15 +41,26 @@ public class TrafficSimulation {
     private long nextEventOrder;
 
     public TrafficSimulation(ParkingLayout layout, ParkingService parking, Instant start, TrafficSettings settings) {
+        this(layout, parking, start, settings, new SimulationClock(start, settings.timeScale), null);
+    }
+
+    public TrafficSimulation(ParkingLayout layout, ParkingService parking, Instant start, TrafficSettings settings,
+                             SimulationClock clock, ParkingSimulation sharedDevices) {
         this.parking = parking;
         this.settings = settings;
-        clock = new SimulationClock(start, settings.timeScale);
+        this.clock = clock;
+        if (clock.timeScale() != settings.timeScale) {
+            throw new IllegalArgumentException("Clock rate does not match the traffic settings");
+        }
+        if (sharedDevices != null) {
+            sharedDevices.resetForRun(start);
+        }
         gates = layout.gates().keySet().stream().sorted().toList();
         halls = layout.hallCodes();
         if (gates.isEmpty() || halls.isEmpty()) {
             throw new IllegalArgumentException("Traffic simulation requires at least one gate and one hall");
         }
-        devices = new ParkingSimulation(layout, parking, clock);
+        devices = sharedDevices == null ? new ParkingSimulation(layout, parking, clock) : sharedDevices;
         random = new Random(settings.randomSeed);
         arrivalsRemaining = settings.vehicleCount;
         parking.parkingSessions().forEach(session -> usedPlates.add(session.plate()));

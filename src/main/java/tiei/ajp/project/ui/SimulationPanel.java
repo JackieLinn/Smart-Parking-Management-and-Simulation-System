@@ -8,6 +8,7 @@
 package tiei.ajp.project.ui;
 
 import tiei.ajp.project.model.ParkingRequest;
+import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingUser;
 import tiei.ajp.project.model.UserType;
@@ -230,9 +231,19 @@ public class SimulationPanel extends JPanel {
         var s = selected();
         if (s == null) return;
         if (s.status() == ParkingSession.Status.AT_EXIT) {
-            var fine = owner.desk.service.wrongParkingFineTotal(s.id());
-            if (JOptionPane.showConfirmDialog(this, s.plate() + "　错停罚款 ¥" + fine.toPlainString() + "。确认已结算？",
-                    "出口结算", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+            ParkingCharge charge = owner.desk.service.exitCharge(s.id());
+            StringBuilder bill = new StringBuilder(s.plate())
+                    .append("\n停车时长 ").append(charge.duration().toMinutes()).append(" 分钟")
+                    .append("\n基础停车费 ¥").append(charge.baseParkingFee().toPlainString())
+                    .append("\n优惠后停车费 ¥").append(charge.parkingFee().toPlainString());
+            charge.penalties().forEach(penalty -> bill.append("\n").append(penalty.type())
+                    .append(" ¥").append(penalty.amount().toPlainString()));
+            bill.append("\n出口实付 ¥").append(charge.electronicPaymentAtExit().toPlainString())
+                    .append("\n自动扣款 ¥").append(charge.automaticDebitAtExit().toPlainString())
+                    .append("\n月结停车费 ¥").append(charge.monthlyParkingFee().toPlainString())
+                    .append("\n\n确认本次结算？");
+            if (JOptionPane.showConfirmDialog(this, bill, "出口结算", JOptionPane.OK_CANCEL_OPTION)
+                    != JOptionPane.OK_OPTION) return;
         }
         var at = owner.desk.now();
         try {

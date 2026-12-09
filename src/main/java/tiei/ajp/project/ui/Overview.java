@@ -42,9 +42,12 @@ public class Overview extends JPanel implements Scrollable {
     private enum Level {AIRPORT, ZONE, LANE}
 
     private static final Map<Status, Color> COLORS = Map.of(Status.FREE, new Color(0x75a0b8),
-            Status.RESERVED, new Color(0x9bd78b), Status.OCCUPIED, new Color(0x7bd6bf), Status.WRONG, new Color(0xff8a80));
+            Status.RESERVED, new Color(0x9bd78b), Status.OCCUPIED, new Color(0x7bd6bf),
+            Status.WRONG, new Color(0xff8a80), Status.OVERSTAY, new Color(0xffbf69),
+            Status.DISABLED, new Color(0x9aa4ad));
     private static final Map<Status, Color> SURFACES = Map.of(Status.FREE, new Color(0x112634), Status.RESERVED,
-            new Color(0x213a2e), Status.OCCUPIED, new Color(0x143031), Status.WRONG, new Color(0x42282c));
+            new Color(0x213a2e), Status.OCCUPIED, new Color(0x143031), Status.WRONG, new Color(0x42282c),
+            Status.OVERSTAY, new Color(0x493922), Status.DISABLED, new Color(0x30383e));
     private final ParkingDesk desk;
     private final Runnable showSecurity;
     private final SpaceMixChart mix = new SpaceMixChart();
@@ -471,27 +474,30 @@ public class Overview extends JPanel implements Scrollable {
         private final long used;
         private final long free;
         private final long reserved;
+        private final long disabled;
 
-        private Load(long used, long free, long reserved) {
+        private Load(long used, long free, long reserved, long disabled) {
             this.used = used;
             this.free = free;
             this.reserved = reserved;
+            this.disabled = disabled;
         }
 
         static Load from(List<Space> list) {
-            long used = 0, free = 0, reserved = 0;
+            long used = 0, free = 0, reserved = 0, disabled = 0;
             for (Space s : list) {
                 switch (s.status()) {
                     case FREE -> free++;
                     case RESERVED -> reserved++;
+                    case DISABLED -> disabled++;
                     default -> used++;
                 }
             }
-            return new Load(used, free, reserved);
+            return new Load(used, free, reserved, disabled);
         }
 
         long capacity() {
-            return used + free + reserved;
+            return used + free + reserved + disabled;
         }
 
         Double ratio() {
@@ -525,7 +531,7 @@ public class Overview extends JPanel implements Scrollable {
         selectPriorityZone(loads);
         Load counts = followZone && selectedZone != null ? loads.get(selectedZone) : Load.from(data.spaces());
         scope.setSelectedItem(followZone ? selectedZone + " 区车位" : ALL);
-        mix.update(counts.used, counts.free, counts.reserved);
+        mix.update(counts.used, counts.free, counts.reserved, counts.disabled);
         Map<String, Double> mapRates = new HashMap<>();
         for (var zone : data.zoneOccupancy()) {
             mapRates.put(zone.zoneCode(), zone.occupancyPercent() / 100);
@@ -591,8 +597,10 @@ public class Overview extends JPanel implements Scrollable {
         }
         filtered = sorted;
         summary.setText(level == Level.LANE
-                ? "空位 " + number(visible.free) + "   已预留 " + number(visible.reserved) + "   已占 " + number(visible.used)
-                : "已占 " + number(visible.used) + " / 总位 " + number(visible.capacity()) + "   " + AirportMap.rate(visible.ratio()));
+                ? "空位 " + number(visible.free) + "   已预留 " + number(visible.reserved)
+                + "   已占 " + number(visible.used) + "   已停用 " + number(visible.disabled)
+                : "已占 " + number(visible.used) + " / 总位 " + number(visible.capacity())
+                + "   已停用 " + number(visible.disabled) + "   " + AirportMap.rate(visible.ratio()));
         drawPage();
     }
 
@@ -634,25 +642,89 @@ public class Overview extends JPanel implements Scrollable {
 
     private void updateAlerts(OverviewData data) {
         var incidents = data.incidents();
-        long open = incidents.stream().filter(Overview::requiresAttention).count();
+        long open = incidents.stream().filter(Overview::requiresAttention).count()
+                + data.zoneAlerts().stream().filter(alert -> alert.active()).count()
+                + data.deviceAlerts().stream().filter(alert -> alert.active()).count();
         pending.setText(open + " 条待处理");
         pending.setForeground(open > 0 ? CORAL : MUTED);
-        List<SecurityIncident> recent = incidents.stream()
-                .sorted(Comparator.comparing(Overview::requiresAttention).reversed()
-                        .thenComparing(SecurityIncident::detectedAt, Comparator.reverseOrder())
-                        .thenComparing(SecurityIncident::id, Comparator.reverseOrder()))
-                .limit(alerts.length).toList();
+        List<AlertLine> recent = new ArrayList<>();
+        incidents.stream().map(incident -> new AlertLine(requiresAttention(incident), incident.detectedAt(),
+                        "错停 · " + UiText.incident(incident.status()),
+                        "车位 " + desk.space(incident.lastWrongSpaceId()).code(),
+                        requiresAttention(incident) ? CORAL : MUTED,
+                        "错停 " + desk.space(incident.lastWrongSpaceId()).code() + "，分配车位 "
+                                + desk.space(incident.assignedSpaceId()).code()))
+                .forEach(recent::add);
+        data.zoneAlerts().stream().map(alert -> new AlertLine(alert.active(), alert.detectedAt(),
+                        "分区占用告警 · " + alert.zoneCode(), alert.occupiedSpaces() + "/" + alert.capacity(),
+                        alert.active() ? AMBER : MUTED,
+                        alert.zoneCode() + " 分区占用达到 " + alert.occupiedSpaces() + "/" + alert.capacity()))
+                .forEach(recent::add);
+        data.deviceAlerts().stream().map(alert -> new AlertLine(alert.active(), alert.detectedAt(),
+                        deviceAlertTitle(alert), desk.space(alert.spaceId()).code(),
+                        alert.active() ? CORAL : MUTED,
+                        deviceAlertTitle(alert) + "，车位 " + desk.space(alert.spaceId()).code()
+                                + (alert.resolvedAt() == null ? "" : "，已于 " + UiText.time(alert.resolvedAt()) + " 恢复")))
+                .forEach(recent::add);
+        recent.sort(Comparator.comparing(AlertLine::active).reversed()
+                .thenComparing(AlertLine::at, Comparator.reverseOrder()));
         for (int i = 0; i < alerts.length; i++) {
             if (i >= recent.size()) {
                 alerts[i].display(i == 0 ? "暂无告警" : "", "", "", MUTED, "");
                 continue;
             }
-            SecurityIncident incident = recent.get(i);
-            String actual = desk.space(incident.lastWrongSpaceId()).code();
-            String assigned = desk.space(incident.assignedSpaceId()).code();
-            String detail = "错停 " + actual + "，分配车位 " + assigned;
-            alerts[i].display("错停 · " + UiText.incident(incident.status()), shortTime(incident.detectedAt()),
-                    actual, requiresAttention(incident) ? CORAL : MUTED, detail);
+            AlertLine alert = recent.get(i);
+            alerts[i].display(alert.title(), shortTime(alert.at()), alert.info(), alert.color(), alert.detail());
+        }
+    }
+
+    private static String deviceAlertTitle(tiei.ajp.project.device.DeviceAlert alert) {
+        return switch (alert.type()) {
+            case DEVICE_FAULT -> "设备故障 · " + alert.component();
+            case ENTRY_TRAVEL_TIMEOUT -> "车辆入场行驶超时";
+            case EXIT_TRAVEL_TIMEOUT -> "车辆出场行驶超时";
+        };
+    }
+
+    private static class AlertLine {
+        private final boolean active;
+        private final Instant at;
+        private final String title;
+        private final String info;
+        private final Color color;
+        private final String detail;
+
+        private AlertLine(boolean active, Instant at, String title, String info, Color color, String detail) {
+            this.active = active;
+            this.at = at;
+            this.title = title;
+            this.info = info;
+            this.color = color;
+            this.detail = detail;
+        }
+
+        private boolean active() {
+            return active;
+        }
+
+        private Instant at() {
+            return at;
+        }
+
+        private String title() {
+            return title;
+        }
+
+        private String info() {
+            return info;
+        }
+
+        private Color color() {
+            return color;
+        }
+
+        private String detail() {
+            return detail;
         }
     }
 
@@ -759,17 +831,28 @@ public class Overview extends JPanel implements Scrollable {
                 .append("类型　").append(OverviewData.category(spot))
                 .append(spot.hasCharger() ? " · 充电" : "").append(spot.accessible() ? " · 无障碍" : "").append("\n")
                 .append("服务大厅　").append(String.join("、", desk.zoneHalls.get(space.zone()))).append("\n");
-        appendSession(detail, "预约车辆", space.assigned());
-        appendSession(detail, "实停车辆", space.actual());
+        appendSession(detail, "预约车辆", space.assigned(), snapshot.at());
+        appendSession(detail, "实停车辆", space.actual(), snapshot.at());
         JTextArea text = new JTextArea(detail.toString());
         text.setFont(BASE);
         text.setEditable(false);
         text.setOpaque(false);
         text.setBorder(BorderFactory.createEmptyBorder(12, 8, 12, 8));
-        JOptionPane.showMessageDialog(this, text, "车位详情 · " + spot.code(), JOptionPane.PLAIN_MESSAGE);
+        String action = space.disabled() ? "恢复车位" : "停用车位";
+        Object[] options = desk.isTrafficRunning() ? new Object[]{"关闭"} : new Object[]{action, "关闭"};
+        int selected = JOptionPane.showOptionDialog(this, text, "车位详情 · " + spot.code(),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        if (!desk.isTrafficRunning() && selected == 0) {
+            try {
+                desk.setSpaceEnabled(spot.id(), space.disabled());
+                refresh();
+            } catch (IllegalArgumentException | IllegalStateException error) {
+                JOptionPane.showMessageDialog(this, error.getMessage(), "车位状态更新失败", JOptionPane.ERROR_MESSAGE);
+            }
+        }
     }
 
-    private static void appendSession(StringBuilder detail, String label, ParkingSession session) {
+    private static void appendSession(StringBuilder detail, String label, ParkingSession session, Instant at) {
         detail.append("\n").append(label).append("　");
         if (session == null) {
             detail.append("—");
@@ -777,6 +860,25 @@ public class Overview extends JPanel implements Scrollable {
         }
         detail.append(session.plate()).append(" · ").append(UiText.phase(session.status()));
         if (session.enteredAt() != null) detail.append("　进场 ").append(UiText.time(session.enteredAt()));
+        detail.append("　用户 ").append(session.userType());
+        if (session.request().destinationHallCode() != null)
+            detail.append("　目的 Hall ").append(session.request().destinationHallCode());
+        detail.append("　申报 ").append(session.request().intendedStay().toMinutes()).append(" 分钟");
+        if (!session.occupancies().isEmpty()) {
+            Instant through = session.exitedAt() == null ? at : session.exitedAt();
+            detail.append("　实停 ").append(session.occupiedDurationThrough(through).toMinutes()).append(" 分钟");
+        }
+        if (session.settledCharge() != null) {
+            var charge = session.settledCharge();
+            detail.append("\n  基础停车费 ¥").append(charge.baseParkingFee().toPlainString())
+                    .append("，优惠后 ¥").append(charge.parkingFee().toPlainString())
+                    .append("，罚款 ¥").append(charge.penaltyTotal().toPlainString());
+            charge.penalties().forEach(penalty -> detail.append("\n  ").append(penalty.type())
+                    .append(" ¥").append(penalty.amount().toPlainString()));
+            detail.append("\n  出口实付 ¥").append(charge.electronicPaymentAtExit().toPlainString())
+                    .append("，自动扣款 ¥").append(charge.automaticDebitAtExit().toPlainString())
+                    .append("，月结停车费 ¥").append(charge.monthlyParkingFee().toPlainString());
+        }
     }
 
     /**

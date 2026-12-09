@@ -19,10 +19,10 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * Charts mutually exclusive occupied, free, and reserved counts and provides a screen-reader summary.
  */
 public class SpaceMixChart extends JPanel {
-    private static final String[] NAMES = {"实占", "空闲", "已预留"};
+    private static final String[] NAMES = {"实占", "空闲", "已预留", "已停用"};
     private static final Color[] COLORS = {
-            new Color(0x7bd6bf), new Color(0x4d86a6), new Color(0x9bd78b)};
-    private final long[] counts = {-1, 0, 0};
+            new Color(0x7bd6bf), new Color(0x4d86a6), new Color(0x9bd78b), new Color(0x9aa4ad)};
+    private final long[] counts = {-1, 0, 0, 0};
     private long total;
 
     SpaceMixChart() {
@@ -30,16 +30,17 @@ public class SpaceMixChart extends JPanel {
         setOpaque(false);
         setFocusable(true);
         setPreferredSize(new Dimension(190, 100));
-        update(0, 0, 0);
+        update(0, 0, 0, 0);
     }
 
-    void update(long used, long free, long reserved) {
-        if (counts[0] == used && counts[1] == free && counts[2] == reserved)
+    void update(long used, long free, long reserved, long disabled) {
+        if (counts[0] == used && counts[1] == free && counts[2] == reserved && counts[3] == disabled)
             return;
         counts[0] = used;
         counts[1] = free;
         counts[2] = reserved;
-        total = used + free + reserved;
+        counts[3] = disabled;
+        total = used + free + reserved + disabled;
         StringBuilder text = new StringBuilder("总车位 ").append(total);
         for (int i = 0; i < counts.length; i++)
             text.append("，").append(NAMES[i]).append(' ').append(counts[i]);

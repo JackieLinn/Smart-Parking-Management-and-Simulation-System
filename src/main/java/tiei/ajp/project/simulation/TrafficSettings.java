@@ -49,6 +49,10 @@ public class TrafficSettings {
         return new TrafficSettings(properties);
     }
 
+    public int timeScale() {
+        return timeScale;
+    }
+
     static Properties readBundledProperties() {
         return readProperties("/simulation.properties", TrafficSettings.class::getResourceAsStream);
     }

@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.time.Instant;
 
 /**
  * Connects simulated drivers to the parking backend for one airport.
@@ -77,7 +78,24 @@ public class ParkingSimulation {
     }
 
     public void checkDeadlines() {
-        devices.checkDeadlines(clock.instant());
+        checkDeadlines(clock.instant());
+    }
+
+    public void checkDeadlines(Instant at) {
+        devices.checkDeadlines(Objects.requireNonNull(at));
+    }
+
+    public void resetForRun(Instant start) {
+        clock.reset(start);
+    }
+
+    public void setSpaceEnabled(long spaceId, boolean enabled, Instant at) {
+        devices.setSpaceEnabled(spaceId, enabled, at);
+    }
+
+    public void reportSpaceSelfTest(long spaceId, java.util.Set<tiei.ajp.project.device.SpaceDevice.Component> failed,
+                                    Instant at) {
+        devices.reportSpaceSelfTest(spaceId, failed, at);
     }
 
     public List<DeviceAlert> alerts() {

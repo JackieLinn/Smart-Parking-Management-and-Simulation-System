@@ -95,6 +95,7 @@ public class ParkingDeviceController {
         ParkingSession visit = parking.findActiveSessionByPlate(plate);
         parking.confirmParking(visit.id(), spaceId, at);
         checkEntryTravel(visit, at);
+        resolveAlerts(DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT, visit.id(), at);
         visitsDrivingToExit.remove(visit.id());
     }
 
@@ -119,6 +120,7 @@ public class ParkingDeviceController {
         }
         parking.confirmExitArrival(visit.id(), at);
         checkExitTravel(visit, gate, at);
+        resolveAlerts(DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT, visit.id(), at);
         visitsDrivingToExit.remove(visit.id());
         exitVisits.put(gate, visit.id());
         return visit.id();
@@ -172,6 +174,8 @@ public class ParkingDeviceController {
         for (SpaceDevice.Component component : SpaceDevice.Component.values()) {
             if (failures.contains(component) && !state.failed.contains(component)) {
                 alerts.add(new DeviceAlert(DeviceAlert.Type.DEVICE_FAULT, spaceId, null, component, at));
+            } else if (!failures.contains(component) && state.failed.contains(component)) {
+                resolveDeviceFault(spaceId, component, at);
             }
         }
         state.failed = failures;
@@ -234,6 +238,18 @@ public class ParkingDeviceController {
         parking.setSpaceUnavailable(spaceId, !enabled, at);
         state.device.setEnabled(enabled);
         refreshEntryBarriers();
+    }
+
+    private void resolveDeviceFault(long spaceId, SpaceDevice.Component component, Instant at) {
+        alerts.stream().filter(alert -> alert.active() && alert.type() == DeviceAlert.Type.DEVICE_FAULT
+                        && alert.spaceId() == spaceId && alert.component() == component)
+                .forEach(alert -> alert.resolve(at));
+    }
+
+    private void resolveAlerts(DeviceAlert.Type type, long sessionId, Instant at) {
+        alerts.stream().filter(alert -> alert.active() && alert.type() == type
+                        && Objects.equals(alert.sessionId(), sessionId))
+                .forEach(alert -> alert.resolve(at));
     }
 
     private void refreshEntryBarriers() {
