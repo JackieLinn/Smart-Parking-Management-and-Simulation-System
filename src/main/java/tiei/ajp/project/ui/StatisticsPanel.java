@@ -250,7 +250,10 @@ public class StatisticsPanel extends JPanel {
         LocalDate start = monthly ? day.withDayOfMonth(1) : day;
         LocalDate end = monthly ? start.plusMonths(1) : start.plusDays(1);
         String selection = (String) zone.getSelectedItem(), area = zone.getSelectedIndex() == 0 ? "" : selection;
-        var stats = OccupancyReport.calculate(owner.desk, start, end, area);
+        OccupancyReport stats;
+        synchronized (owner.desk.service) {
+            stats = OccupancyReport.calculate(owner.desk, start, end, area);
+        }
         range.setText((monthly ? YearMonth.from(start) : start) + "  /  " + selection);
         feedback.setText("本次运行记录 · 按实际停入的车位归区");
         feedback.setVisible(true);

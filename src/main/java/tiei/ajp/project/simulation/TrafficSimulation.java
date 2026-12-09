@@ -81,6 +81,9 @@ public class TrafficSimulation {
         Instant simulationStart = clock.instant();
         long realStart = System.nanoTime();
         while (!events.isEmpty()) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException("Traffic simulation interrupted");
+            }
             Duration target = Duration.between(simulationStart, events.element().at).dividedBy(clock.timeScale());
             Duration remaining = target.minusNanos(System.nanoTime() - realStart);
             if (remaining.isPositive()) {
@@ -93,6 +96,24 @@ public class TrafficSimulation {
 
     public ParkingSimulation devices() {
         return devices;
+    }
+
+    /**
+     * Returns the simulation time of the most recent event, or the initial time before the first event.
+     *
+     * @return the simulation event time
+     */
+    public Instant currentTime() {
+        return clock.instant();
+    }
+
+    /**
+     * Returns the configured number of simulated seconds per real second.
+     *
+     * @return the playback rate
+     */
+    public int timeScale() {
+        return clock.timeScale();
     }
 
     private void runNextTime() {

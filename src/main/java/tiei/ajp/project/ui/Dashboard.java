@@ -30,6 +30,8 @@ public class Dashboard extends JFrame {
     private final JButton[] links = new JButton[PAGES.length];
     private final JLabel title = label(SYSTEM_NAME, 26, INK, true);
     private final JLabel clock = mono("—", 16, INK);
+    private final JLabel clockCaption = label("北京时间", 11, MUTED, false);
+    private final JLabel runMode = label("手动仿真 · 内存数据", 12, MUTED, false);
     private final JLabel status = label("", 12, MUTED, false);
     private boolean compact;
     private int pending = -1;
@@ -91,6 +93,7 @@ public class Dashboard extends JFrame {
             @Override
             public void windowClosed(WindowEvent event) {
                 refreshTimer.stop();
+                simulation.close();
             }
         });
         showPage(0);
@@ -138,10 +141,9 @@ public class Dashboard extends JFrame {
         headline.add(line);
         header.add(headline);
         JPanel time = clear(new GridLayout(2, 1));
-        JLabel caption = label("北京时间", 11, MUTED, false);
-        caption.setHorizontalAlignment(SwingConstants.RIGHT);
+        clockCaption.setHorizontalAlignment(SwingConstants.RIGHT);
         clock.setHorizontalAlignment(SwingConstants.RIGHT);
-        time.add(caption);
+        time.add(clockCaption);
         time.add(clock);
         JPanel right = clear(new GridBagLayout());
         align.anchor = GridBagConstraints.EAST;
@@ -198,7 +200,7 @@ public class Dashboard extends JFrame {
         }
         strip.add(tabs, BorderLayout.WEST);
         JPanel right = clear(new GridBagLayout());
-        right.add(label("手动仿真 · 内存数据", 12, MUTED, false));
+        right.add(runMode);
         strip.add(right, BorderLayout.EAST);
         return strip;
     }
@@ -225,21 +227,28 @@ public class Dashboard extends JFrame {
      * Checks patrol deadlines using the parking clock, then refreshes the current page and the security badge.
      */
     void refresh() {
-        var now = desk.now();
-        desk.service.checkMoveDeadlines(now);
-        clock.setText(UiText.time(now));
-        int count = (int) desk.service.securityIncidents().stream()
-                .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
-                .count();
-        if (count != pending) {
-            pending = count;
-            links[1].setIcon(count == 0 ? null : new AlertBadge(count));
-            links[1].getAccessibleContext().setAccessibleName("安保处置，" + count + " 条待处理");
-        }
-        switch (page) {
-            case 0 -> overview.refresh();
-            case 1 -> security.refresh();
-            case 3 -> simulation.refresh();
+        synchronized (desk.service) {
+            var now = desk.now();
+            boolean running = desk.isTrafficRunning();
+            if (!running) {
+                desk.service.checkMoveDeadlines(now);
+            }
+            clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
+            clock.setText(UiText.time(now));
+            runMode.setText(running ? "自动车流运行中" : "手动仿真 · 内存数据");
+            int count = (int) desk.service.securityIncidents().stream()
+                    .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
+                    .count();
+            if (count != pending) {
+                pending = count;
+                links[1].setIcon(count == 0 ? null : new AlertBadge(count));
+                links[1].getAccessibleContext().setAccessibleName("安保处置，" + count + " 条待处理");
+            }
+            switch (page) {
+                case 0 -> overview.refresh();
+                case 1 -> security.refresh();
+                case 3 -> simulation.refresh();
+            }
         }
     }
 

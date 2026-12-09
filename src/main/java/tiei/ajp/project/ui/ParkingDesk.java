@@ -14,12 +14,14 @@ import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.service.ParkingService;
+import tiei.ajp.project.simulation.TrafficSimulation;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 import tiei.ajp.project.utils.ParkingPricingLoader;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -41,6 +43,9 @@ public class ParkingDesk {
     private final ParkingLayout layout;
     private final Map<Long, ParkingSpace> spacesById;
     private final Map<Long, ParkingAisle> aislesById;
+    private Clock consoleClock = Clock.systemUTC();
+    private TrafficSimulation runningTraffic;
+    private boolean simulationTime;
 
     ParkingDesk(ParkingService service) {
         this.service = Objects.requireNonNull(service);
@@ -97,6 +102,25 @@ public class ParkingDesk {
     }
 
     Instant now() {
-        return Instant.now();
+        return runningTraffic == null ? consoleClock.instant() : runningTraffic.currentTime();
+    }
+
+    boolean isTrafficRunning() {
+        return runningTraffic != null;
+    }
+
+    boolean usesSimulationTime() {
+        return simulationTime;
+    }
+
+    void startTraffic(TrafficSimulation traffic) {
+        runningTraffic = traffic;
+        simulationTime = true;
+    }
+
+    void finishTraffic() {
+        Instant lastEvent = runningTraffic.currentTime();
+        consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), lastEvent));
+        runningTraffic = null;
     }
 }

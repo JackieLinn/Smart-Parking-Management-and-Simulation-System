@@ -29,6 +29,7 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  */
 public class SimulationPanel extends JPanel {
     private final Dashboard owner;
+    private final TrafficRunPanel traffic;
     private final Sessions model = new Sessions();
     private final JTable table = new JTable(model);
     private final JLabel count = label("", 13, TEAL, true);
@@ -36,6 +37,7 @@ public class SimulationPanel extends JPanel {
     private final JButton advance = button("确认入场", true);
     private final JButton returnToSpace = button("返回分配车位", false);
     private final JButton otherSpace = button("停到其他车位…", false);
+    private final JButton reserve = button("分配车位", true);
     private final JTextField plate = new JTextField(12);
     private final JComboBox<String> vehicle = new JComboBox<>(new String[]{"汽车", "摩托车", "大型车辆"});
     private final JComboBox<String> account = new JComboBox<>(new String[]{"临时用户", "订阅用户", "机场员工", "航司员工", "运输运营商"});
@@ -48,9 +50,11 @@ public class SimulationPanel extends JPanel {
     SimulationPanel(Dashboard owner) {
         super(new BorderLayout());
         this.owner = owner;
+        traffic = new TrafficRunPanel(owner.desk, owner::refresh);
         setOpaque(false);
-        JPanel body = scrollBody(new BorderLayout());
-        body.add(responsiveColumns(records(), reservation(), 850, .61, 18), BorderLayout.NORTH);
+        JPanel body = scrollBody(new BorderLayout(0, 12));
+        body.add(traffic, BorderLayout.NORTH);
+        body.add(responsiveColumns(records(), reservation(), 850, .61, 18), BorderLayout.CENTER);
         add(scroll(body));
         table.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) updateActions();
@@ -107,12 +111,10 @@ public class SimulationPanel extends JPanel {
         needs.add(accessible);
         needs.add(permit);
         field(fields, "车位设施", needs, 5);
-        JButton reserve = button("分配车位", true);
         reserve.addActionListener(e -> reserve());
         plate.addActionListener(e -> reserve());
         field(fields, "", reserve, 6);
         panel.add(fields);
-        panel.add(label("手动录入车辆；自动到车与设备停用尚未接入。", 12, MUTED, false), BorderLayout.SOUTH);
         return panel;
     }
 
@@ -132,6 +134,7 @@ public class SimulationPanel extends JPanel {
     }
 
     void refresh() {
+        traffic.refresh();
         var previous = selected();
         List<ParkingSession> active = owner.desk.service.parkingSessions().stream()
                 .filter(s -> s.status() != ParkingSession.Status.EXITED)
@@ -150,6 +153,10 @@ public class SimulationPanel extends JPanel {
         updateActions();
     }
 
+    void close() {
+        traffic.close();
+    }
+
     private ParkingSession selected() {
         int index = table.getSelectedRow();
         return index < 0 || index >= model.rows.size() ? null : model.rows.get(index);
@@ -157,7 +164,11 @@ public class SimulationPanel extends JPanel {
 
     private void updateActions() {
         var session = selected();
-        advance.setEnabled(session != null);
+        boolean manual = !owner.desk.isTrafficRunning();
+        reserve.setEnabled(manual);
+        advance.setEnabled(manual && session != null);
+        returnToSpace.setEnabled(manual);
+        otherSpace.setEnabled(manual);
         returnToSpace.setVisible(session != null && session.status() == ParkingSession.Status.LEFT_SPACE);
         otherSpace.setVisible(session != null && (session.status() == ParkingSession.Status.ENTERED
                 || session.status() == ParkingSession.Status.LEFT_SPACE));
@@ -173,6 +184,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void reserve() {
+        if (owner.desk.isTrafficRunning()) return;
         if (plate.getText().isBlank()) {
             owner.note("请填写车牌号码。", true);
             plate.requestFocusInWindow();

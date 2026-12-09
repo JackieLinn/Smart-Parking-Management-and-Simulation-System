@@ -168,16 +168,19 @@ public class SecurityPanel extends JPanel {
             report.setText(next == null ? "" : drafts.getOrDefault(next.id(), ""));
         }
         var incident = selected;
+        boolean manual = !owner.desk.isTrafficRunning();
         boolean inReview = incident != null && incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
-        boolean onDuty = incident != null && incident.isOpen() && incident.assignment() != null
+        boolean onDuty = manual && incident != null && incident.isOpen() && incident.assignment() != null
                 && incident.assignment().completedAt() == null;
         arrived.setEnabled(onDuty && incident.messages().stream().noneMatch(m -> m.type() == PatrolMessage.Type.ARRIVED));
         notified.setEnabled(onDuty);
         report.setEnabled(onDuty);
         review.setVisible(!inReview);
-        review.setEnabled(incident != null && incident.isOpen());
+        review.setEnabled(manual && incident != null && incident.isOpen());
         uphold.setVisible(inReview);
+        uphold.setEnabled(manual);
         dismiss.setVisible(inReview);
+        dismiss.setEnabled(manual);
         title.setText(incident == null ? "事件详情" : "错停事件 #" + incident.id() + "   ·   " + UiText.incident(incident.status()));
         String details = incident == null ? "车辆停入其他车位后，错停事件会出现在这里。" : details(incident);
         if (!summary.getText().equals(details)) {
@@ -230,6 +233,7 @@ public class SecurityPanel extends JPanel {
     }
 
     private void execute(Runnable command, String confirmation) {
+        if (owner.desk.isTrafficRunning()) return;
         try {
             command.run();
             owner.refresh();
