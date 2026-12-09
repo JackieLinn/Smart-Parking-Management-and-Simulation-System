@@ -11,9 +11,15 @@ import org.junit.jupiter.api.Test;
 import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.model.ParkingPricing;
+import tiei.ajp.project.model.PatrolOfficer;
+import tiei.ajp.project.model.UserType;
+import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
+import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
+import tiei.ajp.project.utils.ParkingPricingLoader;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -45,6 +51,12 @@ public class TrafficSimulationTest {
         List<EntryQueueRequest> replayScans = second.entryQueueRequests();
         assertEquals(5, scans.size());
         assertEquals(scans.size(), replayScans.size());
+        assertTrue(scans.getFirst().assignedAt().isAfter(scans.getFirst().requestedAt()));
+        assertTrue(!scans.getFirst().assignedAt().isBefore(START.plusSeconds(120)));
+        assertEquals(java.util.EnumSet.allOf(UserType.class), first.parkingSessions().stream()
+                .map(ParkingSession::userType).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(java.util.EnumSet.allOf(VehicleType.class), first.parkingSessions().stream()
+                .map(session -> session.request().vehicleType()).collect(java.util.stream.Collectors.toSet()));
         for (int index = 0; index < scans.size(); index++) {
             var scan = scans.get(index);
             var replay = replayScans.get(index);
@@ -57,12 +69,58 @@ public class TrafficSimulationTest {
             assertEquals(visit.exitedAt(), replayedVisit.exitedAt());
             assertEquals(ParkingSession.Status.EXITED, visit.status());
             assertEquals(scan.request().intendedStay(), replay.request().intendedStay());
-            assertEquals(scan.request().intendedStay(), visit.billableDuration());
-            assertTrue(visit.settledCharge().penalties().isEmpty());
-            long hours = (visit.billableDuration().toMinutes() + 59) / 60;
-            assertEquals(BigDecimal.valueOf(2 * hours).setScale(2), visit.settledCharge().electronicPaymentAtExit());
+            if (visit.userType() == UserType.TRANSPORT_OPERATOR) {
+                assertTrue(visit.billableDuration().compareTo(scan.request().intendedStay()) > 0);
+                assertEquals(1, visit.settledCharge().penalties().size());
+            } else if (scan.request().licensePlate().startsWith("SIM-OCC")) {
+                assertEquals(tiei.ajp.project.model.ParkingPenalty.Type.WRONG_PARKING,
+                        visit.settledCharge().penalties().getFirst().type());
+            } else {
+                assertEquals(scan.request().intendedStay(), visit.billableDuration());
+                assertTrue(visit.settledCharge().penalties().isEmpty());
+            }
+            assertSettlementByUserType(visit);
         }
+        assertEquals(1, first.transportPassPayments().size());
+        assertEquals(new BigDecimal("500.00"), first.transportPassPayments().getFirst().amount());
+        assertTrue(first.parkingSessions().stream().anyMatch(session -> session.request().needsCharging()));
+        assertTrue(first.parkingSessions().stream().anyMatch(session -> session.request().needsAccessibleSpace()
+                && session.request().hasAccessiblePermit()));
+        assertEquals("H4", first.parkingSessions().stream().filter(session -> session.userType() == UserType.AIRPORT_EMPLOYEE)
+                .findFirst().orElseThrow().request().destinationHallCode());
+        assertEquals("H3", first.parkingSessions().stream().filter(session -> session.userType() == UserType.AIRLINE_STAFF)
+                .findFirst().orElseThrow().request().destinationHallCode());
+        assertEquals("H6", first.parkingSessions().stream().filter(session -> session.userType() == UserType.TRANSPORT_OPERATOR)
+                .findFirst().orElseThrow().request().destinationHallCode());
+        assertEquals(1, first.securityIncidents().size());
+        assertTrue(first.securityIncidents().getFirst().fine() != null);
         assertTrue(first.zoneOccupancy().stream().allMatch(zone -> zone.occupiedSpaces() == 0));
+    }
+
+    private static void assertSettlementByUserType(ParkingSession session) {
+        var charge = session.settledCharge();
+        switch (session.userType()) {
+            case OCCASIONAL -> assertEquals(charge.baseParkingFee(), charge.parkingFee());
+            case SUBSCRIBER -> {
+                assertEquals(ParkingPricing.Settlement.AUTOMATIC_DEBIT_PER_VISIT, charge.settlement());
+                assertEquals(charge.parkingFee(), charge.automaticDebitAtExit());
+            }
+            case AIRPORT_EMPLOYEE -> {
+                assertEquals(ParkingPricing.Settlement.MONTHLY_AUTOMATIC_DEBIT, charge.settlement());
+                assertEquals(charge.parkingFee(), charge.monthlyParkingFee());
+                assertEquals(charge.baseParkingFee(), charge.parkingFee());
+            }
+            case AIRLINE_STAFF -> {
+                assertEquals(ParkingPricing.Settlement.MONTHLY_AUTOMATIC_DEBIT, charge.settlement());
+                assertEquals(charge.baseParkingFee().divide(BigDecimal.valueOf(2)), charge.parkingFee());
+            }
+            case TRANSPORT_OPERATOR -> {
+                assertEquals(ParkingPricing.Settlement.MONTHLY_PASS, charge.settlement());
+                assertTrue(charge.electronicPaymentAtExit().signum() > 0);
+                assertEquals(tiei.ajp.project.model.ParkingPenalty.Type.DECLARED_STAY_OVERRUN,
+                        charge.penalties().getFirst().type());
+            }
+        }
     }
 
     @Test
@@ -178,7 +236,9 @@ public class TrafficSimulationTest {
     }
 
     private static ParkingService parking(ParkingLayout layout) {
-        return new ParkingService(layout, new InMemoryParkingSessionRepository());
+        return new ParkingService(layout, new InMemoryParkingSessionRepository(),
+                new InMemorySecurityIncidentRepository(), List.of(new PatrolOfficer(1, "P01", "Demo patrol")),
+                java.time.Duration.ofMinutes(3), ParkingPricingLoader.loadDefault());
     }
 
     private static Properties shortTraffic() {

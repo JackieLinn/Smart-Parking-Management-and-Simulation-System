@@ -25,10 +25,10 @@ public class SimulatedEntryGate {
     private final SimulationClock clock;
     private final SimulatedBarrier barrier = new SimulatedBarrier();
     private final SimulatedCamera camera = new SimulatedCamera();
-    private final Map<String, String> departures;
-    private final Map<String, String> arrivals;
-    private final Map<String, String> airlines;
-    private final Map<String, ParkingUser> badges;
+    private Map<String, String> departures;
+    private Map<String, String> arrivals;
+    private Map<String, String> airlines;
+    private Map<String, ParkingUser> badges;
 
     SimulatedEntryGate(String code, ParkingDeviceController controller, SimulationClock clock,
                        Map<String, String> departures, Map<String, String> arrivals, Map<String, String> airlines,
@@ -40,6 +40,14 @@ public class SimulatedEntryGate {
         this.arrivals = arrivals;
         this.airlines = airlines;
         this.badges = badges;
+    }
+
+    void configureDirectories(Map<String, String> departures, Map<String, String> arrivals,
+                              Map<String, String> airlines, Map<String, ParkingUser> badges) {
+        this.departures = Map.copyOf(departures);
+        this.arrivals = Map.copyOf(arrivals);
+        this.airlines = Map.copyOf(airlines);
+        this.badges = Map.copyOf(badges);
     }
 
     /**

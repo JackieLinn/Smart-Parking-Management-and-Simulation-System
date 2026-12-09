@@ -22,6 +22,8 @@ import tiei.ajp.project.simulation.TrafficSettings;
 import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -48,6 +50,9 @@ public class TrafficRunPanelTest {
             assertEquals(2, settled.getRowCount());
             assertEquals("SIM-2", settled.getValueAt(0, 0));
             assertEquals("¥2.00", settled.getValueAt(0, 4));
+            assertEquals("OCCASIONAL", settled.getValueAt(0, 7));
+            assertEquals("CAR", settled.getValueAt(0, 8));
+            assertEquals("H1", settled.getValueAt(0, 9));
             assertEquals(0, find(panel, "traffic-waiting", JTable.class).getRowCount());
             assertEquals("本轮仿真已完成", find(panel, "traffic-status", JLabel.class).getText());
             assertEquals("开始新一轮", find(panel, "traffic-start", JButton.class).getText());
@@ -74,7 +79,29 @@ public class TrafficRunPanelTest {
         assertTrue(desk.service.parkingSessions().isEmpty());
     }
 
+    @Test
+    void configuredBadgeProfileFlowsThroughTheUiAndParkingBackend() throws Exception {
+        ParkingDesk desk = singleSpace();
+        TrafficRunPanel panel = run(desk, TrafficRunPanelTest::badgeScenario);
+
+        ParkingSession visit = desk.service.parkingSessions().getFirst();
+        assertEquals(tiei.ajp.project.model.UserType.SUBSCRIBER, visit.userType());
+        assertEquals("H1", visit.request().destinationHallCode());
+        assertEquals(ParkingSession.Status.EXITED, visit.status());
+        SwingUtilities.invokeAndWait(() -> {
+            JTable settled = find(panel, "traffic-settled", JTable.class);
+            assertEquals("SUBSCRIBER", settled.getValueAt(0, 7));
+            assertEquals("CAR", settled.getValueAt(0, 8));
+            assertEquals("H1", settled.getValueAt(0, 9));
+        });
+    }
+
     private static TrafficRunPanel run(ParkingDesk desk) throws Exception {
+        return run(desk, TrafficRunPanelTest::settings);
+    }
+
+    private static TrafficRunPanel run(ParkingDesk desk, java.util.function.Supplier<TrafficSettings> settings)
+            throws Exception {
         CountDownLatch completed = new CountDownLatch(1);
         AtomicReference<TrafficRunPanel> panel = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
@@ -85,7 +112,7 @@ public class TrafficRunPanelTest {
                 if (!desk.isTrafficRunning()) {
                     completed.countDown();
                 }
-            }, TrafficRunPanelTest::settings));
+            }, settings));
             JButton start = find(panel.get(), "traffic-start", JButton.class);
             start.doClick(0);
             assertFalse(start.isEnabled());
@@ -110,6 +137,63 @@ public class TrafficRunPanelTest {
         settings.setProperty("traffic.stay.maxMinutes", "1");
         settings.setProperty("traffic.travelSeconds", "1");
         return TrafficSettings.from(settings);
+    }
+
+    private static TrafficSettings badgeScenario() {
+        Properties main = new Properties();
+        main.setProperty("scenario", "traffic/test.properties");
+        main.setProperty("timeScale", "1000000");
+        String settings = """
+                traffic.vehicleCount=1
+                traffic.randomSeed=7
+                traffic.arrivalGap.minSeconds=1
+                traffic.arrivalGap.maxSeconds=1
+                traffic.stay.minMinutes=1
+                traffic.stay.maxMinutes=1
+                traffic.travelSeconds=1
+                traffic.profileFile=traffic/test.json
+                """;
+        String profile = """
+                {
+                  "schemaVersion": 1,
+                  "profiles": [{
+                    "code": "subscriber",
+                    "sharePercent": 100,
+                    "platePrefix": "SUB",
+                    "lengthMeters": 4.4,
+                    "widthMeters": 1.8,
+                    "heightMeters": 1.5,
+                    "hall": "H1",
+                    "departingFlight": null,
+                    "arrivingFlight": null,
+                    "airline": null,
+                    "badge": "B1",
+                    "minStayMinutes": 1,
+                    "maxStayMinutes": 1,
+                    "declaredStayMinutes": null,
+                    "needsCharging": false,
+                    "needsAccessibleSpace": false,
+                    "verifiedAccessiblePermit": false
+                  }],
+                  "departures": {},
+                  "arrivals": {},
+                  "airlines": {},
+                  "badges": [{
+                    "code": "B1",
+                    "userId": 101,
+                    "displayName": "Demo subscriber",
+                    "userType": "SUBSCRIBER"
+                  }]
+                }
+                """;
+        return TrafficSettings.fromScenario(main, resource -> {
+            String content = switch (resource) {
+                case "/traffic/test.properties" -> settings;
+                case "/traffic/test.json" -> profile;
+                default -> throw new IllegalArgumentException("Unexpected test resource " + resource);
+            };
+            return new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
+        });
     }
 
     private static ParkingDesk singleSpace() {

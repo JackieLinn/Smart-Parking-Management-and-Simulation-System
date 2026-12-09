@@ -1,0 +1,171 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
+package tiei.ajp.project.simulation;
+
+import java.time.Duration;
+import java.util.Objects;
+
+import tiei.ajp.project.model.VehicleType;
+
+/**
+ * Defines the terminal input and vehicle dimensions for one generated traffic category.
+ */
+public class TrafficVehicleProfile {
+    private final String code;
+    private final int sharePercent;
+    private final String platePrefix;
+    private final double lengthMeters;
+    private final double widthMeters;
+    private final double heightMeters;
+    private final String hall;
+    private final String departingFlight;
+    private final String arrivingFlight;
+    private final String airline;
+    private final String badge;
+    private final int minStayMinutes;
+    private final int maxStayMinutes;
+    private final Integer declaredStayMinutes;
+    private final boolean needsCharging;
+    private final boolean needsAccessibleSpace;
+    private final boolean verifiedAccessiblePermit;
+    private final boolean wrongParking;
+
+    public TrafficVehicleProfile(String code, int sharePercent, String platePrefix,
+                                 double lengthMeters, double widthMeters, double heightMeters,
+                                 String hall, String departingFlight, String arrivingFlight,
+                                 String airline, String badge, int minStayMinutes, int maxStayMinutes,
+                                 Integer declaredStayMinutes,
+                                 boolean needsCharging, boolean needsAccessibleSpace,
+                                 boolean verifiedAccessiblePermit, boolean wrongParking) {
+        this.code = Objects.requireNonNull(code);
+        this.sharePercent = sharePercent;
+        this.platePrefix = Objects.requireNonNull(platePrefix);
+        this.lengthMeters = lengthMeters;
+        this.widthMeters = widthMeters;
+        this.heightMeters = heightMeters;
+        this.hall = hall;
+        this.departingFlight = departingFlight;
+        this.arrivingFlight = arrivingFlight;
+        this.airline = airline;
+        this.badge = badge;
+        this.minStayMinutes = minStayMinutes;
+        this.maxStayMinutes = maxStayMinutes;
+        this.declaredStayMinutes = declaredStayMinutes;
+        this.needsCharging = needsCharging;
+        this.needsAccessibleSpace = needsAccessibleSpace;
+        this.verifiedAccessiblePermit = verifiedAccessiblePermit;
+        this.wrongParking = wrongParking;
+        validate();
+    }
+
+    private void validate() {
+        if (code.isBlank() || platePrefix.isBlank() || sharePercent <= 0 || sharePercent > 100
+                || !Double.isFinite(lengthMeters) || !Double.isFinite(widthMeters) || !Double.isFinite(heightMeters)
+                || lengthMeters <= 0 || widthMeters <= 0 || heightMeters <= 0
+                || minStayMinutes <= 0 || maxStayMinutes < minStayMinutes
+                || declaredStayMinutes != null && declaredStayMinutes <= 0
+                || verifiedAccessiblePermit && !needsAccessibleSpace) {
+            throw new IllegalArgumentException("Invalid traffic vehicle profile: " + code);
+        }
+        int destinations = present(hall) + present(departingFlight) + present(arrivingFlight) + present(airline);
+        if (destinations != 1) {
+            throw new IllegalArgumentException("A traffic profile must specify exactly one destination source: " + code);
+        }
+    }
+
+    private static int present(String value) {
+        return value == null || value.isBlank() ? 0 : 1;
+    }
+
+    public String code() {
+        return code;
+    }
+
+    public int sharePercent() {
+        return sharePercent;
+    }
+
+    public String platePrefix() {
+        return platePrefix;
+    }
+
+    public double lengthMeters() {
+        return lengthMeters;
+    }
+
+    public double widthMeters() {
+        return widthMeters;
+    }
+
+    public double heightMeters() {
+        return heightMeters;
+    }
+
+    public String hall() {
+        return hall;
+    }
+
+    public String departingFlight() {
+        return departingFlight;
+    }
+
+    public String arrivingFlight() {
+        return arrivingFlight;
+    }
+
+    public String airline() {
+        return airline;
+    }
+
+    public String badge() {
+        return badge;
+    }
+
+    public int minStayMinutes() {
+        return minStayMinutes;
+    }
+
+    public int maxStayMinutes() {
+        return maxStayMinutes;
+    }
+
+    public Integer declaredStayMinutes() {
+        return declaredStayMinutes;
+    }
+
+    public boolean needsCharging() {
+        return needsCharging;
+    }
+
+    public boolean needsAccessibleSpace() {
+        return needsAccessibleSpace;
+    }
+
+    public boolean verifiedAccessiblePermit() {
+        return verifiedAccessiblePermit;
+    }
+
+    public boolean wrongParking() {
+        return wrongParking;
+    }
+
+    public VehicleType vehicleType() {
+        if (lengthMeters > 5.5 || widthMeters > 2.2 || heightMeters > 2.2) return VehicleType.LARGE_VEHICLE;
+        return widthMeters <= 1.1 && lengthMeters <= 3 ? VehicleType.MOTORCYCLE : VehicleType.CAR;
+    }
+
+    public Duration randomStay(java.util.random.RandomGenerator random) {
+        return Duration.ofMinutes(random.nextLong(minStayMinutes, (long) maxStayMinutes + 1));
+    }
+
+    public EntryTerminalInput terminalInput(Duration stay) {
+        Duration declared = declaredStayMinutes == null ? stay : Duration.ofMinutes(declaredStayMinutes);
+        return new EntryTerminalInput(hall, departingFlight, arrivingFlight, airline, badge, declared,
+                needsCharging, needsAccessibleSpace, verifiedAccessiblePermit);
+    }
+}

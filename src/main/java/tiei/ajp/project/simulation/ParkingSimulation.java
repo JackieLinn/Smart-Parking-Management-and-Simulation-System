@@ -89,6 +89,13 @@ public class ParkingSimulation {
         clock.reset(start);
     }
 
+    void configureScenario(TrafficScenario scenario) {
+        for (SimulatedEntryGate entrance : entrances.values()) {
+            entrance.configureDirectories(scenario.departures(), scenario.arrivals(), scenario.airlines(),
+                    scenario.badges());
+        }
+    }
+
     public void setSpaceEnabled(long spaceId, boolean enabled, Instant at) {
         devices.setSpaceEnabled(spaceId, enabled, at);
     }

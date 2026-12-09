@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "temporaryUnavailableSpacePercent": 100,
+  "temporaryUnavailableSeconds": 120,
+  "profiles": [
+    {
+      "code": "occasional-car",
+      "sharePercent": 20,
+      "platePrefix": "SIM-OCC",
+      "lengthMeters": 4.4,
+      "widthMeters": 1.8,
+      "heightMeters": 1.5,
+      "hall": "H1",
+      "departingFlight": null,
+      "arrivingFlight": null,
+      "airline": null,
+      "badge": null,
+      "minStayMinutes": 30,
+      "maxStayMinutes": 90,
+      "needsCharging": false,
+      "needsAccessibleSpace": false,
+      "verifiedAccessiblePermit": false,
+      "wrongParking": true
+    },
+    {
+      "code": "subscriber-motorcycle",
+      "sharePercent": 20,
+      "platePrefix": "SIM-SUB",
+      "lengthMeters": 2.2,
+      "widthMeters": 0.8,
+      "heightMeters": 1.2,
+      "hall": "H2",
+      "departingFlight": null,
+      "arrivingFlight": null,
+      "airline": null,
+      "badge": "B-SUB-01",
+      "minStayMinutes": 90,
+      "maxStayMinutes": 240,
+      "needsCharging": false,
+      "needsAccessibleSpace": false,
+      "verifiedAccessiblePermit": false
+    },
+    {
+      "code": "airport-employee-accessible",
+      "sharePercent": 20,
+      "platePrefix": "SIM-AIRPORT",
+      "lengthMeters": 4.5,
+      "widthMeters": 1.8,
+      "heightMeters": 1.5,
+      "hall": null,
+      "departingFlight": "AX101",
+      "arrivingFlight": null,
+      "airline": null,
+      "badge": "B-APT-01",
+      "minStayMinutes": 1500,
+      "maxStayMinutes": 1650,
+      "needsCharging": false,
+      "needsAccessibleSpace": true,
+      "verifiedAccessiblePermit": true
+    },
+    {
+      "code": "airline-staff-charging-car",
+      "sharePercent": 20,
+      "platePrefix": "SIM-AIRLINE",
+      "lengthMeters": 4.6,
+      "widthMeters": 1.9,
+      "heightMeters": 1.6,
+      "hall": null,
+      "departingFlight": null,
+      "arrivingFlight": null,
+      "airline": "AX",
+      "badge": "B-AIR-01",
+      "minStayMinutes": 1500,
+      "maxStayMinutes": 1650,
+      "needsCharging": true,
+      "needsAccessibleSpace": false,
+      "verifiedAccessiblePermit": false
+    },
+    {
+      "code": "transport-operator-large-vehicle",
+      "sharePercent": 20,
+      "platePrefix": "SIM-OPS",
+      "lengthMeters": 6.2,
+      "widthMeters": 2.4,
+      "heightMeters": 2.7,
+      "hall": null,
+      "departingFlight": null,
+      "arrivingFlight": "AX202",
+      "airline": null,
+      "badge": "B-OPS-01",
+      "minStayMinutes": 1500,
+      "maxStayMinutes": 1560,
+      "declaredStayMinutes": 1440,
+      "needsCharging": false,
+      "needsAccessibleSpace": false,
+      "verifiedAccessiblePermit": false
+    }
+  ],
+  "departures": {
+    "AX101": "H4"
+  },
+  "arrivals": {
+    "AX202": "H6"
+  },
+  "airlines": {
+    "AX": "H3"
+  },
+  "badges": [
+    {
+      "code": "B-SUB-01",
+      "userId": 1001,
+      "displayName": "Demo subscriber",
+      "userType": "SUBSCRIBER"
+    },
+    {
+      "code": "B-APT-01",
+      "userId": 1002,
+      "displayName": "Demo airport employee",
+      "userType": "AIRPORT_EMPLOYEE"
+    },
+    {
+      "code": "B-AIR-01",
+      "userId": 1003,
+      "displayName": "Demo airline staff",
+      "userType": "AIRLINE_STAFF"
+    },
+    {
+      "code": "B-OPS-01",
+      "userId": 1004,
+      "displayName": "Demo transport operator",
+      "userType": "TRANSPORT_OPERATOR"
+    }
+  ]
+}

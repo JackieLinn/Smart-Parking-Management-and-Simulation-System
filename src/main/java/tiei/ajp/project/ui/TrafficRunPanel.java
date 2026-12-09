@@ -39,7 +39,7 @@ public class TrafficRunPanel extends JPanel {
     private final JLabel settledCount = label("0 笔", 12, MUTED, false);
     private final ReadOnlyTable waitingRows = new ReadOnlyTable("车牌", "入口", "目的 Hall", "到达时间");
     private final ReadOnlyTable settledRows = new ReadOnlyTable("车牌", "停车时长", "停车费", "罚款", "出口实付",
-            "自动扣款", "月结");
+            "自动扣款", "月结", "用户类别", "车型", "目的 Hall");
     private TrafficSimulation traffic;
     private SwingWorker<Boolean, Void> worker;
     private long firstEntryId;
@@ -186,7 +186,9 @@ public class TrafficRunPanel extends JPanel {
         long minutes = charge.duration().toMinutes();
         return List.of(session.plate(), (minutes / 60) + " 小时 " + (minutes % 60) + " 分钟",
                 amount(charge.parkingFee()), amount(charge.penaltyTotal()), amount(charge.electronicPaymentAtExit()),
-                amount(charge.automaticDebitAtExit()), amount(charge.monthlyParkingFee()));
+                amount(charge.automaticDebitAtExit()), amount(charge.monthlyParkingFee()),
+                session.userType().name(), session.request().vehicleType().name(),
+                session.request().destinationHallCode());
     }
 
     private static String amount(BigDecimal value) {

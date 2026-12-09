@@ -23,21 +23,22 @@ public class TrafficSettings {
     final long randomSeed;
     final int minArrivalGapSeconds;
     final int maxArrivalGapSeconds;
-    final int minStayMinutes;
-    final int maxStayMinutes;
     final Duration travelTime;
+    final TrafficScenario scenario;
 
-    private TrafficSettings(Properties properties) {
+    private TrafficSettings(Properties properties, TrafficScenario scenario) {
+        this.scenario = scenario;
         timeScale = positiveInt(properties, "timeScale");
         vehicleCount = positiveInt(properties, "traffic.vehicleCount");
         randomSeed = longValue(properties, "traffic.randomSeed");
         minArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.minSeconds");
         maxArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.maxSeconds");
-        minStayMinutes = positiveInt(properties, "traffic.stay.minMinutes");
-        maxStayMinutes = positiveInt(properties, "traffic.stay.maxMinutes");
         travelTime = Duration.ofSeconds(positiveInt(properties, "traffic.travelSeconds"));
-        if (maxArrivalGapSeconds < minArrivalGapSeconds || maxStayMinutes < minStayMinutes) {
-            throw new IllegalArgumentException("Traffic arrival and stay maximums must be at least their minimums");
+        if (maxArrivalGapSeconds < minArrivalGapSeconds) {
+            throw new IllegalArgumentException("Traffic arrival maximum must be at least the minimum");
+        }
+        if (vehicleCount < scenario.profiles().size()) {
+            throw new IllegalArgumentException("traffic.vehicleCount must be at least the number of traffic profiles");
         }
     }
 
@@ -46,7 +47,7 @@ public class TrafficSettings {
     }
 
     public static TrafficSettings from(Properties properties) {
-        return new TrafficSettings(properties);
+        return new TrafficSettings(properties, ordinaryTraffic(properties));
     }
 
     public int timeScale() {
@@ -57,7 +58,7 @@ public class TrafficSettings {
         return readProperties("/simulation.properties", TrafficSettings.class::getResourceAsStream);
     }
 
-    static TrafficSettings fromScenario(Properties main, Function<String, InputStream> openResource) {
+    public static TrafficSettings fromScenario(Properties main, Function<String, InputStream> openResource) {
         String scenario = main.getProperty("scenario", "").strip();
         if (scenario.isEmpty()) {
             throw new IllegalArgumentException("simulation.properties must specify a scenario resource");
@@ -65,7 +66,29 @@ public class TrafficSettings {
         String resource = scenario.startsWith("/") ? scenario : "/" + scenario;
         Properties settings = readProperties(resource, openResource);
         settings.setProperty("timeScale", main.getProperty("timeScale", ""));
-        return from(settings);
+        String profileFile = settings.getProperty("traffic.profileFile", "").strip();
+        TrafficScenario trafficScenario = profileFile.isEmpty() ? ordinaryTraffic(settings)
+                : readScenario(profileFile, openResource);
+        return new TrafficSettings(settings, trafficScenario);
+    }
+
+    private static TrafficScenario ordinaryTraffic(Properties properties) {
+        int minStay = positiveInt(properties, "traffic.stay.minMinutes");
+        int maxStay = positiveInt(properties, "traffic.stay.maxMinutes");
+        if (maxStay < minStay) {
+            throw new IllegalArgumentException("Traffic stay maximum must be at least the minimum");
+        }
+        return TrafficScenario.ordinaryTraffic(minStay, maxStay);
+    }
+
+    private static TrafficScenario readScenario(String resource, Function<String, InputStream> openResource) {
+        String path = resource.startsWith("/") ? resource : "/" + resource;
+        try (InputStream input = openResource.apply(path)) {
+            if (input == null) throw new IOException("Missing traffic profile resource: " + path);
+            return TrafficScenario.read(input, path);
+        } catch (IOException error) {
+            throw new UncheckedIOException("Cannot load traffic profile resource: " + path, error);
+        }
     }
 
     private static Properties readProperties(String resource, Function<String, InputStream> openResource) {
