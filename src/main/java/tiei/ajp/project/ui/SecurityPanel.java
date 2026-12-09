@@ -205,7 +205,7 @@ public class SecurityPanel extends JPanel {
     }
 
     private String plate(SecurityIncident i) {
-        return owner.desk.sessions.findById(i.sessionId()).map(s -> s.plate()).orElse("—");
+        return owner.desk.service.findSession(i.sessionId()).plate();
     }
 
     private void submitPatrol(PatrolMessage.Type type) {

@@ -35,7 +35,7 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * keyboard-accessible space map.
  */
 public class Overview extends JPanel implements Scrollable {
-    private static final String ALL = "全场车位", ALL_LANES = "全部通道";
+    private static final String ALL = "全场车位", ALL_BLOCKS = "全部车位组", ALL_LANES = "全部通道";
     private static final String AIRPORT_HINT = "单击分区看通道 · 拖动翻转 · 滚轮缩放";
     private static final String AIRPORT_HELP = "单击分区查看通道，拖动可翻到底面，Shift 拖动平移，滚轮缩放";
 
@@ -56,7 +56,7 @@ public class Overview extends JPanel implements Scrollable {
             gestureHint = label(AIRPORT_HINT, 11, MUTED, false);
     private final JButton resetView = button("复位", false), back = button("返回机场", false);
     private Level level = Level.AIRPORT;
-    private final JComboBox<String> scope = new JComboBox<>(), lanes = new JComboBox<>(),
+    private final JComboBox<String> scope = new JComboBox<>(), blocks = new JComboBox<>(), lanes = new JComboBox<>(),
             kinds = new JComboBox<>();
     private final JLabel rate = mono("—", 14, INK), parked = mono("—", 13, INK), inbound = mono("—", 13, INK);
     private final JPanel zoneRows = clear(new GridLayout(0, 1, 0, 2));
@@ -83,7 +83,7 @@ public class Overview extends JPanel implements Scrollable {
         this.showSecurity = showSecurity;
         var zoneHalls = desk.zoneHalls;
         zones = List.copyOf(zoneHalls.keySet());
-        airport = new AirportMap(zoneHalls, this::openZone);
+        airport = new AirportMap(desk.hallCodes, zoneHalls, this::openZone);
         laneMap = new ZoneLaneMap(this::openLane);
         scope.addItem(ALL);
         zoneHalls.forEach((zone, halls) -> {
@@ -113,6 +113,7 @@ public class Overview extends JPanel implements Scrollable {
                 update(snapshot);
             }
         });
+        blocks.addActionListener(e -> filterChanged());
         lanes.addActionListener(e -> filterChanged());
         kinds.addActionListener(e -> filterChanged());
         previous.addActionListener(e -> changePage(-1));
@@ -120,6 +121,7 @@ public class Overview extends JPanel implements Scrollable {
         active.addActionListener(e -> {
             if (active.isSelected() && snapshot != null) {
                 changing = true;
+                blocks.setSelectedItem(ALL_BLOCKS);
                 lanes.setSelectedItem(ALL_LANES);
                 kinds.setSelectedIndex(0);
                 changing = false;
@@ -301,16 +303,19 @@ public class Overview extends JPanel implements Scrollable {
     private JPanel createBoard() {
         JPanel board = section(new BorderLayout(0, 6));
         boardFilters.add(mapTitle);
+        boardFilters.add(blocks);
         boardFilters.add(lanes);
         boardFilters.add(kinds);
         boardFilters.add(active);
+        blocks.setName("block-filter");
         lanes.setName("lane-filter");
         kinds.setName("kind-filter");
         active.setName("active-spots");
         kinds.addItem("全部类型");
+        blocks.addItem(ALL_BLOCKS);
         lanes.addItem(ALL_LANES);
         desk.spaces.stream().map(OverviewData::category).distinct().forEach(kinds::addItem);
-        for (JComponent c : List.of(lanes, kinds, active))
+        for (JComponent c : List.of(blocks, lanes, kinds, active))
             c.setFont(BASE.deriveFont(12f));
         active.setOpaque(false);
         active.setForeground(INK);
@@ -428,6 +433,7 @@ public class Overview extends JPanel implements Scrollable {
         selectedZone = zone;
         explicitZone = true;
         changing = true;
+        blocks.setSelectedItem(ALL_BLOCKS);
         lanes.setSelectedItem(ALL_LANES);
         changing = false;
         filterChanged();
@@ -520,22 +526,30 @@ public class Overview extends JPanel implements Scrollable {
         Load counts = followZone && selectedZone != null ? loads.get(selectedZone) : Load.from(data.spaces());
         scope.setSelectedItem(followZone ? selectedZone + " 区车位" : ALL);
         mix.update(counts.used, counts.free, counts.reserved);
-        rate.setText(AirportMap.rate(counts.ratio()));
         Map<String, Double> mapRates = new HashMap<>();
+        for (var zone : data.zoneOccupancy()) {
+            mapRates.put(zone.zoneCode(), zone.occupancyPercent() / 100);
+        }
+        rate.setText(AirportMap.rate(followZone ? mapRates.get(selectedZone) : counts.ratio()));
         loads.forEach((z, c) -> {
-            Double ratio = c.ratio();
-            guides.get(z).update(c.used, c.capacity(), c.free, ratio, z.equals(selectedZone));
-            if (ratio != null) mapRates.put(z, ratio);
+            guides.get(z).update(c.used, c.capacity(), c.free, mapRates.get(z), z.equals(selectedZone));
         });
         if (level == Level.AIRPORT) airport.update(mapRates, selectedZone);
         List<Space> spaces = selectedZone == null ? List.of() : groups.getOrDefault(selectedZone, List.of());
         List<Space> scopeSpaces = followZone ? spaces : data.spaces();
         parked.setText(number(counts.used));
         inbound.setText(number(scopeSpaces.stream().filter(Space::inbound).count()));
-        LinkedHashSet<String> options = new LinkedHashSet<>();
-        options.add(ALL_LANES);
-        spaces.forEach(s -> options.add(s.lane()));
-        choices(lanes, List.copyOf(options));
+        LinkedHashSet<String> blockOptions = new LinkedHashSet<>();
+        blockOptions.add(ALL_BLOCKS);
+        spaces.forEach(s -> blockOptions.add(desk.block(s.spot().id())));
+        choices(blocks, List.copyOf(blockOptions));
+        String selectedBlock = (String) blocks.getSelectedItem();
+        List<Space> boardSpaces = level != Level.AIRPORT || ALL_BLOCKS.equals(selectedBlock)
+                ? spaces : spaces.stream().filter(s -> desk.block(s.spot().id()).equals(selectedBlock)).toList();
+        LinkedHashSet<String> laneOptions = new LinkedHashSet<>();
+        laneOptions.add(ALL_LANES);
+        boardSpaces.forEach(s -> laneOptions.add(s.lane()));
+        choices(lanes, List.copyOf(laneOptions));
         changing = false;
         if (level == Level.LANE && ALL_LANES.equals(lanes.getSelectedItem())) showLevel(Level.ZONE);
         if (level == Level.ZONE)
@@ -547,7 +561,7 @@ public class Overview extends JPanel implements Scrollable {
         });
         back.setText(level == Level.LANE ? "返回分区" : "返回机场");
         mapTitle.setText(selectedZone == null ? "分区车位图" : selectedZone + " 区车位图");
-        if (level != Level.ZONE) updateSlots(spaces);
+        if (level != Level.ZONE) updateSlots(boardSpaces);
         updateAlerts(data);
         updateTraffic(data);
     }
@@ -739,7 +753,8 @@ public class Overview extends JPanel implements Scrollable {
     private void open(Space space) {
         ParkingSpace spot = space.spot();
         StringBuilder detail = new StringBuilder()
-                .append("位置　").append(space.zone()).append(" 区 · ").append(space.lane()).append(" 通道\n")
+                .append("位置　").append(space.zone()).append(" 区 · ").append(desk.block(spot.id()))
+                .append(" 车位组 · ").append(space.lane()).append(" 通道\n")
                 .append("状态　").append(space.status().label).append("\n")
                 .append("类型　").append(OverviewData.category(spot))
                 .append(spot.hasCharger() ? " · 充电" : "").append(spot.accessible() ? " · 无障碍" : "").append("\n")

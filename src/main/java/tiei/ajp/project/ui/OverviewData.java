@@ -11,6 +11,7 @@ import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.VehicleType;
+import tiei.ajp.project.model.ZoneOccupancy;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -25,12 +26,15 @@ public class OverviewData {
     private final List<Space> spaces;
     private final List<ParkingSession> sessions;
     private final List<SecurityIncident> incidents;
+    private final List<ZoneOccupancy> zoneOccupancy;
     private final Instant at;
 
-    OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<SecurityIncident> incidents, Instant at) {
+    OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<SecurityIncident> incidents,
+                 List<ZoneOccupancy> zoneOccupancy, Instant at) {
         this.spaces = spaces;
         this.sessions = sessions;
         this.incidents = incidents;
+        this.zoneOccupancy = zoneOccupancy;
         this.at = at;
     }
 
@@ -44,6 +48,10 @@ public class OverviewData {
 
     List<SecurityIncident> incidents() {
         return incidents;
+    }
+
+    List<ZoneOccupancy> zoneOccupancy() {
+        return zoneOccupancy;
     }
 
     Instant at() {
@@ -131,7 +139,7 @@ public class OverviewData {
     }
 
     static OverviewData read(ParkingDesk desk) {
-        List<ParkingSession> sessions = desk.sessions.findAll();
+        List<ParkingSession> sessions = desk.service.parkingSessions();
         Map<Long, ParkingSession> reservations = new HashMap<>();
         Map<Long, ParkingSession> occupants = new HashMap<>();
         for (ParkingSession session : sessions) {
@@ -141,7 +149,8 @@ public class OverviewData {
         }
         List<Space> spaces = desk.spaces.stream().map(spot -> new Space(spot, desk.zone(spot.id()),
                 desk.lane(spot.id()), reservations.get(spot.id()), occupants.get(spot.id()))).toList();
-        return new OverviewData(spaces, sessions, desk.service.securityIncidents(), desk.now());
+        return new OverviewData(spaces, sessions, desk.service.securityIncidents(),
+                desk.service.zoneOccupancy(), desk.now());
     }
 
     static String category(ParkingSpace space) {
@@ -159,17 +168,18 @@ public class OverviewData {
         if (this == other) return true;
         if (!(other instanceof OverviewData that)) return false;
         return Objects.equals(spaces, that.spaces) && Objects.equals(sessions, that.sessions)
-                && Objects.equals(incidents, that.incidents) && Objects.equals(at, that.at);
+                && Objects.equals(incidents, that.incidents) && Objects.equals(zoneOccupancy, that.zoneOccupancy)
+                && Objects.equals(at, that.at);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(spaces, sessions, incidents, at);
+        return Objects.hash(spaces, sessions, incidents, zoneOccupancy, at);
     }
 
     @Override
     public String toString() {
         return "OverviewData[spaces=" + spaces + ", sessions=" + sessions + ", incidents=" + incidents
-                + ", at=" + at + "]";
+                + ", zoneOccupancy=" + zoneOccupancy + ", at=" + at + "]";
     }
 }

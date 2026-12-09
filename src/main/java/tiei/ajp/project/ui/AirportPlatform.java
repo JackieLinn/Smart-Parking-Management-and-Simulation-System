@@ -17,7 +17,7 @@ import java.util.List;
  * underside.
  */
 public class AirportPlatform {
-    static final int MIN_X = -76, MIN_Y = -75, MAX_X = 740;
+    static final int MIN_X = -76, MIN_Y = -75;
     private static final int BEVEL = 16;
     private static final double EDGE_ON = 1e-7;
     private static final Color TOP = new Color(0x102431), BASE = new Color(0x213848),
@@ -41,20 +41,20 @@ public class AirportPlatform {
         }
     }
 
-    AirportPlatform(int maxY) {
-        x = new int[]{MIN_X + BEVEL, MAX_X - BEVEL, MAX_X, MAX_X,
-                MAX_X - BEVEL, MIN_X + BEVEL, MIN_X, MIN_X};
+    AirportPlatform(int maxX, int maxY) {
+        x = new int[]{MIN_X + BEVEL, maxX - BEVEL, maxX, maxX,
+                maxX - BEVEL, MIN_X + BEVEL, MIN_X, MIN_X};
         y = new int[]{MIN_Y, MIN_Y, MIN_Y + BEVEL, maxY - BEVEL,
                 maxY, maxY, maxY - BEVEL, MIN_Y + BEVEL};
         outline.moveTo(x[0], y[0]);
         for (int i = 1; i < x.length; i++) outline.lineTo(x[i], y[i]);
         outline.closePath();
         int inset = BEVEL;
-        joints.append(new RoundRectangle2D.Double(MIN_X + inset, MIN_Y + inset, MAX_X - MIN_X - 2 * inset,
+        joints.append(new RoundRectangle2D.Double(MIN_X + inset, MIN_Y + inset, maxX - MIN_X - 2 * inset,
                 maxY - MIN_Y - 2 * inset, 12, 12), false);
         for (int v = MIN_Y + 116; v < maxY - inset; v += 116) {
             joints.moveTo(MIN_X + inset, v);
-            joints.lineTo(MAX_X - inset, v);
+            joints.lineTo(maxX - inset, v);
         }
     }
 

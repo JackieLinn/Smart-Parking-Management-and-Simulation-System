@@ -19,7 +19,7 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 | 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
 | 历史统计 | Select a day or month and query parking starts, occupancy by hour, and average travel times for this run. A vehicle that moves between spaces contributes a parking start at each actual space. |
 
-The bundled [layout.csv](src/main/resources/layout.csv) defines the zones, service halls, lanes and space types. To use a different layout, add `"-Dparking.layout=/path/to/layout.csv"` to the Maven launch command. Allocation uses the existing parking service's eligibility rules. Zone colors show occupancy thresholds at 80% and 90%. Lane pressure is estimated from session activity. Automatic vehicle arrivals and device shutdowns are outside the current service interface.
+The console and its parking service use the bundled [parking-layout.json](src/main/resources/data/parking-layout.json). To use a different layout, add `"-Dparking.layout=/path/to/parking-layout.json"` to the Maven launch command. Allocation follows the service's eligibility rules. Zone colors show the 80% and 90% occupancy thresholds. Lane pressure is estimated from session activity. Automatic vehicle arrivals and device shutdowns are not exposed in the console.
 A Java 25 prototype for an airport parking facility. The current implementation uses in-memory repositories, and JUnit tests simulate vehicle and patrol events.
 
 ## Current features

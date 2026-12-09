@@ -12,31 +12,19 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.StringReader;
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class OverviewTest {
-    private static ParkingDesk layout() throws IOException {
-        String csv = """
-                ZONE,A,2,H1/H2,1,2,3,4,5,6
-                ZONE,B,1,H3,3,4,1,2,5,6
-                RANGE,1,4,CAR,0,0
-                """;
-        return ParkingDesk.read(new BufferedReader(new StringReader(csv)), "test.csv");
-    }
-
     @Test
-    void wrongParkingPreservesBothVehiclesAndCountsEachSpaceOnce() throws IOException {
-        ParkingDesk desk = layout();
+    void wrongParkingPreservesBothVehiclesAndCountsEachSpaceOnce() {
+        ParkingDesk desk = ParkingDeskTest.smallLayout(2, 4);
         Instant at = desk.now();
         long first = desk.service.reserveSpace("FIRST", at);
         long second = desk.service.reserveSpace("SECOND", at);
         desk.service.confirmEntry(first, at);
-        long wrongSpace = desk.sessions.findById(second).orElseThrow().spaceId();
+        long wrongSpace = desk.service.findSession(second).spaceId();
         desk.service.confirmParking(first, wrongSpace, at);
 
         OverviewData data = OverviewData.read(desk);
@@ -55,7 +43,7 @@ public class OverviewTest {
 
     @Test
     void drilldownKeepsItsLaneWhileServiceActionsUpdateTheMap() throws Exception {
-        ParkingDesk desk = layout();
+        ParkingDesk desk = ParkingDeskTest.smallLayout(2, 4);
         Instant now = desk.now();
         Instant older = now.minus(LaneTraffic.LONG_APPROACH);
         long first = desk.service.reserveSpace("FIRST", older);
@@ -68,22 +56,28 @@ public class OverviewTest {
             overview.refresh();
             var mix = (JComponent) component(overview, "space-mix");
             assertTrue(mix.getAccessibleContext().getAccessibleName().contains("总车位 12"));
+            JComboBox<?> blocks = (JComboBox<?>) component(overview, "block-filter");
+            assertEquals("A-02", blocks.getItemAt(2));
+            blocks.setSelectedItem("A-02");
+            JComboBox<?> lanes = (JComboBox<?>) component(overview, "lane-filter");
+            assertEquals(2, lanes.getItemCount());
+            assertEquals("A-02-01", lanes.getItemAt(1));
             button(overview, "airport-zone-A").doClick(0);
             assertTrue(button(overview, "zone-load-A").isSelected());
             assertTrue(mix.getAccessibleContext().getAccessibleName().contains("总车位 8"));
-            JButton lane = button(overview, "zone-lane-01");
+            JButton lane = button(overview, "zone-lane-A-01-01");
             assertTrue(lane.getToolTipText().contains("可能拥堵"));
             lane.doClick(0);
             JLabel title = (JLabel) component(overview, "map-view-title");
-            assertEquals("A 区 · 01 通道", title.getText());
+            assertEquals("A 区 · A-01-01 通道", title.getText());
 
-            desk.service.confirmParking(first, desk.sessions.findById(first).orElseThrow().spaceId(), now);
+            desk.service.confirmParking(first, desk.service.findSession(first).spaceId(), now);
             overview.refresh();
-            assertEquals("A 区 · 01 通道", title.getText());
+            assertEquals("A 区 · A-01-01 通道", title.getText());
             assertTrue(mix.getAccessibleContext().getAccessibleName().contains("实占 1"));
             button(overview, "map-back").doClick(0);
             assertEquals("A 区 · 通道地图", title.getText());
-            assertTrue(button(overview, "zone-lane-01").getToolTipText().contains("正常"));
+            assertTrue(button(overview, "zone-lane-A-01-01").getToolTipText().contains("正常"));
             button(overview, "map-back").doClick(0);
             assertEquals("机场布局示意", title.getText());
         });

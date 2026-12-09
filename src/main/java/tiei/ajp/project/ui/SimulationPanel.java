@@ -133,7 +133,7 @@ public class SimulationPanel extends JPanel {
 
     void refresh() {
         var previous = selected();
-        List<ParkingSession> active = owner.desk.sessions.findAll().stream()
+        List<ParkingSession> active = owner.desk.service.parkingSessions().stream()
                 .filter(s -> s.status() != ParkingSession.Status.EXITED)
                 .sorted(Comparator.comparingLong(ParkingSession::id).reversed()).toList();
         if (!model.rows.equals(active)) {

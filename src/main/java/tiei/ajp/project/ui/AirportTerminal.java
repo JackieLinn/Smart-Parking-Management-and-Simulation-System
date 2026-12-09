@@ -14,16 +14,24 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Projects the terminal and six boarding halls, paints visible facades, and checks whether buildings
+ * Projects the terminal and configured boarding halls, paints visible facades, and checks whether buildings
  * occlude the ground.
  */
 public class AirportTerminal {
     static final int HEIGHT = 32;
-    static final List<String> HALLS = List.of("H1", "H2", "H3", "H4", "H5", "H6");
     static final int HALL_STEP = 112;
     private static final Color OUTLINE = new Color(0x7896a8), GLASS = new Color(0x172f41),
             MULLION = new Color(0x718d9c), HIGHLIGHT = new Color(0x68dfef);
     private final List<Building> buildings = new ArrayList<>();
+    private final List<String> hallCodes;
+
+    AirportTerminal(List<String> hallCodes) {
+        this.hallCodes = List.copyOf(hallCodes);
+    }
+
+    int apronWidth() {
+        return 120 + Math.max(0, hallCodes.size() - 1) * HALL_STEP;
+    }
 
     /**
      * The screen outline, window band, and dividers for a facade facing the viewer.
@@ -114,10 +122,11 @@ public class AirportTerminal {
         double originDepth = camera.depth(0, 0, 0);
         double sideX = camera.depth(1, 0, 0) - originDepth;
         double sideY = camera.depth(0, 1, 0) - originDepth;
-        for (int i = 0; i < HALLS.size(); i++)
-            buildings.add(building(ground, riseX, riseY, sideX, sideY, HALLS.get(i), 10 + i * HALL_STEP, -17, 57, 66, 24));
+        for (int i = 0; i < hallCodes.size(); i++)
+            buildings.add(building(ground, riseX, riseY, sideX, sideY, hallCodes.get(i), 10 + i * HALL_STEP,
+                    -17, 57, 66, 24));
         if (sideX < 0) Collections.reverse(buildings);
-        Building spine = building(ground, riseX, riseY, sideX, sideY, "", -7, -63, 675, 46, HEIGHT);
+        Building spine = building(ground, riseX, riseY, sideX, sideY, "", -7, -63, apronWidth() - 5, 46, HEIGHT);
         buildings.add(sideY < 0 ? buildings.size() : 0, spine);
     }
 
@@ -184,11 +193,11 @@ public class AirportTerminal {
      */
     void drawApron(Graphics2D g) {
         g.setColor(new Color(0x203949));
-        g.fillRect(-9, -64, 680, 127);
+        g.fillRect(-9, -64, apronWidth(), 127);
         g.setColor(new Color(0x365163));
-        for (int y = 14; y <= 57; y += 9) g.drawLine(-7, y, 662, y);
+        for (int y = 14; y <= 57; y += 9) g.drawLine(-7, y, apronWidth() - 18, y);
         g.setColor(new Color(0x89a8b4));
-        for (int i = 0; i < HALLS.size(); i++)
+        for (int i = 0; i < hallCodes.size(); i++)
             for (int n = 0; n < 6; n++)
                 g.drawLine(30 + i * HALL_STEP + n * 2, 67, 30 + i * HALL_STEP + n * 2, 76);
     }

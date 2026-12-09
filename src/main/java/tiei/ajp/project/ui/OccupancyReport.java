@@ -65,7 +65,7 @@ public class OccupancyReport {
         LongSummaryStatistics outbound = new LongSummaryStatistics();
         boolean hasOccupancy = false;
 
-        for (var session : desk.sessions.findAll()) {
+        for (var session : desk.service.parkingSessions()) {
             var visits = session.occupancies();
             if (visits.isEmpty()) continue;
             if (starts.containsKey(desk.zone(visits.getFirst().spaceId())) && within(session.parkedAt(), from, until)) {

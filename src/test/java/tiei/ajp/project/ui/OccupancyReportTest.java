@@ -7,8 +7,6 @@
 
 package tiei.ajp.project.ui;
 
-import java.io.BufferedReader;
-import java.io.StringReader;
 import java.time.LocalDate;
 
 import org.junit.jupiter.api.Test;
@@ -17,12 +15,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class OccupancyReportTest {
     @Test
-    void countsPhysicalParkingAcrossZonesAndSplitsHoursAtMidnight() throws Exception {
-        var desk = ParkingDesk.read(new BufferedReader(new StringReader("""
-                ZONE,A,1,H1,1,1,1,1,1,1
-                ZONE,B,1,H2,1,1,1,1,1,1
-                RANGE,1,1,CAR,0,0
-                """)), "test");
+    void countsPhysicalParkingAcrossZonesAndSplitsHoursAtMidnight() {
+        var desk = ParkingDeskTest.smallLayout(1, 1);
         var day = LocalDate.of(2024, 1, 2);
         var midnight = day.atStartOfDay(UiText.ZONE).toInstant();
         long id = desk.service.reserveSpace("TEST-A", midnight.minusSeconds(2400));

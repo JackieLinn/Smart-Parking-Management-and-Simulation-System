@@ -119,9 +119,10 @@ public class Dashboard extends JFrame {
         JPanel brand = clear(new FlowLayout(FlowLayout.LEFT, 0, 0));
         brand.add(new JLabel(new HeaderMark(true, false)));
         brand.add(Box.createHorizontalStrut(8));
-        brand.add(mono("MIA", 20, INK));
-        brand.add(Box.createHorizontalStrut(9));
-        brand.add(label("机场停车运行中心", 12, MUTED, false));
+        var layout = desk.service.parkingLayout();
+        JLabel airport = label(layout.airportName(), 13, INK, true);
+        airport.setToolTipText(layout.airportCode());
+        brand.add(airport);
         JPanel left = clear(new GridBagLayout());
         GridBagConstraints align = new GridBagConstraints();
         align.weightx = 1;

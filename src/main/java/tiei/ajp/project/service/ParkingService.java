@@ -373,6 +373,17 @@ public class ParkingService {
         return sessions.findAll();
     }
 
+    /**
+     * Returns the configured inventory used by allocation and device simulation.
+     *
+     * @return the parking layout
+     * @throws IllegalStateException if this service was constructed with standalone spaces
+     */
+    public ParkingLayout parkingLayout() {
+        requireConfiguredLayout();
+        return layout;
+    }
+
     private static Map<String, Integer> configuredZoneCapacities(ParkingLayout layout) {
         Map<String, Integer> capacities = new LinkedHashMap<>();
         if (layout == null) {

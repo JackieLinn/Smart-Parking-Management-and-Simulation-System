@@ -20,7 +20,6 @@ import java.util.function.Consumer;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicGraphicsUtils;
 
-import static tiei.ajp.project.ui.AirportTerminal.HALLS;
 import static tiei.ajp.project.ui.AirportTerminal.HALL_STEP;
 
 /**
@@ -33,14 +32,17 @@ public class AirportMap extends JPanel {
     private static final int BACK = 91, FRONT = 275, LOT = 201, ROW_PITCH = 278;
     private final List<List<Hit>> rows = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
-    private final AirportTerminal terminal = new AirportTerminal();
+    private final List<String> hallCodes;
+    private final AirportTerminal terminal;
     private final AirportPlatform platform;
     private final AirportCamera camera;
     private final List<Hit> labelOrder = new ArrayList<>();
     private String selected;
 
-    AirportMap(Map<String, List<String>> zoneHalls, Consumer<String> onSelect) {
+    AirportMap(List<String> hallCodes, Map<String, List<String>> zoneHalls, Consumer<String> onSelect) {
         super(null);
+        this.hallCodes = List.copyOf(hallCodes);
+        terminal = new AirportTerminal(this.hallCodes);
         setName("airport-map");
         setOpaque(true);
         setBackground(new Color(0x0c1b2a));
@@ -63,8 +65,10 @@ public class AirportMap extends JPanel {
             rows.get(row).add(hit);
         }
         int farEdge = 372 + ROW_PITCH * extraRows();
-        platform = new AirportPlatform(farEdge);
-        camera = new AirportCamera(AirportPlatform.MIN_X, AirportPlatform.MIN_Y, AirportPlatform.MAX_X, farEdge,
+        int rightEdge = Math.max(terminal.apronWidth() + 60,
+                ordered.stream().mapToInt(hit -> hit.left + LOT + 91).max().orElse(0));
+        platform = new AirportPlatform(rightEdge, farEdge);
+        camera = new AirportCamera(AirportPlatform.MIN_X, AirportPlatform.MIN_Y, rightEdge, farEdge,
                 AirportTerminal.HEIGHT);
         MapGestures gestures = new MapGestures(this, camera, this::viewChanged);
         for (int row = 0; row < rows.size(); row++) {
@@ -413,9 +417,9 @@ public class AirportMap extends JPanel {
         Hit(String zone, List<String> halls) {
             this.zone = zone;
             this.halls = List.copyOf(halls);
-            double center = halls.stream().mapToInt(HALLS::indexOf).filter(i -> i >= 0)
-                    .average().orElse((HALLS.size() - 1) / 2d);
-            left = (int) Math.max(0, Math.min((HALLS.size() - 2) * HALL_STEP, Math.round((center - .5) * HALL_STEP)));
+            double center = halls.stream().mapToInt(hallCodes::indexOf).filter(i -> i >= 0)
+                    .average().orElse((hallCodes.size() - 1) / 2d);
+            left = (int) Math.max(0, Math.min((hallCodes.size() - 2) * HALL_STEP, Math.round((center - .5) * HALL_STEP)));
             setName("airport-zone-" + zone);
             setText(zone + " 区");
             setBorderPainted(false);
