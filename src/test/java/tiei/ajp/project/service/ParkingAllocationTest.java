@@ -10,6 +10,9 @@ package tiei.ajp.project.service;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tiei.ajp.project.model.ParkingRequest;
+import tiei.ajp.project.model.ParkingAisle;
+import tiei.ajp.project.model.ParkingLayout;
+import tiei.ajp.project.model.ParkingZone;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.ParkingUser;
@@ -20,7 +23,9 @@ import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -52,6 +57,37 @@ public class ParkingAllocationTest {
         assertEquals(ONE_HOUR, session.request().intendedStay());
         assertEquals(UserType.OCCASIONAL, session.userType());
         assertNull(session.userId());
+    }
+
+    @Test
+    @DisplayName("Flight timing chooses near or remote spaces and simultaneous arrivals spread across aisles")
+    void appliesFlightTimingAndSimultaneousAisleDispersion() {
+        ParkingLayout layout = routingLayout();
+        assertTrue(layout.walkingDistanceToHallMeters(3, "H1")
+                > layout.walkingDistanceToHallMeters(1, "H1"));
+        InMemoryParkingSessionRepository nearSessions = new InMemoryParkingSessionRepository();
+        ParkingService nearParking = new ParkingService(layout, nearSessions);
+        ParkingRequest imminent = new ParkingRequest("NEAR", VehicleType.CAR, ONE_HOUR, false, false, false,
+                "H1", null, null, null, ENTRY_TIME.plus(30, ChronoUnit.MINUTES), false);
+        nearParking.reserveSpaceForRequest(imminent, null, ENTRY_TIME);
+        assertEquals(1L, nearSessions.findAll().getFirst().spaceId());
+
+        InMemoryParkingSessionRepository farSessions = new InMemoryParkingSessionRepository();
+        ParkingService farParking = new ParkingService(layout, farSessions);
+        ParkingRequest distant = new ParkingRequest("FAR", VehicleType.CAR, ONE_HOUR, false, false, false,
+                "H1", null, null, null, ENTRY_TIME.plus(4, ChronoUnit.HOURS), false);
+        assertEquals("H1", distant.destinationHallCode());
+        assertTrue(distant.prefersFartherSpace(ENTRY_TIME));
+        farParking.reserveSpaceForRequest(distant, null, ENTRY_TIME);
+        assertEquals(3L, farSessions.findAll().getFirst().spaceId());
+
+        ParkingService simultaneousParking = new ParkingService(layout, new InMemoryParkingSessionRepository());
+        long first = simultaneousParking.reserveSpaceForRequest(
+                new ParkingRequest("FIRST", VehicleType.CAR, ONE_HOUR, false, false, false, "H1"), null, ENTRY_TIME);
+        long second = simultaneousParking.reserveSpaceForRequest(
+                new ParkingRequest("SECOND", VehicleType.CAR, ONE_HOUR, false, false, false, "H1"), null, ENTRY_TIME);
+        assertEquals(1L, first);
+        assertEquals(2L, second);
     }
 
     /**
@@ -240,6 +276,23 @@ public class ParkingAllocationTest {
      */
     private ParkingService parking(ParkingSpace... spaces) {
         return new ParkingService(List.of(spaces), sessions);
+    }
+
+    private static ParkingLayout routingLayout() {
+        List<ParkingAisle> aisles = List.of(new ParkingAisle(1, 1, "A-01-01"),
+                new ParkingAisle(2, 1, "A-02-01"), new ParkingAisle(3, 1, "A-03-01"));
+        List<ParkingSpace> spaces = List.of(new ParkingSpace(1, "A-01", 1L, SpaceCategory.GENERAL_USE,
+                        VehicleType.CAR, false, false),
+                new ParkingSpace(2, "A-02", 2L, SpaceCategory.GENERAL_USE, VehicleType.CAR, false, false),
+                new ParkingSpace(3, "A-03", 3L, SpaceCategory.GENERAL_USE, VehicleType.CAR, false, false));
+        Map<Long, ParkingLayout.Position> positions = Map.of(
+                1L, new ParkingLayout.Position("A", "A-01", 1, 10, 10),
+                2L, new ParkingLayout.Position("A", "A-02", 1, 10, 20),
+                3L, new ParkingLayout.Position("A", "A-03", 1, 10, 100));
+        return new ParkingLayout("TEST", "Test", Map.of("H1", 1L),
+                List.of(new ParkingZone(1, "A", List.of("H1"))), aisles, spaces,
+                Map.of("A", new ParkingLayout.ZoneGeometry(100, 100, 50, 0)),
+                Map.of(), positions, 0, 0);
     }
 
     /**

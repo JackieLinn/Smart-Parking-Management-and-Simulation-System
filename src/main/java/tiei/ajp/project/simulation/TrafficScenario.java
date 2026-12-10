@@ -39,18 +39,21 @@ public class TrafficScenario {
     private final Map<String, String> arrivals;
     private final Map<String, String> airlines;
     private final Map<String, ParkingUser> badges;
+    private final Map<String, Long> departureOffsetsSeconds;
     private final int temporaryUnavailableSpacePercent;
     private final int temporaryUnavailableSeconds;
 
     private TrafficScenario(List<TrafficVehicleProfile> profiles, Map<String, String> departures,
                             Map<String, String> arrivals, Map<String, String> airlines,
-                            Map<String, ParkingUser> badges, int temporaryUnavailableSpacePercent,
+                            Map<String, ParkingUser> badges, Map<String, Long> departureOffsetsSeconds,
+                            int temporaryUnavailableSpacePercent,
                             int temporaryUnavailableSeconds) {
         this.profiles = List.copyOf(profiles);
         this.departures = Map.copyOf(departures);
         this.arrivals = Map.copyOf(arrivals);
         this.airlines = Map.copyOf(airlines);
         this.badges = Map.copyOf(badges);
+        this.departureOffsetsSeconds = Map.copyOf(departureOffsetsSeconds);
         this.temporaryUnavailableSpacePercent = temporaryUnavailableSpacePercent;
         this.temporaryUnavailableSeconds = temporaryUnavailableSeconds;
     }
@@ -58,8 +61,8 @@ public class TrafficScenario {
     static TrafficScenario ordinaryTraffic(int minStayMinutes, int maxStayMinutes) {
         return new TrafficScenario(List.of(new TrafficVehicleProfile("ordinary", 100, "SIM",
                 4.4, 1.8, 1.5, "H1", null, null, null, null,
-                minStayMinutes, maxStayMinutes, null, false, false, false, false)), Map.of(), Map.of(), Map.of(),
-                Map.of(), 0, 0);
+                minStayMinutes, maxStayMinutes, null, false, false, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), 0, 0);
     }
 
     static TrafficScenario read(InputStream input, String source) throws IOException {
@@ -74,6 +77,8 @@ public class TrafficScenario {
         Map<String, String> airlines = stringDirectory(root.get("airlines"), "airlines", source);
         Map<String, ParkingUser> badges = readBadges(root.get("badges"), source);
         validateReferences(profiles, departures, arrivals, airlines, badges, source);
+        Map<String, Long> departureOffsets = longDirectory(root.get("departureOffsetsSeconds"),
+                "departureOffsetsSeconds", source);
         int unavailablePercent = optionalInteger(root, "temporaryUnavailableSpacePercent", source, 0);
         int unavailableSeconds = optionalInteger(root, "temporaryUnavailableSeconds", source, 0);
         require(unavailablePercent >= 0 && unavailablePercent <= 100, source,
@@ -81,7 +86,7 @@ public class TrafficScenario {
         require(unavailableSeconds >= 0, source, "temporaryUnavailableSeconds cannot be negative");
         require((unavailablePercent == 0) == (unavailableSeconds == 0), source,
                 "temporary unavailability percent and duration must both be zero or positive");
-        return new TrafficScenario(profiles, departures, arrivals, airlines, badges,
+        return new TrafficScenario(profiles, departures, arrivals, airlines, badges, departureOffsets,
                 unavailablePercent, unavailableSeconds);
     }
 
@@ -143,7 +148,16 @@ public class TrafficScenario {
                     integer(value, "maxStayMinutes", source), optionalInteger(value, "declaredStayMinutes", source),
                     bool(value, "needsCharging", source),
                     bool(value, "needsAccessibleSpace", source), bool(value, "verifiedAccessiblePermit", source),
-                    optionalBoolean(value, "wrongParking", source)));
+                    optionalInteger(value, "wrongParkingPercent", source, legacyPercent(value, "wrongParking", source)),
+                    optionalInteger(value, "accessibleViolationPercent", source, 0),
+                    optionalInteger(value, "entryDelayPercent", source, 0),
+                    optionalInteger(value, "entryDelaySeconds", source, 0),
+                    optionalInteger(value, "exitDelayPercent", source, 0),
+                    optionalInteger(value, "exitDelaySeconds", source, 0),
+                    optionalInteger(value, "cameraFaultPercent", source, 0),
+                    optionalInteger(value, "sensorFaultPercent", source, 0),
+                    optionalInteger(value, "deviceFaultAfterSeconds", source, 0),
+                    optionalInteger(value, "deviceFaultDurationSeconds", source, 0)));
         }
         return profiles;
     }
@@ -157,6 +171,20 @@ public class TrafficScenario {
             require(entry.getValue().isTextual() && !entry.getValue().textValue().isBlank(),
                     source, name + " values must be non-empty strings");
             result.put(entry.getKey().toUpperCase(java.util.Locale.ROOT), entry.getValue().textValue());
+        }
+        return result;
+    }
+
+    private static Map<String, Long> longDirectory(JsonNode node, String name, String source) throws IOException {
+        if (node == null) return Map.of();
+        require(node.isObject(), source, name + " must be an object");
+        Map<String, Long> result = new LinkedHashMap<>();
+        Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+        while (fields.hasNext()) {
+            Map.Entry<String, JsonNode> entry = fields.next();
+            require(entry.getValue().canConvertToLong() && entry.getValue().longValue() >= 0,
+                    source, name + " values must be non-negative integers");
+            result.put(entry.getKey().toUpperCase(java.util.Locale.ROOT), entry.getValue().longValue());
         }
         return result;
     }
@@ -229,10 +257,10 @@ public class TrafficScenario {
         return value.booleanValue();
     }
 
-    private static boolean optionalBoolean(JsonNode node, String field, String source) throws IOException {
+    private static int legacyPercent(JsonNode node, String field, String source) throws IOException {
         JsonNode value = node == null ? null : node.get(field);
         require(value == null || value.isNull() || value.isBoolean(), source, "invalid boolean field " + field);
-        return value != null && value.booleanValue();
+        return value != null && value.booleanValue() ? 100 : 0;
     }
 
     private static void require(boolean condition, String source, String message) throws IOException {
@@ -257,6 +285,10 @@ public class TrafficScenario {
 
     Map<String, ParkingUser> badges() {
         return badges;
+    }
+
+    Map<String, Long> departureOffsetsSeconds() {
+        return departureOffsetsSeconds;
     }
 
     int temporaryUnavailableSpacePercent() {

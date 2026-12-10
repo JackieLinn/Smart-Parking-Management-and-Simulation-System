@@ -12,6 +12,7 @@ import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingPricing;
+import tiei.ajp.project.model.ParkingPenalty;
 import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.UserType;
 import tiei.ajp.project.model.VehicleType;
@@ -39,14 +40,16 @@ public class TrafficSimulationTest {
     private static final Instant START = Instant.parse("2027-01-28T00:00:00Z");
 
     @Test
-    void bundledTrafficCompletesAndReplaysWithTheSameSeed() throws IOException {
+    void showcaseTrafficCompletesAndReplaysWithTheSameSeed() throws IOException {
         ParkingLayout layout = ParkingLayoutLoader.loadDefault();
-        var settings = TrafficSettings.loadDefault();
+        var settings = settingsForScenario("traffic/short.properties", 60);
         var first = parking(layout);
         var second = parking(layout);
+        var firstTraffic = new TrafficSimulation(layout, first, START, settings);
+        var secondTraffic = new TrafficSimulation(layout, second, START, settings);
 
-        assertTrue(new TrafficSimulation(layout, first, START, settings).runToEnd());
-        assertTrue(new TrafficSimulation(layout, second, START, settings).runToEnd());
+        assertTrue(firstTraffic.runToEnd());
+        assertTrue(secondTraffic.runToEnd());
         List<EntryQueueRequest> scans = first.entryQueueRequests();
         List<EntryQueueRequest> replayScans = second.entryQueueRequests();
         assertEquals(5, scans.size());
@@ -73,8 +76,8 @@ public class TrafficSimulationTest {
                 assertTrue(visit.billableDuration().compareTo(scan.request().intendedStay()) > 0);
                 assertEquals(1, visit.settledCharge().penalties().size());
             } else if (scan.request().licensePlate().startsWith("SIM-OCC")) {
-                assertEquals(tiei.ajp.project.model.ParkingPenalty.Type.WRONG_PARKING,
-                        visit.settledCharge().penalties().getFirst().type());
+                assertTrue(visit.settledCharge().penalties().stream().anyMatch(penalty ->
+                        penalty.type() == tiei.ajp.project.model.ParkingPenalty.Type.WRONG_PARKING));
             } else {
                 assertEquals(scan.request().intendedStay(), visit.billableDuration());
                 assertTrue(visit.settledCharge().penalties().isEmpty());
@@ -88,13 +91,84 @@ public class TrafficSimulationTest {
                 && session.request().hasAccessiblePermit()));
         assertEquals("H4", first.parkingSessions().stream().filter(session -> session.userType() == UserType.AIRPORT_EMPLOYEE)
                 .findFirst().orElseThrow().request().destinationHallCode());
+        ParkingSession airportEmployee = first.parkingSessions().stream()
+                .filter(session -> session.userType() == UserType.AIRPORT_EMPLOYEE).findFirst().orElseThrow();
+        assertEquals("AX101", airportEmployee.request().departingFlightNumber());
+        assertEquals(START.plusSeconds(1800), airportEmployee.request().departingFlightAt());
         assertEquals("H3", first.parkingSessions().stream().filter(session -> session.userType() == UserType.AIRLINE_STAFF)
                 .findFirst().orElseThrow().request().destinationHallCode());
+        assertEquals("AX", first.parkingSessions().stream().filter(session -> session.userType() == UserType.AIRLINE_STAFF)
+                .findFirst().orElseThrow().request().airlineCode());
         assertEquals("H6", first.parkingSessions().stream().filter(session -> session.userType() == UserType.TRANSPORT_OPERATOR)
                 .findFirst().orElseThrow().request().destinationHallCode());
+        ParkingSession transportOperator = first.parkingSessions().stream()
+                .filter(session -> session.userType() == UserType.TRANSPORT_OPERATOR).findFirst().orElseThrow();
+        assertEquals("AX202", transportOperator.request().arrivingFlightNumber());
+        assertEquals("G", transportOperator.exitGateCode().substring(0, 1));
+        assertEquals("BANK_CARD", transportOperator.paymentMethod());
+        assertEquals("AUTOMATIC_DEBIT", first.parkingSessions().stream()
+                .filter(session -> session.userType() == UserType.SUBSCRIBER).findFirst().orElseThrow().paymentMethod());
         assertEquals(1, first.securityIncidents().size());
         assertTrue(first.securityIncidents().getFirst().fine() != null);
+        var anomalyTypes = first.parkingSessions().stream().flatMap(session ->
+                        session.settledCharge().penalties().stream())
+                .map(ParkingPenalty::type).collect(java.util.stream.Collectors.toSet());
+        assertTrue(anomalyTypes.contains(ParkingPenalty.Type.UNAUTHORIZED_ACCESSIBLE_SPACE_USE));
+        assertTrue(firstTraffic.devices().alerts().stream().anyMatch(alert ->
+                alert.type() == tiei.ajp.project.device.DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT));
+        assertTrue(firstTraffic.devices().alerts().stream().anyMatch(alert ->
+                alert.type() == tiei.ajp.project.device.DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT));
+        assertTrue(firstTraffic.devices().alerts().stream().anyMatch(alert ->
+                alert.type() == tiei.ajp.project.device.DeviceAlert.Type.DEVICE_FAULT
+                        && alert.resolvedAt() != null));
         assertTrue(first.zoneOccupancy().stream().allMatch(zone -> zone.occupiedSpaces() == 0));
+    }
+
+    @Test
+    void fullCapacityScenarioRunsQueuesThresholdsLongTermParkingAndMonthlyBilling() throws IOException {
+        ParkingLayout layout = ParkingLayoutLoader.loadDefault();
+        TrafficSettings settings = settingsForScenario("traffic/full-capacity.properties", 1000000);
+        ParkingService parking = parking(layout, settings.patrolOfficerCount());
+
+        var fullRun = new TrafficSimulation(layout, parking, START, settings);
+        assertTrue(fullRun.runToEnd());
+
+        assertEquals(1200, parking.entryQueueRequests().size());
+        assertEquals(1200, parking.parkingSessions().size());
+        assertTrue(parking.parkingSessions().stream().allMatch(session ->
+                session.status() == ParkingSession.Status.EXITED));
+        assertTrue(parking.parkingSessions().stream().allMatch(session ->
+                session.exitGateCode() != null && session.paymentMethod() != null));
+        assertTrue(parking.entryQueueRequests().stream().anyMatch(entry ->
+                entry.assignedAt().isAfter(entry.requestedAt())));
+        var capacities = parking.zoneOccupancy().stream().collect(java.util.stream.Collectors.toMap(
+                zone -> zone.zoneCode(), zone -> zone.capacity()));
+        assertTrue(fullRun.peakOccupiedByZone().entrySet().stream().filter(entry ->
+                        entry.getValue() * 100 >= capacities.get(entry.getKey()) * 90).count() >= 1,
+                "the traffic must reach the 90 percent access limit in a zone: "
+                        + fullRun.peakOccupiedByZone() + " of " + capacities);
+        assertTrue(parking.entryQueueRequests().stream()
+                        .filter(entry -> "H6".equals(entry.request().destinationHallCode()))
+                        .map(entry -> layout.positionOf(parking.findSession(entry.sessionId()).spaceId()).zoneCode())
+                        .anyMatch(zone -> !zone.equals("C")),
+                "vehicles headed for the saturated C zone should be redirected into another zone");
+        assertTrue(parking.zoneOccupancyAlerts().stream().map(alert -> alert.zoneCode()).distinct().count() >= 2);
+        assertTrue(parking.zoneOccupancyAlerts().stream().allMatch(alert ->
+                alert.occupiedSpaces() * 100 >= alert.capacity() * 80));
+        assertTrue(parking.parkingSessions().stream().anyMatch(session ->
+                layout.spaces().stream().filter(space -> space.id() == session.spaceId())
+                        .anyMatch(space -> space.category() == tiei.ajp.project.model.SpaceCategory.LONG_TERM)));
+        for (long userId : List.of(1002L, 1003L)) {
+            var employeeSessions = parking.parkingSessions().stream()
+                    .filter(session -> session.userId() != null && session.userId() == userId)
+                    .toList();
+            assertFalse(employeeSessions.isEmpty());
+            var months = employeeSessions.stream().map(session ->
+                            java.time.YearMonth.from(session.exitedAt().atZone(java.time.ZoneId.of("Asia/Shanghai"))))
+                    .distinct().toList();
+            assertTrue(months.stream().allMatch(month -> parking.monthlyBill(userId, month).debitedAt() != null));
+        }
+        assertTrue(parking.transportPassPayments().size() > 0);
     }
 
     private static void assertSettlementByUserType(ParkingSession session) {
@@ -187,7 +261,9 @@ public class TrafficSimulationTest {
 
     @Test
     void changingTheScenarioRunsDifferentTrafficAtTheMainConfigurationSpeed() {
-        Properties main = TrafficSettings.readBundledProperties();
+        Properties main = new Properties();
+        main.setProperty("scenario", "traffic/short.properties");
+        main.setProperty("timeScale", "60");
         assertEquals(5, TrafficSettings.fromScenario(main, TrafficSettings.class::getResourceAsStream).vehicleCount);
         main.setProperty("timeScale", "120");
         main.setProperty("scenario", "traffic/alternate.properties");
@@ -216,7 +292,8 @@ public class TrafficSimulationTest {
 
     @Test
     void reportsTheMissingScenarioPath() {
-        Properties main = TrafficSettings.readBundledProperties();
+        Properties main = new Properties();
+        main.setProperty("timeScale", "60");
         main.setProperty("scenario", "traffic/missing.properties");
         var error = assertThrows(UncheckedIOException.class,
                 () -> TrafficSettings.fromScenario(main, TrafficSettings.class::getResourceAsStream));
@@ -236,8 +313,20 @@ public class TrafficSimulationTest {
     }
 
     private static ParkingService parking(ParkingLayout layout) {
+        return parking(layout, 1);
+    }
+
+    private static TrafficSettings settingsForScenario(String scenario, int timeScale) {
+        Properties main = new Properties();
+        main.setProperty("scenario", scenario);
+        main.setProperty("timeScale", Integer.toString(timeScale));
+        return TrafficSettings.fromScenario(main, TrafficSettings.class::getResourceAsStream);
+    }
+
+    private static ParkingService parking(ParkingLayout layout, int patrolOfficerCount) {
         return new ParkingService(layout, new InMemoryParkingSessionRepository(),
-                new InMemorySecurityIncidentRepository(), List.of(new PatrolOfficer(1, "P01", "Demo patrol")),
+                new InMemorySecurityIncidentRepository(), java.util.stream.LongStream.rangeClosed(1, patrolOfficerCount)
+                .mapToObj(id -> new PatrolOfficer(id, "P%02d".formatted(id), "Demo patrol " + id)).toList(),
                 java.time.Duration.ofMinutes(3), ParkingPricingLoader.loadDefault());
     }
 

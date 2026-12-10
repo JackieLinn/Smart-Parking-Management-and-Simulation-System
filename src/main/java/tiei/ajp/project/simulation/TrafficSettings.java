@@ -25,6 +25,8 @@ public class TrafficSettings {
     final int maxArrivalGapSeconds;
     final Duration travelTime;
     final TrafficScenario scenario;
+    final boolean automaticMonthlyBilling;
+    final int patrolOfficerCount;
 
     private TrafficSettings(Properties properties, TrafficScenario scenario) {
         this.scenario = scenario;
@@ -34,6 +36,12 @@ public class TrafficSettings {
         minArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.minSeconds");
         maxArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.maxSeconds");
         travelTime = Duration.ofSeconds(positiveInt(properties, "traffic.travelSeconds"));
+        String automaticBilling = properties.getProperty("traffic.autoDebitMonthlyBills", "true").strip();
+        if (!automaticBilling.equalsIgnoreCase("true") && !automaticBilling.equalsIgnoreCase("false")) {
+            throw new IllegalArgumentException("traffic.autoDebitMonthlyBills must be true or false");
+        }
+        automaticMonthlyBilling = Boolean.parseBoolean(automaticBilling);
+        patrolOfficerCount = positiveInt(properties, "traffic.patrolOfficerCount", 1);
         if (maxArrivalGapSeconds < minArrivalGapSeconds) {
             throw new IllegalArgumentException("Traffic arrival maximum must be at least the minimum");
         }
@@ -54,6 +62,10 @@ public class TrafficSettings {
         return timeScale;
     }
 
+    public int patrolOfficerCount() {
+        return patrolOfficerCount;
+    }
+
     static Properties readBundledProperties() {
         return readProperties("/simulation.properties", TrafficSettings.class::getResourceAsStream);
     }
@@ -66,6 +78,7 @@ public class TrafficSettings {
         String resource = scenario.startsWith("/") ? scenario : "/" + scenario;
         Properties settings = readProperties(resource, openResource);
         settings.setProperty("timeScale", main.getProperty("timeScale", ""));
+        settings.putIfAbsent("traffic.patrolOfficerCount", "1");
         String profileFile = settings.getProperty("traffic.profileFile", "").strip();
         TrafficScenario trafficScenario = profileFile.isEmpty() ? ordinaryTraffic(settings)
                 : readScenario(profileFile, openResource);
@@ -105,6 +118,11 @@ public class TrafficSettings {
     }
 
     static int positiveInt(Properties properties, String key) {
+        return positiveInt(properties, key, -1);
+    }
+
+    private static int positiveInt(Properties properties, String key, int defaultValue) {
+        if (defaultValue > 0 && !properties.containsKey(key)) return defaultValue;
         long value = longValue(properties, key);
         if (value <= 0 || value > Integer.MAX_VALUE) {
             throw new IllegalArgumentException(key + " must be a positive integer");

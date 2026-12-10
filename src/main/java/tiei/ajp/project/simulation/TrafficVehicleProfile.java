@@ -33,7 +33,16 @@ public class TrafficVehicleProfile {
     private final boolean needsCharging;
     private final boolean needsAccessibleSpace;
     private final boolean verifiedAccessiblePermit;
-    private final boolean wrongParking;
+    private final int wrongParkingPercent;
+    private final int accessibleViolationPercent;
+    private final int entryDelayPercent;
+    private final int entryDelaySeconds;
+    private final int exitDelayPercent;
+    private final int exitDelaySeconds;
+    private final int cameraFaultPercent;
+    private final int sensorFaultPercent;
+    private final int deviceFaultAfterSeconds;
+    private final int deviceFaultDurationSeconds;
 
     public TrafficVehicleProfile(String code, int sharePercent, String platePrefix,
                                  double lengthMeters, double widthMeters, double heightMeters,
@@ -41,7 +50,11 @@ public class TrafficVehicleProfile {
                                  String airline, String badge, int minStayMinutes, int maxStayMinutes,
                                  Integer declaredStayMinutes,
                                  boolean needsCharging, boolean needsAccessibleSpace,
-                                 boolean verifiedAccessiblePermit, boolean wrongParking) {
+                                 boolean verifiedAccessiblePermit, int wrongParkingPercent,
+                                 int accessibleViolationPercent, int entryDelayPercent, int entryDelaySeconds,
+                                 int exitDelayPercent, int exitDelaySeconds, int cameraFaultPercent,
+                                 int sensorFaultPercent, int deviceFaultAfterSeconds,
+                                 int deviceFaultDurationSeconds) {
         this.code = Objects.requireNonNull(code);
         this.sharePercent = sharePercent;
         this.platePrefix = Objects.requireNonNull(platePrefix);
@@ -59,7 +72,16 @@ public class TrafficVehicleProfile {
         this.needsCharging = needsCharging;
         this.needsAccessibleSpace = needsAccessibleSpace;
         this.verifiedAccessiblePermit = verifiedAccessiblePermit;
-        this.wrongParking = wrongParking;
+        this.wrongParkingPercent = wrongParkingPercent;
+        this.accessibleViolationPercent = accessibleViolationPercent;
+        this.entryDelayPercent = entryDelayPercent;
+        this.entryDelaySeconds = entryDelaySeconds;
+        this.exitDelayPercent = exitDelayPercent;
+        this.exitDelaySeconds = exitDelaySeconds;
+        this.cameraFaultPercent = cameraFaultPercent;
+        this.sensorFaultPercent = sensorFaultPercent;
+        this.deviceFaultAfterSeconds = deviceFaultAfterSeconds;
+        this.deviceFaultDurationSeconds = deviceFaultDurationSeconds;
         validate();
     }
 
@@ -69,13 +91,26 @@ public class TrafficVehicleProfile {
                 || lengthMeters <= 0 || widthMeters <= 0 || heightMeters <= 0
                 || minStayMinutes <= 0 || maxStayMinutes < minStayMinutes
                 || declaredStayMinutes != null && declaredStayMinutes <= 0
-                || verifiedAccessiblePermit && !needsAccessibleSpace) {
+                || verifiedAccessiblePermit && !needsAccessibleSpace
+                || !percentage(wrongParkingPercent) || !percentage(accessibleViolationPercent)
+                || !percentage(entryDelayPercent) || !percentage(exitDelayPercent)
+                || !percentage(cameraFaultPercent) || !percentage(sensorFaultPercent)
+                || entryDelaySeconds < 0 || exitDelaySeconds < 0 || deviceFaultAfterSeconds < 0
+                || deviceFaultDurationSeconds < 0
+                || entryDelayPercent > 0 && entryDelaySeconds == 0
+                || exitDelayPercent > 0 && exitDelaySeconds == 0
+                || ((cameraFaultPercent > 0 || sensorFaultPercent > 0)
+                && deviceFaultDurationSeconds == 0)) {
             throw new IllegalArgumentException("Invalid traffic vehicle profile: " + code);
         }
         int destinations = present(hall) + present(departingFlight) + present(arrivingFlight) + present(airline);
-        if (destinations != 1) {
-            throw new IllegalArgumentException("A traffic profile must specify exactly one destination source: " + code);
+        if (destinations == 0) {
+            throw new IllegalArgumentException("A traffic profile must specify a destination source: " + code);
         }
+    }
+
+    private static boolean percentage(int value) {
+        return value >= 0 && value <= 100;
     }
 
     private static int present(String value) {
@@ -150,8 +185,44 @@ public class TrafficVehicleProfile {
         return verifiedAccessiblePermit;
     }
 
-    public boolean wrongParking() {
-        return wrongParking;
+    public int wrongParkingPercent() {
+        return wrongParkingPercent;
+    }
+
+    public int accessibleViolationPercent() {
+        return accessibleViolationPercent;
+    }
+
+    public int entryDelayPercent() {
+        return entryDelayPercent;
+    }
+
+    public int entryDelaySeconds() {
+        return entryDelaySeconds;
+    }
+
+    public int exitDelayPercent() {
+        return exitDelayPercent;
+    }
+
+    public int exitDelaySeconds() {
+        return exitDelaySeconds;
+    }
+
+    public int cameraFaultPercent() {
+        return cameraFaultPercent;
+    }
+
+    public int sensorFaultPercent() {
+        return sensorFaultPercent;
+    }
+
+    public int deviceFaultAfterSeconds() {
+        return deviceFaultAfterSeconds;
+    }
+
+    public int deviceFaultDurationSeconds() {
+        return deviceFaultDurationSeconds;
     }
 
     public VehicleType vehicleType() {
@@ -163,9 +234,10 @@ public class TrafficVehicleProfile {
         return Duration.ofMinutes(random.nextLong(minStayMinutes, (long) maxStayMinutes + 1));
     }
 
-    public EntryTerminalInput terminalInput(Duration stay) {
+    public EntryTerminalInput terminalInput(Duration stay, java.time.Instant departingFlightAt,
+                                            boolean arrivalTrip) {
         Duration declared = declaredStayMinutes == null ? stay : Duration.ofMinutes(declaredStayMinutes);
         return new EntryTerminalInput(hall, departingFlight, arrivingFlight, airline, badge, declared,
-                needsCharging, needsAccessibleSpace, verifiedAccessiblePermit);
+                needsCharging, needsAccessibleSpace, verifiedAccessiblePermit, departingFlightAt, arrivalTrip);
     }
 }

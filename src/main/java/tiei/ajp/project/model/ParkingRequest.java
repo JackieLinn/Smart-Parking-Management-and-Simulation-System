@@ -8,6 +8,7 @@
 package tiei.ajp.project.model;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -22,6 +23,11 @@ public class ParkingRequest {
     private final boolean needsAccessibleSpace;
     private final boolean hasAccessiblePermit;
     private final String destinationHallCode;
+    private final String departingFlightNumber;
+    private final String arrivingFlightNumber;
+    private final String airlineCode;
+    private final Instant departingFlightAt;
+    private final boolean arrivingFlight;
 
     /**
      * Defaults to a car with a stay under 24 hours and no special requirements.
@@ -52,6 +58,21 @@ public class ParkingRequest {
     public ParkingRequest(String licensePlate, VehicleType vehicleType, Duration intendedStay,
                           boolean needsCharging, boolean needsAccessibleSpace, boolean hasAccessiblePermit,
                           String destinationHallCode) {
+        this(licensePlate, vehicleType, intendedStay, needsCharging, needsAccessibleSpace, hasAccessiblePermit,
+                destinationHallCode, null, null, null, null, false);
+    }
+
+    public ParkingRequest(String licensePlate, VehicleType vehicleType, Duration intendedStay,
+                          boolean needsCharging, boolean needsAccessibleSpace, boolean hasAccessiblePermit,
+                          String destinationHallCode, Instant departingFlightAt, boolean arrivingFlight) {
+        this(licensePlate, vehicleType, intendedStay, needsCharging, needsAccessibleSpace, hasAccessiblePermit,
+                destinationHallCode, null, null, null, departingFlightAt, arrivingFlight);
+    }
+
+    public ParkingRequest(String licensePlate, VehicleType vehicleType, Duration intendedStay,
+                          boolean needsCharging, boolean needsAccessibleSpace, boolean hasAccessiblePermit,
+                          String destinationHallCode, String departingFlightNumber, String arrivingFlightNumber,
+                          String airlineCode, Instant departingFlightAt, boolean arrivingFlight) {
         this.licensePlate = Objects.requireNonNull(licensePlate, "License plate is required")
                 .strip().toUpperCase(Locale.ROOT);
         if (this.licensePlate.isEmpty()) {
@@ -67,6 +88,15 @@ public class ParkingRequest {
         this.hasAccessiblePermit = hasAccessiblePermit;
         this.destinationHallCode = destinationHallCode == null || destinationHallCode.isBlank()
                 ? null : destinationHallCode.strip().toUpperCase(Locale.ROOT);
+        this.departingFlightNumber = normalizeCode(departingFlightNumber);
+        this.arrivingFlightNumber = normalizeCode(arrivingFlightNumber);
+        this.airlineCode = normalizeCode(airlineCode);
+        this.departingFlightAt = departingFlightAt;
+        this.arrivingFlight = arrivingFlight;
+    }
+
+    private static String normalizeCode(String value) {
+        return value == null || value.isBlank() ? null : value.strip().toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -130,5 +160,30 @@ public class ParkingRequest {
      */
     public String destinationHallCode() {
         return destinationHallCode;
+    }
+
+    public boolean prefersFartherSpace(Instant at) {
+        return arrivingFlight || departingFlightAt != null
+                && Duration.between(at, departingFlightAt).compareTo(Duration.ofMinutes(90)) > 0;
+    }
+
+    public String departingFlightNumber() {
+        return departingFlightNumber;
+    }
+
+    public String arrivingFlightNumber() {
+        return arrivingFlightNumber;
+    }
+
+    public String airlineCode() {
+        return airlineCode;
+    }
+
+    public Instant departingFlightAt() {
+        return departingFlightAt;
+    }
+
+    public boolean arrivingFlight() {
+        return arrivingFlight;
     }
 }

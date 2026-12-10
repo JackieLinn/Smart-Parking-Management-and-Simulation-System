@@ -20,7 +20,12 @@
       "needsCharging": false,
       "needsAccessibleSpace": false,
       "verifiedAccessiblePermit": false,
-      "wrongParking": true
+      "wrongParkingPercent": 100,
+      "accessibleViolationPercent": 100,
+      "entryDelayPercent": 100,
+      "entryDelaySeconds": 600,
+      "exitDelayPercent": 100,
+      "exitDelaySeconds": 600
     },
     {
       "code": "subscriber-motorcycle",
@@ -36,6 +41,12 @@
       "badge": "B-SUB-01",
       "minStayMinutes": 90,
       "maxStayMinutes": 240,
+      "exitDelayPercent": 100,
+      "exitDelaySeconds": 600,
+      "cameraFaultPercent": 100,
+      "sensorFaultPercent": 100,
+      "deviceFaultAfterSeconds": 60,
+      "deviceFaultDurationSeconds": 120,
       "needsCharging": false,
       "needsAccessibleSpace": false,
       "verifiedAccessiblePermit": false
@@ -98,6 +109,9 @@
   ],
   "departures": {
     "AX101": "H4"
+  },
+  "departureOffsetsSeconds": {
+    "AX101": 1800
   },
   "arrivals": {
     "AX202": "H6"

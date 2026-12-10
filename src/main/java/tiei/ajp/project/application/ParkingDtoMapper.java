@@ -46,7 +46,9 @@ final class ParkingDtoMapper {
     static ParkingRequest request(ParkingRequestDto dto) {
         return new ParkingRequest(dto.licensePlate(),
                 tiei.ajp.project.model.VehicleType.valueOf(dto.vehicleType().name()), dto.intendedStay(), dto.needsCharging(),
-                dto.needsAccessibleSpace(), dto.hasAccessiblePermit(), dto.destinationHallCode());
+                dto.needsAccessibleSpace(), dto.hasAccessiblePermit(), dto.destinationHallCode(),
+                dto.departingFlightNumber(), dto.arrivingFlightNumber(), dto.airlineCode(),
+                dto.departingFlightAt(), dto.arrivingFlight());
     }
 
     static ParkingUser user(ParkingUserDto dto) {
@@ -61,7 +63,8 @@ final class ParkingDtoMapper {
         return new ParkingRequestDto(request.licensePlate(),
                 ParkingRequestDto.VehicleCategory.valueOf(request.vehicleType().name()), request.intendedStay(),
                 request.needsCharging(), request.needsAccessibleSpace(), request.hasAccessiblePermit(),
-                request.destinationHallCode());
+                request.destinationHallCode(), request.departingFlightNumber(), request.arrivingFlightNumber(),
+                request.airlineCode(), request.departingFlightAt(), request.arrivingFlight());
     }
 
     static ParkingUserDto user(ParkingUser user) {
@@ -83,7 +86,8 @@ final class ParkingDtoMapper {
         return new ParkingSessionDto(session.id(), request(session.request()),
                 session.userId(), ParkingUserDto.AccountCategory.valueOf(session.userType().name()), session.spaceId(),
                 ParkingSessionDto.Status.valueOf(session.status().name()), session.enteredAt(),
-                session.arrivedAtExit(), session.exitedAt(), occupancies);
+                session.arrivedAtExit(), session.exitGateCode(), session.exitedAt(),
+                session.paymentMethod(), occupancies);
     }
 
     static ZoneOccupancyDto occupancy(ZoneOccupancy occupancy) {

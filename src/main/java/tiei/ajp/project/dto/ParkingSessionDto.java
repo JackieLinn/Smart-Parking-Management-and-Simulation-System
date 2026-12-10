@@ -23,7 +23,9 @@ public class ParkingSessionDto {
     private final Status status;
     private final Instant enteredAt;
     private final Instant arrivedAtExit;
+    private final String exitGateCode;
     private final Instant exitedAt;
+    private final String paymentMethod;
     private final List<OccupancyDto> occupancies;
 
     public enum Status {RESERVED, ENTERED, PARKED, LEFT_SPACE, AT_EXIT, PAID, EXITED}
@@ -32,6 +34,14 @@ public class ParkingSessionDto {
                              ParkingUserDto.AccountCategory userType, long assignedSpaceId, Status status,
                              Instant enteredAt, Instant arrivedAtExit, Instant exitedAt,
                              List<OccupancyDto> occupancies) {
+        this(id, request, userId, userType, assignedSpaceId, status, enteredAt, arrivedAtExit,
+                null, exitedAt, null, occupancies);
+    }
+
+    public ParkingSessionDto(long id, ParkingRequestDto request, Long userId,
+                             ParkingUserDto.AccountCategory userType, long assignedSpaceId, Status status,
+                             Instant enteredAt, Instant arrivedAtExit, String exitGateCode, Instant exitedAt,
+                             String paymentMethod, List<OccupancyDto> occupancies) {
         this.id = id;
         this.request = request;
         this.userId = userId;
@@ -40,7 +50,9 @@ public class ParkingSessionDto {
         this.status = status;
         this.enteredAt = enteredAt;
         this.arrivedAtExit = arrivedAtExit;
+        this.exitGateCode = exitGateCode;
         this.exitedAt = exitedAt;
+        this.paymentMethod = paymentMethod;
         this.occupancies = List.copyOf(occupancies);
     }
 
@@ -76,8 +88,16 @@ public class ParkingSessionDto {
         return arrivedAtExit;
     }
 
+    public String exitGateCode() {
+        return exitGateCode;
+    }
+
     public Instant exitedAt() {
         return exitedAt;
+    }
+
+    public String paymentMethod() {
+        return paymentMethod;
     }
 
     public List<OccupancyDto> occupancies() {
@@ -151,20 +171,22 @@ public class ParkingSessionDto {
         return id == that.id && assignedSpaceId == that.assignedSpaceId && Objects.equals(request, that.request)
                 && Objects.equals(userId, that.userId) && userType == that.userType && status == that.status
                 && Objects.equals(enteredAt, that.enteredAt) && Objects.equals(arrivedAtExit, that.arrivedAtExit)
-                && Objects.equals(exitedAt, that.exitedAt) && Objects.equals(occupancies, that.occupancies);
+                && Objects.equals(exitGateCode, that.exitGateCode) && Objects.equals(exitedAt, that.exitedAt)
+                && Objects.equals(paymentMethod, that.paymentMethod) && Objects.equals(occupancies, that.occupancies);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(id, request, userId, userType, assignedSpaceId, status,
-                enteredAt, arrivedAtExit, exitedAt, occupancies);
+                enteredAt, arrivedAtExit, exitGateCode, exitedAt, paymentMethod, occupancies);
     }
 
     @Override
     public String toString() {
         return "ParkingSessionDto[id=" + id + ", request=" + request + ", userId=" + userId
                 + ", userType=" + userType + ", assignedSpaceId=" + assignedSpaceId + ", status=" + status
-                + ", enteredAt=" + enteredAt + ", arrivedAtExit=" + arrivedAtExit + ", exitedAt=" + exitedAt
+                + ", enteredAt=" + enteredAt + ", arrivedAtExit=" + arrivedAtExit + ", exitGateCode="
+                + exitGateCode + ", exitedAt=" + exitedAt + ", paymentMethod=" + paymentMethod
                 + ", occupancies=" + occupancies + "]";
     }
 }

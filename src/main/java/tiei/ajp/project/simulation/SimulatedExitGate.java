@@ -45,7 +45,7 @@ public class SimulatedExitGate {
     public void pay(PaymentMethod method, BigDecimal amount, boolean approved) {
         Objects.requireNonNull(method, "A digital payment method is required");
         if (approved) {
-            controller.settleExit(code, amount, clock.instant());
+            controller.settleExit(code, amount, clock.instant(), method.name());
         }
     }
 

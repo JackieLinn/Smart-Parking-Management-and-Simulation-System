@@ -60,7 +60,8 @@ public class SimulatedEntryGate {
         ParkingUser user = lookup(badges, input.badge(), "badge");
         var stay = input.intendedStay() == null ? new ParkingRequest(reading).intendedStay() : input.intendedStay();
         ParkingRequest request = new ParkingRequest(reading, vehicle, stay, input.needsCharging(),
-                input.needsAccessibleSpace(), input.verifiedAccessiblePermit(), hall);
+                input.needsAccessibleSpace(), input.verifiedAccessiblePermit(), hall, input.departingFlight(),
+                input.arrivingFlight(), input.airline(), input.departingFlightAt(), input.arrivalFlight());
         return controller.scanEntrance(code, request, user, clock.instant());
     }
 

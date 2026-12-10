@@ -79,8 +79,12 @@ public class ParkingDesk {
         try {
             ParkingLayout layout = override == null ? ParkingLayoutLoader.loadDefault()
                     : ParkingLayoutLoader.load(Path.of(override));
+            TrafficSettings trafficSettings = TrafficSettings.loadDefault();
+            List<PatrolOfficer> officers = java.util.stream.LongStream.rangeClosed(1, trafficSettings.patrolOfficerCount())
+                    .mapToObj(id -> new PatrolOfficer(id, "P%02d".formatted(id), "Patrol officer " + id))
+                    .toList();
             ParkingService service = new ParkingService(layout, new InMemoryParkingSessionRepository(),
-                    new InMemorySecurityIncidentRepository(), List.of(new PatrolOfficer(1, "P01", "巡逻员 01")),
+                    new InMemorySecurityIncidentRepository(), officers,
                     Duration.ofMinutes(3), ParkingPricingLoader.loadDefault());
             return new ParkingDesk(service);
         } catch (IOException error) {

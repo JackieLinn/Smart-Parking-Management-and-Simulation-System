@@ -39,7 +39,9 @@ public class ParkingSession {
     // An Instant records when an event occurred. The field is null until the event happens.
     private Instant enteredAt;       // Time the vehicle passed the entrance barrier
     private Instant arrivedAtExit;
+    private String exitGateCode;
     private Instant paidAt;          // Time the simulated payment was confirmed
+    private String paymentMethod;
     private Instant exitedAt;        // Time the vehicle passed the exit barrier
     private ParkingCharge settledCharge;
     private ParkingPenalty overstayPenalty;
@@ -125,8 +127,13 @@ public class ParkingSession {
      * @param at the timestamp of the event or operation
      */
     public void confirmExitArrival(Instant at) {
+        confirmExitArrival(at, null);
+    }
+
+    public void confirmExitArrival(Instant at, String gateCode) {
         checkEvent(Status.LEFT_SPACE, leftSpaceAt(), at);
         arrivedAtExit = at;
+        exitGateCode = gateCode;
         status = Status.AT_EXIT;
     }
 
@@ -151,9 +158,19 @@ public class ParkingSession {
      * @param at     the settlement time
      */
     public void confirmSettlement(ParkingCharge charge, Instant at) {
+        confirmSettlement(charge, at, null);
+    }
+
+    public void confirmSettlement(ParkingCharge charge, Instant at, String method) {
         Objects.requireNonNull(charge, "Parking charge is required");
         confirmPayment(at);
         settledCharge = charge;
+        paymentMethod = method == null ? switch (charge.settlement()) {
+            case ELECTRONIC_PAYMENT_AT_EXIT -> "UNSPECIFIED_ELECTRONIC_PAYMENT";
+            case AUTOMATIC_DEBIT_PER_VISIT -> "AUTOMATIC_DEBIT";
+            case MONTHLY_AUTOMATIC_DEBIT -> "MONTHLY_AUTOMATIC_DEBIT";
+            case MONTHLY_PASS -> "MONTHLY_PASS";
+        } : method;
     }
 
     public ParkingCharge settledCharge() {
@@ -350,6 +367,10 @@ public class ParkingSession {
         return enteredAt;
     }
 
+    public Instant reservedAt() {
+        return reservedAt;
+    }
+
     /**
      * Provides the start time of the first occupancy.
      *
@@ -384,5 +405,13 @@ public class ParkingSession {
      */
     public Instant arrivedAtExit() {
         return arrivedAtExit;
+    }
+
+    public String exitGateCode() {
+        return exitGateCode;
+    }
+
+    public String paymentMethod() {
+        return paymentMethod;
     }
 }

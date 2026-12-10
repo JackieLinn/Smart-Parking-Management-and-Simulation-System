@@ -44,18 +44,22 @@ public class ParkingApplicationServiceTest {
         var parking = new ParkingService(layout, new InMemoryParkingSessionRepository());
         var application = new ParkingApplicationService(parking);
         ParkingRequestDto request = new ParkingRequestDto(" dto-car ", ParkingRequestDto.VehicleCategory.CAR, Duration.ofHours(2),
-                false, false, false, " h6 ");
+                false, false, false, " h6 ", "AX101", null, "AX", START.plusSeconds(900), false);
 
         EntryQueueRequestDto entry = application.requestEntryAtGate(request,
                 new ParkingUserDto(42L, "Demo Subscriber", ParkingUserDto.AccountCategory.SUBSCRIBER), "g4", START);
 
         assertEquals(EntryQueueRequestDto.Status.ASSIGNED, entry.status());
         assertEquals("H6", entry.request().destinationHallCode());
+        assertEquals("AX101", entry.request().departingFlightNumber());
+        assertEquals("AX", entry.request().airlineCode());
+        assertEquals(START.plusSeconds(900), entry.request().departingFlightAt());
         assertEquals("G4", entry.gateCode());
         assertEquals(42L, entry.user().id());
         ParkingSessionDto session = application.parkingSession(entry.sessionId());
         assertEquals("DTO-CAR", session.request().licensePlate());
         assertEquals("H6", session.request().destinationHallCode());
+        assertEquals("AX101", session.request().departingFlightNumber());
         assertEquals(ParkingUserDto.AccountCategory.SUBSCRIBER, session.userType());
         assertEquals(ParkingSessionDto.Status.RESERVED, session.status());
 
@@ -76,6 +80,11 @@ public class ParkingApplicationServiceTest {
         assertEquals(Duration.ofSeconds(1), charge.duration());
         assertEquals(new BigDecimal("1.60"), charge.automaticDebitAtExit());
         assertTrue(charge.penalties().isEmpty());
+        application.confirmPayment(session.id(), START.plusSeconds(4));
+        application.confirmExit(session.id(), START.plusSeconds(5));
+        ParkingSessionDto exited = application.parkingSession(session.id());
+        assertEquals("AUTOMATIC_DEBIT", exited.paymentMethod());
+        assertNull(exited.exitGateCode());
     }
 
     /**

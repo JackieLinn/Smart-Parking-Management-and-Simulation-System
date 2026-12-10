@@ -13,11 +13,15 @@ import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.ParkingZone;
+import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SpaceCategory;
 import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
+import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.simulation.TrafficSettings;
+import tiei.ajp.project.utils.ParkingLayoutLoader;
+import tiei.ajp.project.utils.ParkingPricingLoader;
 
 import javax.swing.*;
 import java.awt.Component;
@@ -96,12 +100,48 @@ public class TrafficRunPanelTest {
         });
     }
 
+    @Test
+    void fullCapacityTrafficRunsFromSwingAndDisplaysEverySettledVisit() throws Exception {
+        var layout = ParkingLayoutLoader.loadDefault();
+        TrafficSettings settings = fullCapacitySettings();
+        List<PatrolOfficer> officers = java.util.stream.LongStream.rangeClosed(1, settings.patrolOfficerCount())
+                .mapToObj(id -> new PatrolOfficer(id, "P%02d".formatted(id), "Patrol " + id)).toList();
+        ParkingService service = new ParkingService(layout, new InMemoryParkingSessionRepository(),
+                new InMemorySecurityIncidentRepository(), officers, java.time.Duration.ofMinutes(3),
+                ParkingPricingLoader.loadDefault());
+        TrafficRunPanel panel = run(new ParkingDesk(service), () -> settings, 30);
+
+        assertEquals(1200, service.parkingSessions().size());
+        assertTrue(service.parkingSessions().stream().allMatch(session ->
+                session.status() == ParkingSession.Status.EXITED));
+        SwingUtilities.invokeAndWait(() -> {
+            JTable settled = find(panel, "traffic-settled", JTable.class);
+            assertEquals(1200, settled.getRowCount());
+            java.util.Set<String> users = new java.util.HashSet<>();
+            java.util.Set<String> vehicles = new java.util.HashSet<>();
+            for (int row = 0; row < settled.getRowCount(); row++) {
+                users.add((String) settled.getValueAt(row, 7));
+                vehicles.add((String) settled.getValueAt(row, 8));
+            }
+            assertEquals(java.util.EnumSet.allOf(tiei.ajp.project.model.UserType.class).stream()
+                    .map(Enum::name).collect(java.util.stream.Collectors.toSet()), users);
+            assertEquals(java.util.EnumSet.allOf(VehicleType.class).stream()
+                    .map(Enum::name).collect(java.util.stream.Collectors.toSet()), vehicles);
+            assertEquals(0, find(panel, "traffic-waiting", JTable.class).getRowCount());
+        });
+    }
+
     private static TrafficRunPanel run(ParkingDesk desk) throws Exception {
         return run(desk, TrafficRunPanelTest::settings);
     }
 
     private static TrafficRunPanel run(ParkingDesk desk, java.util.function.Supplier<TrafficSettings> settings)
             throws Exception {
+        return run(desk, settings, 5);
+    }
+
+    private static TrafficRunPanel run(ParkingDesk desk, java.util.function.Supplier<TrafficSettings> settings,
+                                       int timeoutSeconds) throws Exception {
         CountDownLatch completed = new CountDownLatch(1);
         AtomicReference<TrafficRunPanel> panel = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
@@ -119,7 +159,7 @@ public class TrafficRunPanelTest {
             assertTrue(desk.isTrafficRunning());
         });
         try {
-            assertTrue(completed.await(5, TimeUnit.SECONDS), "Simulation worker did not finish");
+            assertTrue(completed.await(timeoutSeconds, TimeUnit.SECONDS), "Simulation worker did not finish");
         } finally {
             SwingUtilities.invokeAndWait(panel.get()::close);
         }
@@ -194,6 +234,13 @@ public class TrafficRunPanelTest {
             };
             return new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
         });
+    }
+
+    private static TrafficSettings fullCapacitySettings() {
+        Properties main = new Properties();
+        main.setProperty("scenario", "traffic/full-capacity.properties");
+        main.setProperty("timeScale", "20000000");
+        return TrafficSettings.fromScenario(main, TrafficSettings.class::getResourceAsStream);
     }
 
     private static ParkingDesk singleSpace() {

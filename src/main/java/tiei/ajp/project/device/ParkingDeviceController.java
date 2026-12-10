@@ -118,7 +118,7 @@ public class ParkingDeviceController {
         if (current != null || exitVisits.containsValue(visit.id())) {
             throw new IllegalStateException("The exit lane or vehicle already has a pending settlement");
         }
-        parking.confirmExitArrival(visit.id(), at);
+        parking.confirmExitArrival(visit.id(), gate, at);
         checkExitTravel(visit, gate, at);
         resolveAlerts(DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT, visit.id(), at);
         visitsDrivingToExit.remove(visit.id());
@@ -131,6 +131,10 @@ public class ParkingDeviceController {
     }
 
     public synchronized void settleExit(String gate, BigDecimal electronicAmount, Instant at) {
+        settleExit(gate, electronicAmount, at, null);
+    }
+
+    public synchronized void settleExit(String gate, BigDecimal electronicAmount, Instant at, String paymentMethod) {
         GateBarrier barrier = requireExitGate(gate);
         long sessionId = exitVisit(gate);
         ParkingSession visit = parking.findSession(sessionId);
@@ -141,7 +145,7 @@ public class ParkingDeviceController {
         if (due.compareTo(Objects.requireNonNull(electronicAmount)) != 0) {
             throw new IllegalArgumentException("Electronic payment does not equal the amount due");
         }
-        parking.confirmPayment(sessionId, at);
+        parking.confirmPayment(sessionId, at, paymentMethod);
         barrier.openFor(visit.plate());
     }
 
