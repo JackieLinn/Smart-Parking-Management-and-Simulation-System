@@ -14,12 +14,52 @@ import java.awt.Component;
 import java.awt.Container;
 import java.time.Instant;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
+import tiei.ajp.project.device.DeviceAlert;
+import tiei.ajp.project.device.ParkingDeviceController;
 import tiei.ajp.project.device.SpaceDevice;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class OverviewTest {
+    @Test
+    void readingDeviceAlertsOnTheSwingThreadDoesNotWaitForTheControllerLock() throws Exception {
+        ParkingDesk desk = ParkingDeskTest.smallLayout(1, 1);
+        ParkingDeviceController controller = new ParkingDeviceController(desk.service, desk.service.parkingLayout());
+        controller.connectSpace(1, enabled -> {
+        });
+        controller.reportSpaceSelfTest(1, Set.of(SpaceDevice.Component.CAMERA), desk.now());
+
+        CountDownLatch controllerLocked = new CountDownLatch(1);
+        CountDownLatch releaseController = new CountDownLatch(1);
+        Thread worker = Thread.startVirtualThread(() -> {
+            synchronized (controller) {
+                controllerLocked.countDown();
+                try {
+                    releaseController.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        try {
+            assertTrue(controllerLocked.await(5, TimeUnit.SECONDS));
+            FutureTask<DeviceAlert.Type> read = new FutureTask<>(() -> {
+                synchronized (desk.service) {
+                    return controller.alerts().getFirst().type();
+                }
+            });
+            SwingUtilities.invokeLater(read);
+            assertEquals(DeviceAlert.Type.DEVICE_FAULT, read.get(5, TimeUnit.SECONDS));
+        } finally {
+            releaseController.countDown();
+            worker.join();
+        }
+    }
+
     @Test
     void snapshotShowsDisabledSpacesAndDeviceFaultLifecycle() {
         ParkingDesk desk = ParkingDeskTest.smallLayout(1, 1);

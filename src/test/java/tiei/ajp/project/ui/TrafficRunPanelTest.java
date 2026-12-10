@@ -26,6 +26,7 @@ import tiei.ajp.project.utils.ParkingPricingLoader;
 import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.CardLayout;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -33,6 +34,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -109,8 +111,10 @@ public class TrafficRunPanelTest {
         ParkingService service = new ParkingService(layout, new InMemoryParkingSessionRepository(),
                 new InMemorySecurityIncidentRepository(), officers, java.time.Duration.ofMinutes(3),
                 ParkingPricingLoader.loadDefault());
-        TrafficRunPanel panel = run(new ParkingDesk(service), () -> settings, 30);
+        AtomicInteger refreshesDuringTraffic = new AtomicInteger();
+        TrafficRunPanel panel = run(new ParkingDesk(service), () -> settings, 30, refreshesDuringTraffic);
 
+        assertTrue(refreshesDuringTraffic.get() >= 2, "Both pages should refresh while traffic is running");
         assertEquals(1200, service.parkingSessions().size());
         assertTrue(service.parkingSessions().stream().allMatch(session ->
                 session.status() == ParkingSession.Status.EXITED));
@@ -137,13 +141,15 @@ public class TrafficRunPanelTest {
 
     private static TrafficRunPanel run(ParkingDesk desk, java.util.function.Supplier<TrafficSettings> settings)
             throws Exception {
-        return run(desk, settings, 5);
+        return run(desk, settings, 5, null);
     }
 
     private static TrafficRunPanel run(ParkingDesk desk, java.util.function.Supplier<TrafficSettings> settings,
-                                       int timeoutSeconds) throws Exception {
+                                       int timeoutSeconds, AtomicInteger refreshesDuringTraffic) throws Exception {
         CountDownLatch completed = new CountDownLatch(1);
         AtomicReference<TrafficRunPanel> panel = new AtomicReference<>();
+        AtomicReference<Timer> refreshTimer = new AtomicReference<>();
+        AtomicReference<Throwable> refreshError = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
             panel.set(new TrafficRunPanel(desk, () -> {
                 synchronized (desk.service) {
@@ -157,11 +163,40 @@ public class TrafficRunPanelTest {
             start.doClick(0);
             assertFalse(start.isEnabled());
             assertTrue(desk.isTrafficRunning());
+            if (refreshesDuringTraffic != null) {
+                Overview overview = new Overview(desk, () -> {
+                });
+                CardLayout layout = new CardLayout();
+                JPanel pages = new JPanel(layout);
+                pages.add(overview, "overview");
+                pages.add(panel.get(), "traffic");
+                Timer timer = new Timer(50, event -> {
+                    if (!desk.isTrafficRunning()) return;
+                    try {
+                        synchronized (desk.service) {
+                            layout.next(pages);
+                            if (overview.isVisible()) overview.refresh();
+                            else panel.get().refresh();
+                        }
+                        refreshesDuringTraffic.incrementAndGet();
+                    } catch (RuntimeException | AssertionError error) {
+                        refreshError.set(error);
+                        ((Timer) event.getSource()).stop();
+                        completed.countDown();
+                    }
+                });
+                refreshTimer.set(timer);
+                timer.start();
+            }
         });
         try {
             assertTrue(completed.await(timeoutSeconds, TimeUnit.SECONDS), "Simulation worker did not finish");
+            assertNull(refreshError.get(), () -> "Page refresh failed: " + refreshError.get());
         } finally {
-            SwingUtilities.invokeAndWait(panel.get()::close);
+            SwingUtilities.invokeLater(() -> {
+                if (refreshTimer.get() != null) refreshTimer.get().stop();
+                panel.get().close();
+            });
         }
         return panel.get();
     }

@@ -227,12 +227,12 @@ public class Dashboard extends JFrame {
      * Checks patrol deadlines using the parking clock, then refreshes the current page and the security badge.
      */
     void refresh() {
+        var now = desk.now();
+        boolean running = desk.isTrafficRunning();
+        if (!running) {
+            desk.devices.checkDeadlines(now);
+        }
         synchronized (desk.service) {
-            var now = desk.now();
-            boolean running = desk.isTrafficRunning();
-            if (!running) {
-                desk.devices.checkDeadlines(now);
-            }
             clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
             clock.setText(UiText.time(now));
             runMode.setText(running ? "自动车流运行中" : "手动仿真 · 内存数据");

@@ -17,6 +17,7 @@ import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import java.awt.*;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,7 @@ public class TrafficRunPanel extends JPanel {
     private final JButton start = button("开始仿真", true);
     private final JLabel state = label("尚未开始", 13, MUTED, false);
     private final JLabel time = mono("—", 13, INK);
+    private final JLabel nextEvent = label("", 12, MUTED, false);
     private final JLabel waitingCount = label("0 辆", 12, MUTED, false);
     private final JLabel settledCount = label("0 笔", 12, MUTED, false);
     private final ReadOnlyTable waitingRows = new ReadOnlyTable("车牌", "入口", "目的 Hall", "到达时间");
@@ -67,8 +69,13 @@ public class TrafficRunPanel extends JPanel {
         timeLabel.setLabelFor(time);
         summary.add(timeLabel);
         summary.add(time);
+        nextEvent.setVisible(false);
+        JPanel timing = new JPanel(new BorderLayout());
+        timing.setOpaque(false);
+        timing.add(summary, BorderLayout.NORTH);
+        timing.add(nextEvent, BorderLayout.SOUTH);
         header.add(label("自动车流", 18, INK, true), BorderLayout.WEST);
-        header.add(summary, BorderLayout.CENTER);
+        header.add(timing, BorderLayout.CENTER);
         header.add(start, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
         JPanel waiting = tablePanel("入口等待", waitingCount, "traffic-waiting", waitingRows, 360);
@@ -165,7 +172,10 @@ public class TrafficRunPanel extends JPanel {
         if (traffic == null) {
             return;
         }
-        time.setText(UiText.time(traffic.currentTime()));
+        time.setText(UiText.time(traffic.playbackTime()));
+        Instant nextAt = traffic.nextEventTime();
+        nextEvent.setText(nextAt == null ? "" : "下一事件预计 " + UiText.time(nextAt));
+        nextEvent.setVisible(nextAt != null);
         Map<Long, ParkingSession> byId = new HashMap<>();
         desk.service.parkingSessions().forEach(session -> byId.put(session.id(), session));
         List<EntryQueueRequest> entries = desk.service.entryQueueRequests().stream()

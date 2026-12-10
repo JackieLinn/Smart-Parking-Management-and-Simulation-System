@@ -114,7 +114,7 @@ public class ParkingDesk {
     }
 
     Instant now() {
-        return runningTraffic == null ? consoleClock.instant() : runningTraffic.currentTime();
+        return runningTraffic == null ? consoleClock.instant() : runningTraffic.playbackTime();
     }
 
     boolean isTrafficRunning() {

@@ -19,7 +19,6 @@ import tiei.ajp.project.service.ParkingService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -27,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Receives device observations and sends barrier and space commands using the parking service.
@@ -46,7 +46,7 @@ public class ParkingDeviceController {
     private final Set<Long> visitsDrivingToExit = new HashSet<>();
     private final Set<Long> reportedEntryTimeouts = new HashSet<>();
     private final Set<Long> reportedExitTimeouts = new HashSet<>();
-    private final List<DeviceAlert> alerts = new ArrayList<>();
+    private final List<DeviceAlert> alerts = new CopyOnWriteArrayList<>();
 
     public ParkingDeviceController(ParkingService parking, ParkingLayout layout) {
         this.parking = Objects.requireNonNull(parking);
@@ -186,7 +186,9 @@ public class ParkingDeviceController {
         updateAvailability(spaceId, state, at);
     }
 
-    public synchronized List<DeviceAlert> alerts() {
+    // The dashboard reads alert history while holding the parking service lock.
+    // Device events may hold the controller lock while waiting for that service.
+    public List<DeviceAlert> alerts() {
         return List.copyOf(alerts);
     }
 

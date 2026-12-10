@@ -47,6 +47,7 @@ public class TrafficSimulation {
     private final PriorityQueue<ScheduledEvent> events = new PriorityQueue<>(
             Comparator.comparing((ScheduledEvent event) -> event.at).thenComparingLong(event -> event.order));
     private static final ZoneId BILLING_ZONE = ZoneId.of("Asia/Shanghai");
+    private volatile Playback playback;
     private int arrivalsRemaining;
     private long nextPlate = 1;
     private long nextEventOrder;
@@ -120,20 +121,26 @@ public class TrafficSimulation {
      */
     public boolean runAtConfiguredSpeed() throws InterruptedException {
         admitClearedVehicles();
-        Instant simulationStart = clock.instant();
-        long realStart = System.nanoTime();
-        while (!events.isEmpty()) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw new InterruptedException("Traffic simulation interrupted");
+        if (events.isEmpty()) return waitingAtEntrance.isEmpty();
+        Playback run = new Playback(clock.instant(), clock.timeScale(), events.element().at);
+        playback = run;
+        try {
+            while (!events.isEmpty()) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Traffic simulation interrupted");
+                }
+                run.nextEventAt = events.element().at;
+                Duration target = Duration.between(run.start, run.nextEventAt).dividedBy(run.rate);
+                Duration remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
+                if (remaining.isPositive()) {
+                    Thread.sleep(remaining);
+                }
+                runNextTime();
             }
-            Duration target = Duration.between(simulationStart, events.element().at).dividedBy(clock.timeScale());
-            Duration remaining = target.minusNanos(System.nanoTime() - realStart);
-            if (remaining.isPositive()) {
-                Thread.sleep(remaining);
-            }
-            runNextTime();
+            return waitingAtEntrance.isEmpty();
+        } finally {
+            playback = null;
         }
-        return waitingAtEntrance.isEmpty();
     }
 
     public ParkingSimulation devices() {
@@ -147,6 +154,23 @@ public class TrafficSimulation {
      */
     public Instant currentTime() {
         return clock.instant();
+    }
+
+    /**
+     * Advances the display between events without changing their timestamps or showing unprocessed time.
+     */
+    public Instant playbackTime() {
+        Playback run = playback;
+        if (run == null) return currentTime();
+        Instant limit = run.nextEventAt;
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - run.startedNanos).multipliedBy(run.rate);
+        Instant displayed = run.start.plus(elapsed);
+        return displayed.isBefore(limit) ? displayed : limit;
+    }
+
+    public Instant nextEventTime() {
+        Playback run = playback;
+        return run == null ? null : run.nextEventAt;
     }
 
     /**
@@ -361,6 +385,19 @@ public class TrafficSimulation {
 
     private void schedule(Instant at, Runnable action) {
         events.add(new ScheduledEvent(at, nextEventOrder++, action));
+    }
+
+    private static class Playback {
+        private final Instant start;
+        private final long startedNanos = System.nanoTime();
+        private final int rate;
+        private volatile Instant nextEventAt;
+
+        private Playback(Instant start, int rate, Instant nextEventAt) {
+            this.start = start;
+            this.rate = rate;
+            this.nextEventAt = nextEventAt;
+        }
     }
 
     private static class ScheduledEvent {

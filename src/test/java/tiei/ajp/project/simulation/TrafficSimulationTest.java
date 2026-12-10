@@ -30,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -213,6 +215,35 @@ public class TrafficSimulationTest {
         ParkingSession actual = paced.parkingSessions().getFirst();
         assertEquals(expected.exitedAt(), actual.exitedAt());
         assertEquals(expected.billableDuration(), actual.billableDuration());
+    }
+
+    @Test
+    void playbackClockAdvancesWhileTheNextParkingEventIsStillPending() throws InterruptedException {
+        ParkingLayout layout = ParkingSimulationTest.singleSpaceLayout();
+        Properties properties = shortTraffic();
+        properties.setProperty("traffic.vehicleCount", "1");
+        properties.setProperty("traffic.travelSeconds", "600");
+        ParkingService service = parking(layout);
+        TrafficSimulation traffic = new TrafficSimulation(layout, service, START, TrafficSettings.from(properties));
+        FutureTask<Boolean> run = new FutureTask<>(traffic::runAtConfiguredSpeed);
+        Thread worker = Thread.startVirtualThread(run);
+        try {
+            Instant nextParking = START.plusSeconds(600);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!nextParking.equals(traffic.nextEventTime()) && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertEquals(nextParking, traffic.nextEventTime());
+            Instant displayed = traffic.playbackTime();
+            Thread.sleep(50);
+            assertTrue(traffic.playbackTime().isAfter(displayed));
+            assertTrue(traffic.playbackTime().isBefore(nextParking));
+            assertEquals(START, traffic.currentTime());
+            assertEquals(ParkingSession.Status.ENTERED, service.parkingSessions().getFirst().status());
+        } finally {
+            run.cancel(true);
+            worker.join();
+        }
     }
 
     @Test

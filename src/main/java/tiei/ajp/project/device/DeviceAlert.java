@@ -20,7 +20,7 @@ public class DeviceAlert {
     private final Long sessionId;
     private final SpaceDevice.Component component;
     private final Instant detectedAt;
-    private Instant resolvedAt;
+    private volatile Instant resolvedAt;
 
     public DeviceAlert(Type type, long spaceId, Long sessionId, SpaceDevice.Component component, Instant detectedAt) {
         this.type = type;
