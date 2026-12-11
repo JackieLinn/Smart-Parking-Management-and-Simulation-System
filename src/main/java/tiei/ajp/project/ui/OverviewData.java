@@ -20,27 +20,30 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Associates reservations and actual occupancies with spaces for all map levels in a single refresh.
  */
 public class OverviewData {
     private final List<Space> spaces;
-    private final List<ParkingSession> sessions;
+    private final List<Overview.Movement> movements;
     private final List<SecurityIncident> incidents;
     private final List<ZoneOccupancy> zoneOccupancy;
     private final List<ZoneOccupancyAlert> zoneAlerts;
+    private final List<ZoneOccupancyAlert> allocationPauses;
     private final List<DeviceAlert> deviceAlerts;
     private final Instant at;
 
-    OverviewData(List<Space> spaces, List<ParkingSession> sessions, List<SecurityIncident> incidents,
+    OverviewData(List<Space> spaces, List<Overview.Movement> movements, List<SecurityIncident> incidents,
                  List<ZoneOccupancy> zoneOccupancy, List<ZoneOccupancyAlert> zoneAlerts,
-                 List<DeviceAlert> deviceAlerts, Instant at) {
+                 List<ZoneOccupancyAlert> allocationPauses, List<DeviceAlert> deviceAlerts, Instant at) {
         this.spaces = spaces;
-        this.sessions = sessions;
+        this.movements = movements;
         this.incidents = incidents;
         this.zoneOccupancy = zoneOccupancy;
         this.zoneAlerts = zoneAlerts;
+        this.allocationPauses = allocationPauses;
         this.deviceAlerts = deviceAlerts;
         this.at = at;
     }
@@ -49,8 +52,8 @@ public class OverviewData {
         return spaces;
     }
 
-    List<ParkingSession> sessions() {
-        return sessions;
+    List<Overview.Movement> movements() {
+        return movements;
     }
 
     List<SecurityIncident> incidents() {
@@ -63,6 +66,10 @@ public class OverviewData {
 
     List<ZoneOccupancyAlert> zoneAlerts() {
         return zoneAlerts;
+    }
+
+    List<ZoneOccupancyAlert> allocationPauses() {
+        return allocationPauses;
     }
 
     List<DeviceAlert> deviceAlerts() {
@@ -166,6 +173,15 @@ public class OverviewData {
 
     static OverviewData read(ParkingDesk desk) {
         List<ParkingSession> sessions = desk.service.parkingSessions();
+        return from(desk, sessions, desk.service.unavailableSpaceIds(), desk.service.securityIncidents(),
+                desk.service.zoneOccupancy(), desk.service.zoneOccupancyAlerts(), desk.service.zoneAllocationPauses(),
+                desk.devices.alerts(), desk.now());
+    }
+
+    static OverviewData from(ParkingDesk desk, List<ParkingSession> sessions, Set<Long> unavailable,
+                             List<SecurityIncident> incidents, List<ZoneOccupancy> occupancy,
+                             List<ZoneOccupancyAlert> warnings, List<ZoneOccupancyAlert> pauses,
+                             List<DeviceAlert> deviceAlerts, Instant at) {
         Map<Long, ParkingSession> reservations = new HashMap<>();
         Map<Long, ParkingSession> occupants = new HashMap<>();
         for (ParkingSession session : sessions) {
@@ -175,9 +191,9 @@ public class OverviewData {
         }
         List<Space> spaces = desk.spaces.stream().map(spot -> new Space(spot, desk.zone(spot.id()),
                 desk.lane(spot.id()), reservations.get(spot.id()), occupants.get(spot.id()),
-                desk.service.spaceUnavailable(spot.id()))).toList();
-        return new OverviewData(spaces, sessions, desk.service.securityIncidents(),
-                desk.service.zoneOccupancy(), desk.service.zoneOccupancyAlerts(), desk.devices.alerts(), desk.now());
+                unavailable.contains(spot.id()))).toList();
+        return new OverviewData(spaces, Overview.recentMovements(desk, sessions), incidents, occupancy,
+                warnings, pauses, deviceAlerts, at);
     }
 
     static String category(ParkingSpace space) {
@@ -194,20 +210,21 @@ public class OverviewData {
     public boolean equals(Object other) {
         if (this == other) return true;
         if (!(other instanceof OverviewData that)) return false;
-        return Objects.equals(spaces, that.spaces) && Objects.equals(sessions, that.sessions)
+        return Objects.equals(spaces, that.spaces) && Objects.equals(movements, that.movements)
                 && Objects.equals(incidents, that.incidents) && Objects.equals(zoneOccupancy, that.zoneOccupancy)
-                && Objects.equals(zoneAlerts, that.zoneAlerts) && Objects.equals(deviceAlerts, that.deviceAlerts)
+                && Objects.equals(zoneAlerts, that.zoneAlerts) && Objects.equals(allocationPauses, that.allocationPauses)
+                && Objects.equals(deviceAlerts, that.deviceAlerts)
                 && Objects.equals(at, that.at);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(spaces, sessions, incidents, zoneOccupancy, zoneAlerts, deviceAlerts, at);
+        return Objects.hash(spaces, movements, incidents, zoneOccupancy, zoneAlerts, allocationPauses, deviceAlerts, at);
     }
 
     @Override
     public String toString() {
-        return "OverviewData[spaces=" + spaces + ", sessions=" + sessions + ", incidents=" + incidents
+        return "OverviewData[spaces=" + spaces + ", movements=" + movements + ", incidents=" + incidents
                 + ", zoneOccupancy=" + zoneOccupancy + ", zoneAlerts=" + zoneAlerts
                 + ", deviceAlerts=" + deviceAlerts + ", at=" + at + "]";
     }

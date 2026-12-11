@@ -79,6 +79,12 @@ public class TrafficSimulation {
 
     public TrafficSimulation(ParkingLayout layout, ParkingService parking, Instant start, TrafficSettings settings,
                              SimulationClock clock, ParkingSimulation sharedDevices, ParkingDatabase.Run resumed) {
+        this(layout, parking, start, settings, clock, sharedDevices, resumed, null);
+    }
+
+    public TrafficSimulation(ParkingLayout layout, ParkingService parking, Instant start, TrafficSettings settings,
+                             SimulationClock clock, ParkingSimulation sharedDevices, ParkingDatabase.Run resumed,
+                             ParkingDatabase.Run replaced) {
         this.parking = parking;
         database = parking.database();
         billingZone = database == null ? ZoneId.of("Asia/Shanghai") : database.timeZone();
@@ -105,8 +111,10 @@ public class TrafficSimulation {
         int vehicleCount = settings.vehicleCountFor(layout.spaces().size());
         vehicleProfiles = allocateProfiles(settings.scenario.profiles(), vehicleCount, random);
         arrivalsRemaining = vehicleCount;
-        parking.parkingSessions().forEach(session -> usedPlates.add(session.plate()));
-        parking.entryQueueRequests().forEach(entry -> usedPlates.add(entry.request().licensePlate()));
+        if (database == null || resumed != null) {
+            parking.parkingSessions().forEach(session -> usedPlates.add(session.plate()));
+            parking.entryQueueRequests().forEach(entry -> usedPlates.add(entry.request().licensePlate()));
+        }
         layout.zones().forEach(zone -> {
             peakOccupiedByZone.put(zone.code(), 0);
             allocationPauseEpisodesByZone.put(zone.code(), 0);
@@ -119,6 +127,7 @@ public class TrafficSimulation {
         else {
             devices.clearRun();
             devices.transaction(parking, () -> {
+                if (replaced != null) database.cancelUnfinishedRun(replaced.id());
                 parking.beginAutomaticRun(start, settings.timeScale, vehicleCount, settings.randomSeed,
                         settings.snapshot(start, vehicleCount));
                 startSchedule(layout);
@@ -279,9 +288,11 @@ public class TrafficSimulation {
     private void runNextTime(Instant ready) {
         if (database != null) {
             devices.transaction(parking, () -> {
+                long batchStarted = System.nanoTime();
                 processTime();
                 for (int i = 1; i < 32 && !events.isEmpty() && !events.element().at.isAfter(ready)
-                        && !stopRequested && !Thread.currentThread().isInterrupted(); i++) {
+                        && !stopRequested && !Thread.currentThread().isInterrupted()
+                        && (ready.equals(Instant.MAX) || System.nanoTime() - batchStarted < 80_000_000L); i++) {
                     processTime();
                 }
                 database.completeEvents(eventCompletions.toString());
@@ -525,20 +536,22 @@ public class TrafficSimulation {
     }
 
     private boolean isOccupiedByAnotherVehicle(String plate, long spaceId) {
-        return parking.parkingSessions().stream()
+        return parking.activeParkingSessions().stream()
                 .filter(session -> !session.plate().equals(plate))
                 .anyMatch(session -> session.occupiesSpace(spaceId));
     }
 
     private Long wrongSpaceFor(VehicleVisit visit, long assignedSpaceId, boolean accessibleViolation) {
+        var occupied = new HashSet<Long>();
+        for (var session : parking.activeParkingSessions()) {
+            if (session.status() == ParkingSession.Status.PARKED) occupied.add(session.lastOccupancy().spaceId());
+        }
         return parking.parkingLayout().spaces().stream()
                 .filter(space -> space.id() != assignedSpaceId && space.vehicleType() == visit.profile.vehicleType())
                 .filter(space -> accessibleViolation ? space.accessible() : space.accessible() == visit.profile.needsAccessibleSpace())
                 .filter(space -> !visit.profile.needsCharging() || space.hasCharger())
                 .filter(space -> !parking.spaceUnavailable(space.id()))
-                .filter(space -> parking.parkingSessions().stream().noneMatch(session ->
-                        session.status() == ParkingSession.Status.PARKED
-                                && session.lastOccupancy().spaceId() == space.id()))
+                .filter(space -> !occupied.contains(space.id()))
                 .findFirst().map(ParkingSpace::id).orElse(null);
     }
 

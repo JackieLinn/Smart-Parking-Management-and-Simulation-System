@@ -43,10 +43,12 @@ public class ParkingDesk {
     private final Map<Long, ParkingAisle> aislesById;
     final SimulationClock simulationClock;
     final ParkingSimulation devices;
-    private Clock consoleClock = Clock.systemUTC();
-    private TrafficSimulation runningTraffic;
-    private boolean simulationTime;
-    private ParkingDatabase.Run savedRun;
+    private volatile Clock consoleClock = Clock.systemUTC();
+    private volatile TrafficSimulation runningTraffic;
+    private volatile boolean startingTraffic;
+    private volatile boolean simulationTime;
+    private volatile ParkingDatabase.Run savedRun;
+    private Instant initialReportTime;
 
     ParkingDesk(ParkingService service, int timeScale) {
         this.service = Objects.requireNonNull(service);
@@ -76,6 +78,8 @@ public class ParkingDesk {
             database = ParkingDatabase.open();
             var resumed = database.resume();
             var desk = new ParkingDesk(new ParkingService(database), settings.timeScale());
+            var previous = database.latestHistoryTime();
+            desk.initialReportTime = previous == null ? database.firstFlightDay() : previous;
             if (resumed != null) {
                 var states = database.restoreSpaces();
                 desk.service.restoreDatabaseState(states);
@@ -118,11 +122,16 @@ public class ParkingDesk {
     }
 
     Instant now() {
-        return runningTraffic == null ? consoleClock.instant() : runningTraffic.playbackTime();
+        var traffic = runningTraffic;
+        return traffic == null ? consoleClock.instant() : traffic.playbackTime();
     }
 
     Instant nextTrafficStart() {
         return service.database() == null ? now() : service.database().firstFlightDay();
+    }
+
+    Instant initialReportTime() {
+        return initialReportTime;
     }
 
     ParkingDatabase.Run savedRun() {
@@ -140,7 +149,11 @@ public class ParkingDesk {
     }
 
     boolean isTrafficRunning() {
-        return runningTraffic != null;
+        return startingTraffic || runningTraffic != null;
+    }
+
+    void prepareTrafficStart() {
+        startingTraffic = true;
     }
 
     boolean usesSimulationTime() {
@@ -148,14 +161,18 @@ public class ParkingDesk {
     }
 
     void startTraffic(TrafficSimulation traffic) {
-        runningTraffic = traffic;
         simulationTime = true;
+        runningTraffic = traffic;
+        startingTraffic = false;
     }
 
     void finishTraffic() {
-        Instant lastEvent = runningTraffic.currentTime();
-        consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), lastEvent));
+        if (runningTraffic != null) {
+            Instant lastEvent = runningTraffic.currentTime();
+            consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), lastEvent));
+        }
         runningTraffic = null;
+        startingTraffic = false;
     }
 
     void prepareTrafficClock(TrafficSettings settings) {

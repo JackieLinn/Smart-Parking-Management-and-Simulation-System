@@ -25,6 +25,8 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * parking service.
  */
 public class SecurityPanel extends JPanel {
+    private List<SecurityIncident> incidents = List.of();
+    private java.util.Map<Long, String> plates = java.util.Map.of();
     private final Dashboard owner;
     private final Incidents model = new Incidents();
     private final JTable table = new JTable(model);
@@ -129,8 +131,14 @@ public class SecurityPanel extends JPanel {
     }
 
     void refresh() {
+        showIncidents(incidents, plates);
+    }
+
+    void showIncidents(List<SecurityIncident> incidents, java.util.Map<Long, String> plates) {
+        this.incidents = incidents;
+        this.plates = plates;
         int mode = filter.getSelectedIndex();
-        List<SecurityIncident> visible = owner.desk.service.securityIncidents().stream()
+        List<SecurityIncident> visible = incidents.stream()
                 .filter(i -> mode == 2 || pending(i) == (mode == 0))
                 .sorted(Comparator.comparingLong(SecurityIncident::id).reversed()).toList();
         rebinding = true;
@@ -139,7 +147,15 @@ public class SecurityPanel extends JPanel {
                 model.rows = visible;
                 model.fireTableDataChanged();
                 if (!visible.isEmpty()) {
-                    int index = Math.max(0, visible.indexOf(selected));
+                    int index = 0;
+                    if (selected != null) {
+                        for (int i = 0; i < visible.size(); i++) {
+                            if (visible.get(i).id() == selected.id()) {
+                                index = i;
+                                break;
+                            }
+                        }
+                    }
                     table.setRowSelectionInterval(index, index);
                 }
             } else if (!visible.isEmpty()) {
@@ -161,14 +177,14 @@ public class SecurityPanel extends JPanel {
     private void updateInspector() {
         int row = table.getSelectedRow();
         var next = row >= 0 && row < model.rows.size() ? model.rows.get(row) : null;
-        if (selected != next) {
+        if (selected == null || next == null || selected.id() != next.id()) {
             if (selected != null && !report.getText().isBlank()) drafts.put(selected.id(), report.getText());
             else if (selected != null) drafts.remove(selected.id());
-            selected = next;
             report.setText(next == null ? "" : drafts.getOrDefault(next.id(), ""));
         }
+        selected = next;
         var incident = selected;
-        boolean manual = !owner.desk.isTrafficRunning();
+        boolean manual = !owner.desk.isTrafficRunning() && owner.desk.savedRun() == null;
         boolean inReview = incident != null && incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
         boolean onDuty = manual && incident != null && incident.isOpen() && incident.assignment() != null
                 && incident.assignment().completedAt() == null;
@@ -208,7 +224,7 @@ public class SecurityPanel extends JPanel {
     }
 
     private String plate(SecurityIncident i) {
-        return owner.desk.service.findSession(i.sessionId()).plate();
+        return plates.getOrDefault(i.sessionId(), "—");
     }
 
     private void submitPatrol(PatrolMessage.Type type) {
@@ -233,7 +249,7 @@ public class SecurityPanel extends JPanel {
     }
 
     private void execute(Runnable command, String confirmation) {
-        if (owner.desk.isTrafficRunning()) return;
+        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
         try {
             command.run();
             owner.refresh();

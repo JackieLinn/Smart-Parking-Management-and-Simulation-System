@@ -29,6 +29,7 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * each visit.
  */
 public class SimulationPanel extends JPanel {
+    private Long pendingSelection;
     private final Dashboard owner;
     private final TrafficRunPanel traffic;
     private final Sessions model = new Sessions();
@@ -136,15 +137,42 @@ public class SimulationPanel extends JPanel {
 
     void refresh() {
         traffic.refresh();
-        var previous = selected();
-        List<ParkingSession> active = owner.desk.service.parkingSessions().stream()
+        showSessions(owner.desk.service.parkingSessions().stream()
                 .filter(s -> s.status() != ParkingSession.Status.EXITED)
-                .sorted(Comparator.comparingLong(ParkingSession::id).reversed()).toList();
+                .sorted(Comparator.comparingLong(ParkingSession::id).reversed()).toList());
+    }
+
+    TrafficRunPanel.Rows readTrafficRows() {
+        return traffic.readRows();
+    }
+
+    void refreshClock() {
+        traffic.refreshClock();
+        updateActions();
+    }
+
+    void showSnapshot(TrafficRunPanel.Rows rows, List<ParkingSession> active) {
+        traffic.showRows(rows);
+        showSessions(active);
+    }
+
+    private void showSessions(List<ParkingSession> active) {
+        var previous = selected();
+        Long selectedId = pendingSelection != null ? pendingSelection : previous == null ? null : previous.id();
         if (!model.rows.equals(active)) {
             model.rows = active;
             model.fireTableDataChanged();
             if (!active.isEmpty()) {
-                int index = previous == null ? 0 : Math.max(0, active.indexOf(previous));
+                int index = 0;
+                if (selectedId != null) {
+                    for (int i = 0; i < active.size(); i++) {
+                        if (active.get(i).id() == selectedId) {
+                            index = i;
+                            pendingSelection = null;
+                            break;
+                        }
+                    }
+                }
                 table.setRowSelectionInterval(index, index);
             }
         } else if (!active.isEmpty()) {
@@ -185,7 +213,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void reserve() {
-        if (owner.desk.isTrafficRunning()) return;
+        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
         if (plate.getText().isBlank()) {
             owner.note("请填写车牌号码。", true);
             plate.requestFocusInWindow();
@@ -210,15 +238,9 @@ public class SimulationPanel extends JPanel {
             ParkingUser user = userType == UserType.OCCASIONAL ? null : new ParkingUser(id, "仿真账户 " + id, userType);
             ParkingRequest request = new ParkingRequest(plate.getText(), type, Duration.ofMinutes((Integer) stay.getValue()),
                     charging.isSelected(), accessible.isSelected(), permit.isSelected());
-            long sessionId = owner.desk.service.reserveSpaceForRequest(request, user, owner.desk.now());
+            pendingSelection = owner.desk.service.reserveSpaceForRequest(request, user, owner.desk.now());
             plate.setText("");
             owner.refresh();
-            for (int row = 0; row < model.rows.size(); row++) {
-                if (model.rows.get(row).id() == sessionId) {
-                    table.setRowSelectionInterval(row, row);
-                    break;
-                }
-            }
             owner.note(request.licensePlate() + " 已分配车位。", false);
         } catch (ParseException ex) {
             owner.note("请检查输入的账户编号或停留时长。", true);
@@ -228,6 +250,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void advance() {
+        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
         var s = selected();
         if (s == null) return;
         if (s.status() == ParkingSession.Status.AT_EXIT) {
@@ -259,7 +282,7 @@ public class SimulationPanel extends JPanel {
                 }
             }
             owner.refresh();
-            owner.note(s.plate() + " · " + UiText.phase(s.status()), false);
+            owner.note(s.plate() + " · " + UiText.phase(owner.desk.service.findSession(s.id()).status()), false);
         } catch (IllegalArgumentException | IllegalStateException ex) {
             owner.note("操作失败 · " + ex.getMessage(), true);
         }
@@ -285,6 +308,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void park(ParkingSession session, long spaceId) {
+        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
         try {
             owner.desk.service.confirmParking(session.id(), spaceId, owner.desk.now());
             owner.refresh();

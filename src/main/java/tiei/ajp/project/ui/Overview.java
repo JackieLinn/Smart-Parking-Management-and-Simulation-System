@@ -520,7 +520,7 @@ public class Overview extends JPanel implements Scrollable {
         update(OverviewData.read(desk));
     }
 
-    private void update(OverviewData data) {
+    void update(OverviewData data) {
         snapshot = data;
         changing = true;
         Map<String, List<Space>> groups = new LinkedHashMap<>();
@@ -645,7 +645,7 @@ public class Overview extends JPanel implements Scrollable {
 
     private void updateAlerts(OverviewData data) {
         showLatestThreshold(latestOccupancyWarning, data.zoneAlerts(), "80% 占用告警");
-        showLatestThreshold(latestAllocationPause, desk.service.zoneAllocationPauses(), "90% 分配限流");
+        showLatestThreshold(latestAllocationPause, data.allocationPauses(), "90% 分配限流");
         var incidents = data.incidents();
         long open = incidents.stream().filter(Overview::requiresAttention).count()
                 + data.zoneAlerts().stream().filter(alert -> alert.active()).count()
@@ -779,9 +779,9 @@ public class Overview extends JPanel implements Scrollable {
         }
     }
 
-    private void updateTraffic(OverviewData data) {
+    static List<Movement> recentMovements(ParkingDesk desk, List<ParkingSession> sessions) {
         List<Movement> recent = new ArrayList<>();
-        for (ParkingSession session : data.sessions()) {
+        for (ParkingSession session : sessions) {
             String plate = session.plate();
             if (session.enteredAt() != null)
                 recent.add(new Movement(session.enteredAt(), "车辆进场", plate, desk.space(session.spaceId()).code()));
@@ -793,6 +793,11 @@ public class Overview extends JPanel implements Scrollable {
             if (session.exitedAt() != null) recent.add(new Movement(session.exitedAt(), "出口放行", plate, "出口"));
         }
         recent.sort(Comparator.comparing(Movement::at).reversed());
+        return List.copyOf(recent.subList(0, Math.min(recent.size(), 3)));
+    }
+
+    private void updateTraffic(OverviewData data) {
+        List<Movement> recent = data.movements();
         for (int i = 0; i < movements.length; i++) {
             if (i >= recent.size()) {
                 movements[i].display(i == 0 ? "暂无通行记录" : "", "", "", MUTED, "");
@@ -852,10 +857,11 @@ public class Overview extends JPanel implements Scrollable {
         text.setOpaque(false);
         text.setBorder(BorderFactory.createEmptyBorder(12, 8, 12, 8));
         String action = space.disabled() ? "恢复车位" : "停用车位";
-        Object[] options = desk.isTrafficRunning() ? new Object[]{"关闭"} : new Object[]{action, "关闭"};
+        boolean manual = !desk.isTrafficRunning() && desk.savedRun() == null;
+        Object[] options = manual ? new Object[]{action, "关闭"} : new Object[]{"关闭"};
         int selected = JOptionPane.showOptionDialog(this, text, "车位详情 · " + spot.code(),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
-        if (!desk.isTrafficRunning() && selected == 0) {
+        if (manual && !desk.isTrafficRunning() && desk.savedRun() == null && selected == 0) {
             try {
                 desk.setSpaceEnabled(spot.id(), space.disabled());
                 refresh();

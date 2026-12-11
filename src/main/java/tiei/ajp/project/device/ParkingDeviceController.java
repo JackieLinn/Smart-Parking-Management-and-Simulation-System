@@ -276,7 +276,7 @@ public class ParkingDeviceController {
     public synchronized void checkDeadlines(Instant at) {
         parking.checkMoveDeadlines(at);
         parking.checkParkingOverstays(at);
-        for (ParkingSession visit : parking.parkingSessions()) {
+        for (ParkingSession visit : parking.activeParkingSessions()) {
             if (visit.status() == ParkingSession.Status.ENTERED) {
                 checkEntryTravel(visit, at);
             }

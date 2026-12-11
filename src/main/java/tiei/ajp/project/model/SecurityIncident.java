@@ -283,6 +283,14 @@ public class SecurityIncident {
         return reviewed;
     }
 
+    public SecurityIncident snapshot() {
+        var copy = new SecurityIncident(id, sessionId, assignedSpaceId, lastWrongSpaceId, detectedAt);
+        copy.restoreState(assignment == null ? null : assignment.officerId(),
+                assignment == null ? null : assignment.assignedAt(), assignment == null ? null : assignment.completedAt(),
+                moveDeadline, closedAt, corrected, reviewRequired, reviewed, messages(), fine);
+        return copy;
+    }
+
     public void restoreState(Long officer, Instant assigned, Instant completed, Instant deadline, Instant closed,
                              boolean corrected, boolean reviewRequired, boolean reviewed,
                              List<PatrolMessage> reports, Fine fine) {

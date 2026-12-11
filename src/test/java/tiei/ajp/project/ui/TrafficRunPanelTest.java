@@ -42,6 +42,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class TrafficRunPanelTest {
     @Test
+    void startKeepsTheEventDispatchThreadResponsiveWhileTheServiceIsLocked() throws Exception {
+        var desk = singleSpace();
+        var started = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        var panel = new AtomicReference<TrafficRunPanel>();
+        SwingUtilities.invokeAndWait(() -> panel.set(new TrafficRunPanel(desk, () -> {
+            if (!desk.isTrafficRunning()) finished.countDown();
+        }, TrafficRunPanelTest::settings)));
+        synchronized (desk.service) {
+            SwingUtilities.invokeLater(() -> {
+                find(panel.get(), "traffic-start", JButton.class).doClick(0);
+                started.countDown();
+            });
+            assertTrue(started.await(2, TimeUnit.SECONDS), "Start must not wait for the service on the Swing thread");
+        }
+        assertTrue(finished.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> panel.get().close());
+    }
+
+    @Test
     void startRunsTrafficInTheBackgroundAndShowsSettledCharges() throws Exception {
         ParkingDesk desk = singleSpace();
         TrafficRunPanel panel = run(desk);

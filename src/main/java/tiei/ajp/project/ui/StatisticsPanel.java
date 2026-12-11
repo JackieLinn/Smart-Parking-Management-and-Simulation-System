@@ -35,6 +35,7 @@ public class StatisticsPanel extends JPanel {
     private final JLabel range = label("尚未查询", 17, INK, false), feedback = label("", 12, MUTED, false);
     private final Plot plot = new Plot();
     private final JPanel zoneRows = clear(new GridLayout(0, 1));
+    private SwingWorker<StatisticsResult, Void> queryWorker;
 
     StatisticsPanel(Dashboard owner) {
         super(new BorderLayout());
@@ -70,9 +71,8 @@ public class StatisticsPanel extends JPanel {
         editor.getFormat().setTimeZone(TimeZone.getTimeZone(UiText.ZONE));
         editor.getFormat().setLenient(false);
         date.setEditor(editor);
-        if (owner.desk.service.database() != null) {
-            var previous = owner.desk.service.database().latestHistoryTime();
-            date.setValue(Date.from(previous == null ? owner.desk.service.database().firstFlightDay() : previous));
+        if (owner.desk.initialReportTime() != null) {
+            date.setValue(Date.from(owner.desk.initialReportTime()));
         }
         JButton calendar = button("", false);
         calendar.setIcon(new CalendarIcon());
@@ -263,25 +263,72 @@ public class StatisticsPanel extends JPanel {
         LocalDate start = monthly ? day.withDayOfMonth(1) : day;
         LocalDate end = monthly ? start.plusMonths(1) : start.plusDays(1);
         String selection = (String) zone.getSelectedItem(), area = zone.getSelectedIndex() == 0 ? "" : selection;
-        OccupancyReport stats;
-        synchronized (owner.desk.service) {
-            var database = owner.desk.service.database();
-            if (database == null) {
-                stats = OccupancyReport.calculate(owner.desk, start, end, area);
-            } else {
-                var selected = (ReportRun) run.getSelectedItem();
-                var runs = database.reportRuns();
-                run.setModel(new DefaultComboBoxModel<>(runs.toArray(ReportRun[]::new)));
-                if (selected != null) {
-                    runs.stream().filter(item -> item.id() == selected.id()).findFirst().ifPresent(run::setSelectedItem);
+        var selected = (ReportRun) run.getSelectedItem();
+        if (queryWorker != null) return;
+        feedback.setText("正在查询…");
+        feedback.setVisible(true);
+        queryWorker = new SwingWorker<>() {
+            @Override
+            protected StatisticsResult doInBackground() {
+                var desk = owner.desk;
+                var database = desk.service.database();
+                if (database == null) {
+                    synchronized (desk.service) {
+                        return new StatisticsResult(List.of(), null, OccupancyReport.calculate(desk, start, end, area));
+                    }
                 }
-                var chosen = (ReportRun) run.getSelectedItem();
-                if (chosen == null) return;
-                Instant reportTime = chosen.id() == database.runId() ? owner.desk.now() : chosen.at();
-                stats = OccupancyReport.calculate(owner.desk, start, end, area, database.history(chosen.id()), reportTime);
+                var runs = database.reportRuns();
+                if (runs.isEmpty()) return new StatisticsResult(runs, null, null);
+                var chosen = selected == null ? runs.getFirst()
+                        : runs.stream().filter(item -> item.id() == selected.id()).findFirst().orElse(runs.getFirst());
+                List<tiei.ajp.project.model.ParkingSession> visits;
+                Instant reportTime;
+                synchronized (desk.service) {
+                    reportTime = chosen.id() == database.runId() ? desk.now() : chosen.at();
+                    visits = database.history(chosen.id()).stream()
+                            .map(visit -> visit.exitedAt() == null ? visit.snapshot() : visit).toList();
+                }
+                return new StatisticsResult(runs, chosen, OccupancyReport.calculate(desk, start, end, area, visits, reportTime));
             }
+
+            @Override
+            protected void done() {
+                if (queryWorker != this || isCancelled()) return;
+                queryWorker = null;
+                try {
+                    var result = get();
+                    run.setModel(new DefaultComboBoxModel<>(result.runs.toArray(ReportRun[]::new)));
+                    run.setSelectedItem(result.chosen);
+                    if (result.report == null) feedback.setText("暂无可查询的仿真轮次");
+                    else showReport(result.report, (monthly ? YearMonth.from(start) : start) + "  /  " + selection);
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException error) {
+                    feedback.setText("查询失败 · " + error.getCause().getMessage());
+                }
+            }
+        };
+        queryWorker.execute();
+    }
+
+    void close() {
+        if (queryWorker != null) queryWorker.cancel(false);
+    }
+
+    private static class StatisticsResult {
+        final List<ReportRun> runs;
+        final ReportRun chosen;
+        final OccupancyReport report;
+
+        StatisticsResult(List<ReportRun> runs, ReportRun chosen, OccupancyReport report) {
+            this.runs = runs;
+            this.chosen = chosen;
+            this.report = report;
         }
-        range.setText((monthly ? YearMonth.from(start) : start) + "  /  " + selection);
+    }
+
+    private void showReport(OccupancyReport stats, String queryRange) {
+        range.setText(queryRange);
         feedback.setText("按实际停入的车位归区");
         feedback.setVisible(true);
         inbound.setText(minutes(stats.averageInMinutes()));

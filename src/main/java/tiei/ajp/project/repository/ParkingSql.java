@@ -57,6 +57,12 @@ public interface ParkingSql {
             """)
     <T> List<T> latestRun(@Param("airport") long airport, RowMapper<T> mapper);
 
+    @Update("""
+            UPDATE simulation_runs SET run_status='CANCELLED', finished_at=UTC_TIMESTAMP(6)
+            WHERE run_id=:run AND airport_id=:airport AND run_status IN ('RUNNING','PAUSED')
+            """)
+    int cancelRun(@Param("run") long run, @Param("airport") long airport);
+
     @Select("""
             SELECT event_sequence, event_type, scheduled_at, event_payload FROM simulation_events
                             WHERE run_id=:run AND event_status='PENDING' ORDER BY scheduled_at,event_sequence
@@ -145,7 +151,7 @@ public interface ParkingSql {
 
     @Select("""
             SELECT r.run_id, r.run_name, r.simulation_time FROM simulation_runs r
-            WHERE r.airport_id=:airport AND r.run_status IN ('COMPLETED','RUNNING','PAUSED')
+            WHERE r.airport_id=:airport AND r.run_status IN ('COMPLETED','RUNNING','PAUSED','CANCELLED')
             ORDER BY r.run_id DESC
             """)
     <T> List<T> reportRuns(@Param("airport") long airport, RowMapper<T> mapper);

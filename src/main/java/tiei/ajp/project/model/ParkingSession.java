@@ -419,6 +419,17 @@ public class ParkingSession {
         return paidAt;
     }
 
+    /** Copies the current visit for a dashboard refresh. */
+    public ParkingSession snapshot() {
+        var copy = new ParkingSession(id, spaceId, reservedAt,
+                userId == null ? null : new ParkingUser(userId, plate(), userType), request);
+        var periods = occupancies.stream().map(period -> SpaceOccupancy.restore(period.spaceId(),
+                period.parkedAt(), period.leftAt(), period.correctlyParked(), period.accessibleSpacePenalty())).toList();
+        copy.restoreState(status, assignedSpaceReleased, enteredAt, arrivedAtExit, exitGateCode, paidAt,
+                paymentMethod, exitedAt, periods, settledCharge, overstayPenalty);
+        return copy;
+    }
+
     public void restoreState(Status status, boolean released, Instant enteredAt, Instant arrivedAtExit,
                              String gate, Instant paidAt, String method, Instant exitedAt,
                              List<SpaceOccupancy> periods, ParkingCharge charge, ParkingPenalty overstay) {

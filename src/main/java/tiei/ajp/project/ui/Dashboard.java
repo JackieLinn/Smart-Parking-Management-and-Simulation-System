@@ -10,10 +10,16 @@ package tiei.ajp.project.ui;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Path2D;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
 import tiei.ajp.project.model.SecurityIncident;
+import tiei.ajp.project.model.ParkingSession;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
@@ -41,12 +47,22 @@ public class Dashboard extends JFrame {
     private final SimulationPanel simulation;
     private final Timer refreshTimer;
     private int page;
+    private SwingWorker<PageData, Void> refreshWorker;
+    private boolean closed;
 
     /**
      * Loads the parking layout and opens the four-page console.
      */
     public static void open() {
-        new Dashboard(ParkingDesk.load()).setVisible(true);
+        Thread.ofPlatform().name("parking-console-startup").start(() -> {
+            try {
+                var desk = ParkingDesk.load();
+                SwingUtilities.invokeLater(() -> new Dashboard(desk).setVisible(true));
+            } catch (RuntimeException error) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null, error.getMessage(),
+                        "无法启动停车控制台", JOptionPane.ERROR_MESSAGE));
+            }
+        });
     }
 
     Dashboard(ParkingDesk desk) {
@@ -93,6 +109,9 @@ public class Dashboard extends JFrame {
             @Override
             public void windowClosed(WindowEvent event) {
                 refreshTimer.stop();
+                closed = true;
+                if (refreshWorker != null) refreshWorker.cancel(false);
+                statistics.close();
                 simulation.close();
             }
         });
@@ -227,31 +246,102 @@ public class Dashboard extends JFrame {
      * Checks patrol deadlines using the parking clock, then refreshes the current page and the security badge.
      */
     void refresh() {
+        if (closed) return;
+        clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
+        clock.setText(UiText.time(desk.now()));
+        runMode.setText(desk.isTrafficRunning() ? "自动车流运行中" : "手动仿真 · MySQL");
+        if (page == 3) simulation.refreshClock();
+        if (refreshWorker != null) return;
+        int requestedPage = page;
+        refreshWorker = new SwingWorker<>() {
+            @Override
+            protected PageData doInBackground() {
+                return readPage(requestedPage);
+            }
+
+            @Override
+            protected void done() {
+                refreshWorker = null;
+                if (closed) return;
+                try {
+                    PageData data = get();
+                    if (page != requestedPage) {
+                        refresh();
+                        return;
+                    }
+                    var database = desk.service.database();
+                    if (database != null && data.runId != database.runId()) {
+                        refresh();
+                        return;
+                    }
+                    showAlertCount(data.alertCount);
+                    switch (requestedPage) {
+                        case 0 -> overview.update(data.overview);
+                        case 1 -> security.showIncidents(data.incidents, data.plates);
+                        case 3 -> simulation.showSnapshot(data.traffic, data.active);
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    note("刷新失败 · " + error.getCause().getMessage(), true);
+                }
+            }
+        };
+        refreshWorker.execute();
+    }
+
+    private PageData readPage(int requestedPage) {
         var now = desk.now();
-        boolean running = desk.isTrafficRunning();
-        if (!running) {
-            desk.devices.checkDeadlines(now);
-        }
+        if (!desk.isTrafficRunning() && desk.savedRun() == null) desk.devices.checkDeadlines(now);
         synchronized (desk.service) {
-            clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
-            clock.setText(UiText.time(now));
-            runMode.setText(running ? "自动车流运行中" : "手动仿真 · MySQL");
-            int count = (int) desk.service.securityIncidents().stream()
+            var incidents = desk.service.securityIncidents();
+            var warnings = desk.service.zoneOccupancyAlerts();
+            var pauses = desk.service.zoneAllocationPauses();
+            var deviceAlerts = desk.devices.alerts();
+            var data = new PageData();
+            var database = desk.service.database();
+            data.runId = database == null ? 0 : database.runId();
+            data.alertCount = (int) (incidents.stream()
                     .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
-                    .count()
-                    + (int) desk.service.zoneOccupancyAlerts().stream().filter(alert -> alert.active()).count()
-                    + (int) desk.devices.alerts().stream().filter(alert -> alert.active()).count();
-            if (count != pending) {
-                pending = count;
-                links[1].setIcon(count == 0 ? null : new AlertBadge(count));
-                links[1].getAccessibleContext().setAccessibleName("安保处置，" + count + " 条待处理");
+                    .count() + warnings.stream().filter(alert -> alert.active()).count()
+                    + deviceAlerts.stream().filter(alert -> alert.active()).count());
+            if (requestedPage == 0) {
+                var sessions = desk.service.parkingSessions().stream()
+                        .map(visit -> visit.status() == ParkingSession.Status.EXITED ? visit : visit.snapshot()).toList();
+                data.overview = OverviewData.from(desk, sessions, desk.service.unavailableSpaceIds(),
+                        incidents.stream().map(SecurityIncident::snapshot).toList(),
+                        desk.service.zoneOccupancy(), warnings, pauses, deviceAlerts, now);
+            } else if (requestedPage == 1) {
+                data.incidents = incidents.stream().map(SecurityIncident::snapshot).toList();
+                data.plates = new HashMap<>();
+                for (var incident : data.incidents) {
+                    data.plates.put(incident.sessionId(), desk.service.findSession(incident.sessionId()).plate());
+                }
+            } else if (requestedPage == 3) {
+                data.active = desk.service.activeParkingSessions().stream()
+                        .sorted(Comparator.comparingLong(ParkingSession::id).reversed())
+                        .map(ParkingSession::snapshot).toList();
+                data.traffic = simulation.readTrafficRows();
             }
-            switch (page) {
-                case 0 -> overview.refresh();
-                case 1 -> security.refresh();
-                case 3 -> simulation.refresh();
-            }
+            return data;
         }
+    }
+
+    private void showAlertCount(int count) {
+        if (count == pending) return;
+        pending = count;
+        links[1].setIcon(count == 0 ? null : new AlertBadge(count));
+        links[1].getAccessibleContext().setAccessibleName("安保处置，" + count + " 条待处理");
+    }
+
+    private static class PageData {
+        private long runId;
+        private int alertCount;
+        private OverviewData overview;
+        private List<SecurityIncident> incidents;
+        private Map<Long, String> plates;
+        private TrafficRunPanel.Rows traffic;
+        private List<ParkingSession> active;
     }
 
     void note(String value, boolean error) {

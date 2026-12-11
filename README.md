@@ -17,7 +17,7 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 | Page | What to do |
 | --- | --- |
 | 智能停车管理仿真系统 | Follow actual occupancy and reservations on the ring chart. Select a zone on the airport map, then a lane to inspect its spaces. Drag the airport map to rotate it. |
-| 现场仿真 | Click 开始仿真 to start automatic traffic or 继续上次仿真 to resume the last unfinished run. For a manual visit, enter a plate and advance the vehicle through parking and settlement. |
+| 现场仿真 | Click 开始仿真 to start automatic traffic. When a saved run is available, choose 继续上次仿真 to resume it or 重新开始 to end it and start with an empty lot. Its records remain available in historical statistics. For a manual visit, enter a plate and advance the vehicle through parking and settlement. |
 | 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
 | 历史统计 | Select a day or month and query parking starts, occupancy by hour, and average travel times for this run. A vehicle that moves between spaces contributes a parking start at each actual space. |
 

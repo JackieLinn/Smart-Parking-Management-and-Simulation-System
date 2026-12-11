@@ -49,7 +49,7 @@ public class ParkingDatabase implements AutoCloseable {
     private final Map<String, Long> flightIds = new HashMap<>();
     private final Map<Long, Long> requests = new HashMap<>();
     private final Map<Long, ParkingSession> visits = new LinkedHashMap<>();
-    private final Map<String, ParkingSession> activePlates = new HashMap<>();
+    private final Map<String, ParkingSession> activePlates = new LinkedHashMap<>();
     private final Map<Long, SecurityIncident> incidents = new LinkedHashMap<>();
     private final Map<Long, Long> incidentIds = new HashMap<>();
     private final Map<DeviceAlert, Long> deviceAlerts = new IdentityHashMap<>();
@@ -59,7 +59,7 @@ public class ParkingDatabase implements AutoCloseable {
     private String currency;
     private List<ParkingSession> visitSnapshot = List.of();
     private List<SecurityIncident> incidentSnapshot = List.of();
-    private long run;
+    private volatile long run;
     private long historyCacheRun;
     private List<ParkingSession> historyCache = List.of();
     private long nextIncident = 1;
@@ -292,6 +292,12 @@ public class ParkingDatabase implements AutoCloseable {
 
     public long runId() {
         return run;
+    }
+
+    public void cancelUnfinishedRun(long runId) {
+        if (runId != run || sql.cancelRun(runId, airport) != 1) {
+            throw new IllegalStateException("This simulation is no longer available to restart");
+        }
     }
 
     public void finishManualRun() {
@@ -825,6 +831,10 @@ public class ParkingDatabase implements AutoCloseable {
 
     public ParkingSession activeVisit(String plate) {
         return activePlates.get(plate);
+    }
+
+    public List<ParkingSession> activeVisits() {
+        return List.copyOf(activePlates.values());
     }
 
     private void storeSession(ParkingSession session) {
