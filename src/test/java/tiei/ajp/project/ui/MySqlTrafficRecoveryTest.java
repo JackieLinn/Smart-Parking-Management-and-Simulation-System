@@ -8,7 +8,6 @@
 package tiei.ajp.project.ui;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import tiei.ajp.project.simulation.TrafficSettings;
 import tiei.ajp.project.simulation.TrafficSimulation;
@@ -27,7 +26,6 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@EnabledIfSystemProperty(named = "parking.test.mysql", matches = "true")
 public class MySqlTrafficRecoveryTest {
     private static final String MYSQL = "jdbc:mysql://127.0.0.1:3306/";
     private static final String OPTIONS = "?allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=15000";

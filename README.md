@@ -37,16 +37,16 @@ During an automatic run, the console shows the live simulation state while a bac
 
 ## Run the tests
 
-With JDK 25 and Maven installed, run this command from the project root:
+With JDK 25 and Maven installed and the Compose MySQL service running, run this command from the project root:
 
 ```sh
 mvn test
 ```
 
-With the Compose MySQL service running, run the JVM interruption and recovery test using:
+The suite includes the five-vehicle JVM interruption and recovery test. To run that test on its own, use:
 
 ```sh
-mvn "-Dtest=MySqlTrafficRecoveryTest" "-Dparking.test.mysql=true" test
+mvn "-Dtest=MySqlTrafficRecoveryTest" test
 ```
 
 Add `"-Dparking.test.full=true"` to run the 40,000-vehicle scenario. The test seeds a temporary MySQL schema and removes it after verification.
