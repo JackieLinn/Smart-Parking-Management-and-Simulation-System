@@ -181,6 +181,19 @@ public class Dashboard extends JFrame {
             int target = i;
             JButton button = new JButton(PAGES[i]) {
                 @Override
+                public Dimension getPreferredSize() {
+                    Dimension size = super.getPreferredSize();
+                    int width = size.width;
+                    if (target == 1) {
+                        // Keep room for the widest badge, including its gap from the label.
+                        Icon icon = getIcon();
+                        width += icon == null ? AlertBadge.MAX_WIDTH + getIconTextGap()
+                                : Math.max(0, AlertBadge.MAX_WIDTH - icon.getIconWidth());
+                    }
+                    return new Dimension(width, Math.max(40, size.height));
+                }
+
+                @Override
                 protected void paintComponent(Graphics graphics) {
                     Graphics2D g = (Graphics2D) graphics.create();
                     if (isSelected() || getModel().isRollover()) {
@@ -210,9 +223,6 @@ public class Dashboard extends JFrame {
             button.setHorizontalTextPosition(SwingConstants.LEADING);
             button.setIconTextGap(5);
             button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            // Reserve room for the alert count so updates do not shift the other navigation buttons.
-            int width = button.getPreferredSize().width + (i == 1 ? 27 : 0);
-            button.setPreferredSize(new Dimension(width, 40));
             button.addActionListener(e -> showPage(target));
             links[i] = button;
             tabs.add(button);
@@ -355,6 +365,7 @@ public class Dashboard extends JFrame {
      * Draws the navigation alert count, capped visually at {@code 99+}.
      */
     public static class AlertBadge implements Icon {
+        private static final int MAX_WIDTH = 27;
         private final int count;
 
         private AlertBadge(int count) {
@@ -362,7 +373,7 @@ public class Dashboard extends JFrame {
         }
 
         public int getIconWidth() {
-            return count > 99 ? 27 : count > 9 ? 21 : 16;
+            return count > 99 ? MAX_WIDTH : count > 9 ? 21 : 16;
         }
 
         public int getIconHeight() {
