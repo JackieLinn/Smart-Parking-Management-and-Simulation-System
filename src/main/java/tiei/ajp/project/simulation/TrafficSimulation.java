@@ -7,12 +7,16 @@
 
 package tiei.ajp.project.simulation;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.UserType;
 import tiei.ajp.project.service.ParkingService;
+import tiei.ajp.project.repository.ParkingDatabase;
+import tiei.ajp.project.device.SpaceDevice;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -42,6 +46,13 @@ public class TrafficSimulation {
     private final List<String> gates;
     private final List<TrafficVehicleProfile> vehicleProfiles;
     private final Random random;
+    private final ParkingDatabase database;
+    private final Map<String, TrafficVehicleProfile> profiles = new HashMap<>();
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final java.time.format.DateTimeFormatter MYSQL_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSS");
+    private long completedEvents;
+    private final com.fasterxml.jackson.databind.node.ArrayNode eventCompletions = JSON.createArrayNode();
     private final Set<String> usedPlates = new HashSet<>();
     private final Set<YearMonth> scheduledBillingMonths = new HashSet<>();
     private final Map<String, Integer> peakOccupiedByZone = new HashMap<>();
@@ -50,8 +61,9 @@ public class TrafficSimulation {
     private final Map<String, VehicleVisit> waitingAtEntrance = new HashMap<>();
     private final PriorityQueue<ScheduledEvent> events = new PriorityQueue<>(
             Comparator.comparing((ScheduledEvent event) -> event.at).thenComparingLong(event -> event.order));
-    private static final ZoneId BILLING_ZONE = ZoneId.of("Asia/Shanghai");
+    private final ZoneId billingZone;
     private volatile Playback playback;
+    private volatile boolean stopRequested;
     private int arrivalsRemaining;
     private long nextPlate = 1;
     private long nextEventOrder;
@@ -62,16 +74,25 @@ public class TrafficSimulation {
 
     public TrafficSimulation(ParkingLayout layout, ParkingService parking, Instant start, TrafficSettings settings,
                              SimulationClock clock, ParkingSimulation sharedDevices) {
+        this(layout, parking, start, settings, clock, sharedDevices, null);
+    }
+
+    public TrafficSimulation(ParkingLayout layout, ParkingService parking, Instant start, TrafficSettings settings,
+                             SimulationClock clock, ParkingSimulation sharedDevices, ParkingDatabase.Run resumed) {
         this.parking = parking;
+        database = parking.database();
+        billingZone = database == null ? ZoneId.of("Asia/Shanghai") : database.timeZone();
         this.settings = settings;
-        this.start = start;
+        this.start = resumed == null ? start : Instant.parse(json(resumed.config()).path("start").asText());
         this.clock = clock;
         if (clock.timeScale() != settings.timeScale) {
             throw new IllegalArgumentException("Clock rate does not match the traffic settings");
         }
         settings.scenario.validateFor(layout);
         if (sharedDevices != null) {
-            sharedDevices.resetForRun(start);
+            sharedDevices.resetForRun(resumed == null ? start : resumed.at());
+        } else if (resumed != null) {
+            clock.reset(resumed.at());
         }
         gates = layout.gates().keySet().stream().sorted().toList();
         if (gates.isEmpty() || layout.hallCodes().isEmpty()) {
@@ -79,11 +100,7 @@ public class TrafficSimulation {
         }
         devices = sharedDevices == null ? new ParkingSimulation(layout, parking, clock) : sharedDevices;
         devices.configureScenario(settings.scenario);
-        List<Long> temporarilyUnavailable = applyTemporaryCapacityReduction(layout.spaces(), start);
-        if (!temporarilyUnavailable.isEmpty()) {
-            schedule(start.plusSeconds(settings.scenario.temporaryUnavailableSeconds()), () ->
-                    temporarilyUnavailable.forEach(spaceId -> devices.setSpaceEnabled(spaceId, true, clock.instant())));
-        }
+        settings.scenario.profiles().forEach(profile -> profiles.put(profile.code(), profile));
         random = new Random(settings.randomSeed);
         int vehicleCount = settings.vehicleCountFor(layout.spaces().size());
         vehicleProfiles = allocateProfiles(settings.scenario.profiles(), vehicleCount, random);
@@ -95,11 +112,47 @@ public class TrafficSimulation {
             allocationPauseEpisodesByZone.put(zone.code(), 0);
             allocationWasPausedByZone.put(zone.code(), false);
         });
-        if (settings.scenario.arrivalPlan() == null) {
-            schedule(start, this::generateArrival);
-        } else {
-            scheduleArrivalPlan(settings.scenario.arrivalPlan().scaledTo(vehicleCount));
+        if (resumed != null) {
+            parking.resumeAutomaticRun();
+            restoreSchedule(resumed);
+        } else if (database == null) startSchedule(layout);
+        else {
+            devices.clearRun();
+            devices.transaction(parking, () -> {
+                parking.beginAutomaticRun(start, settings.timeScale, vehicleCount, settings.randomSeed,
+                        settings.snapshot(start, vehicleCount));
+                startSchedule(layout);
+                saveProgress();
+            });
         }
+    }
+
+    private void startSchedule(ParkingLayout layout) {
+        List<Long> unavailable = applyTemporaryCapacityReduction(layout.spaces(), start);
+        if (!unavailable.isEmpty()) {
+            schedule(start.plusSeconds(settings.scenario.temporaryUnavailableSeconds()), EventType.DEVICE_REPAIR,
+                    event("spaces", unavailable));
+        }
+        if (settings.scenario.arrivalPlan() == null) schedule(start, EventType.GENERATE_ARRIVAL, event());
+        else scheduleArrivalPlan(settings.scenario.arrivalPlan().scaledTo(vehicleProfiles.size()));
+    }
+
+    private void restoreSchedule(ParkingDatabase.Run resumed) {
+        var progress = resumed.progress() == null ? JSON.createObjectNode() : json(resumed.progress());
+        nextPlate = progress.path("nextPlate").asLong(1);
+        arrivalsRemaining = progress.path("remaining").asInt(vehicleProfiles.size());
+        completedEvents = progress.path("completed").asLong();
+        lastCheckpoint = completedEvents / 100;
+        database.waitingPlans().stream().map(TrafficSimulation::json).map(this::restoreVehicle)
+                .forEach(visit -> waitingAtEntrance.put(visit.plate, visit));
+        for (var stored : database.pendingEvents()) {
+            var type = EventType.valueOf(stored.type());
+            var payload = json(stored.payload());
+            events.add(new ScheduledEvent(stored.at(), stored.sequence(), type, payload));
+            if (type == EventType.MONTHLY_BILLING)
+                scheduledBillingMonths.add(YearMonth.parse(payload.path("month").asText()));
+        }
+        nextEventOrder = database.nextEvent();
     }
 
     private List<Long> applyTemporaryCapacityReduction(List<ParkingSpace> spaces, Instant at) {
@@ -109,7 +162,7 @@ public class TrafficSimulation {
                 .filter(space -> !parking.spaceUnavailable(space.id())).toList();
         int count = (int) Math.ceil(enabled.size() * percent / 100.0);
         List<Long> affected = enabled.stream().limit(count).map(tiei.ajp.project.model.ParkingSpace::id).toList();
-        affected.forEach(spaceId -> devices.setSpaceEnabled(spaceId, false, at));
+        devices.setSpacesEnabled(affected, false, at);
         return affected;
     }
 
@@ -119,11 +172,11 @@ public class TrafficSimulation {
      * @return whether all generated vehicles completed their visits
      */
     public boolean runToEnd() {
-        admitClearedVehicles();
+        if (database == null) admitClearedVehicles();
         while (!events.isEmpty()) {
-            runNextTime();
+            runNextTime(Instant.MAX);
         }
-        return waitingAtEntrance.isEmpty();
+        return finishRun();
     }
 
     /**
@@ -133,24 +186,30 @@ public class TrafficSimulation {
      * @throws InterruptedException if interrupted while waiting for the next event
      */
     public boolean runAtConfiguredSpeed() throws InterruptedException {
-        admitClearedVehicles();
-        if (events.isEmpty()) return waitingAtEntrance.isEmpty();
+        if (database == null) admitClearedVehicles();
+        if (events.isEmpty()) return finishRun();
         Playback run = new Playback(clock.instant(), clock.timeScale(), events.element().at);
         playback = run;
         try {
             while (!events.isEmpty()) {
-                if (Thread.currentThread().isInterrupted()) {
+                if (stopRequested || Thread.currentThread().isInterrupted()) {
                     throw new InterruptedException("Traffic simulation interrupted");
                 }
                 run.nextEventAt = events.element().at;
                 Duration target = Duration.between(run.start, run.nextEventAt).dividedBy(run.rate);
                 Duration remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
-                if (remaining.isPositive()) {
-                    Thread.sleep(remaining);
+                while (remaining.isPositive()) {
+                    if (stopRequested) throw new InterruptedException("Traffic simulation stopped");
+                    Duration step = remaining.compareTo(Duration.ofMillis(100)) > 0
+                            ? Duration.ofMillis(100) : remaining;
+                    Thread.sleep(step);
+                    remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
                 }
-                runNextTime();
+                Instant ready = run.start.plus(Duration.ofNanos(System.nanoTime() - run.startedNanos)
+                        .multipliedBy(run.rate));
+                runNextTime(ready);
             }
-            return waitingAtEntrance.isEmpty();
+            return finishRun();
         } finally {
             playback = null;
         }
@@ -158,6 +217,20 @@ public class TrafficSimulation {
 
     public ParkingSimulation devices() {
         return devices;
+    }
+
+    public void requestStop() {
+        stopRequested = true;
+    }
+
+    private boolean finishRun() {
+        boolean complete = waitingAtEntrance.isEmpty();
+        if (parking.database() != null) {
+            parking.database().updateRun(complete ? "COMPLETED" : "PAUSED", clock.instant(),
+                    vehicleProfiles.size() - arrivalsRemaining);
+            parking.finishAutomaticRun(complete);
+        }
+        return complete;
     }
 
     /**
@@ -203,16 +276,47 @@ public class TrafficSimulation {
         return Map.copyOf(allocationPauseEpisodesByZone);
     }
 
-    private void runNextTime() {
+    private void runNextTime(Instant ready) {
+        if (database != null) {
+            devices.transaction(parking, () -> {
+                processTime();
+                for (int i = 1; i < 32 && !events.isEmpty() && !events.element().at.isAfter(ready)
+                        && !stopRequested && !Thread.currentThread().isInterrupted(); i++) {
+                    processTime();
+                }
+                database.completeEvents(eventCompletions.toString());
+                eventCompletions.removeAll();
+                saveProgress();
+            });
+        } else {
+            processTime();
+        }
+    }
+
+    private void processTime() {
         Instant at = events.element().at;
         clock.advanceBy(Duration.between(clock.instant(), at));
         do {
-            events.remove().action.run();
+            var event = events.remove();
+            execute(event);
             admitClearedVehicles();
             recordZoneOccupancy();
+            if (database != null) eventCompletions.add(event.order);
+            completedEvents++;
         } while (!events.isEmpty() && events.element().at.equals(at));
         devices.checkDeadlines();
     }
+
+    private void saveProgress() {
+        String state = event("nextPlate", nextPlate, "remaining", arrivalsRemaining, "completed", completedEvents).toString();
+        database.saveProgress(state, clock.instant(), vehicleProfiles.size() - arrivalsRemaining);
+        if (completedEvents / 100 > lastCheckpoint) {
+            lastCheckpoint = completedEvents / 100;
+            database.checkpoint(completedEvents, clock.instant(), state);
+        }
+    }
+
+    private long lastCheckpoint;
 
     private void recordZoneOccupancy() {
         parking.zoneOccupancy().forEach(zone -> {
@@ -236,9 +340,10 @@ public class TrafficSimulation {
             plate = profile.platePrefix() + "-" + nextPlate++;
         } while (!usedPlates.add(plate));
 
-        String gate = gates.get(random.nextInt(gates.size()));
-        String exit = gates.get(random.nextInt(gates.size()));
-        Duration stay = profile.randomStay(random);
+        Random visitRandom = database == null ? random : new Random(settings.randomSeed ^ nextPlate);
+        String gate = gates.get(visitRandom.nextInt(gates.size()));
+        String exit = gates.get(visitRandom.nextInt(gates.size()));
+        Duration stay = profile.randomStay(visitRandom);
         TrafficScenario.ArrivalPlan plan = settings.scenario.arrivalPlan();
         if (plan != null && plan.drainHours() > 0) {
             Instant arrivalCutoff = start.plusSeconds(plan.windowSeconds());
@@ -252,14 +357,15 @@ public class TrafficSimulation {
         Instant departureAt = scheduledDepartureAt(profile);
         EntryTerminalInput input = profile.terminalInput(stay, departureAt, profile.arrivingFlight() != null,
                 hallOverride);
-        devices.entrance(gate).scan(plate, profile.lengthMeters(), profile.widthMeters(), profile.heightMeters(), input);
-        VehicleVisit visit = new VehicleVisit(plate, exit, stay, profile, random,
+        var entry = devices.entrance(gate).scan(plate, profile.lengthMeters(), profile.widthMeters(), profile.heightMeters(), input);
+        VehicleVisit visit = new VehicleVisit(plate, exit, stay, profile, visitRandom,
                 settings.travelTime.toSeconds());
+        if (database != null) database.waitingPlan(entry.id(), vehicle(visit).toString());
         waitingAtEntrance.put(plate, visit);
 
         if (--arrivalsRemaining > 0 && continueGapSchedule) {
-            long gap = random.nextLong(settings.minArrivalGapSeconds, (long) settings.maxArrivalGapSeconds + 1);
-            schedule(clock.instant().plusSeconds(gap), this::generateArrival);
+            long gap = visitRandom.nextLong(settings.minArrivalGapSeconds, (long) settings.maxArrivalGapSeconds + 1);
+            schedule(clock.instant().plusSeconds(gap), EventType.GENERATE_ARRIVAL, event());
         }
     }
 
@@ -277,6 +383,7 @@ public class TrafficSimulation {
         return nextDeparture.isBefore(clock.instant()) ? nextDeparture.plus(Duration.ofDays(1)) : nextDeparture;
     }
 
+
     private void scheduleArrivalPlan(TrafficScenario.ArrivalPlan plan) {
         List<PlannedArrival> arrivals = new ArrayList<>(vehicleProfiles.size());
         for (int index = 0; index < plan.baselineVehicleCount(); index++) {
@@ -291,10 +398,25 @@ public class TrafficSimulation {
             }
         }
         arrivals.sort(Comparator.comparing(PlannedArrival::at));
+        var batch = JSON.createArrayNode();
         for (int index = 0; index < arrivals.size(); index++) {
             PlannedArrival arrival = arrivals.get(index);
             TrafficVehicleProfile profile = vehicleProfiles.get(index);
-            schedule(arrival.at(), () -> generateArrival(profile, arrival.hallCode(), false));
+            var payload = event("profile", profile.code(), "hall", arrival.hallCode());
+            if (database == null) {
+                schedule(arrival.at(), EventType.GENERATE_ARRIVAL, payload);
+            } else {
+                long sequence = nextEventOrder++;
+                events.add(new ScheduledEvent(arrival.at(), sequence, EventType.GENERATE_ARRIVAL, payload));
+                batch.add(event("sequence", sequence, "type", EventType.GENERATE_ARRIVAL.name(),
+                        "at", java.time.LocalDateTime.ofInstant(arrival.at(), java.time.ZoneOffset.UTC)
+                                .format(MYSQL_TIME),
+                        "payload", payload));
+                if (batch.size() == 500 || index + 1 == arrivals.size()) {
+                    database.appendInitialEvents(batch.toString());
+                    batch.removeAll();
+                }
+            }
         }
     }
 
@@ -357,17 +479,24 @@ public class TrafficSimulation {
                 entrance.cross(visit.plate);
                 waitingAtEntrance.remove(visit.plate);
                 VehicleVisit admitted = visit;
-                schedule(clock.instant().plusSeconds(admitted.entryTravelSeconds), () -> park(admitted, spaceId));
+                schedule(clock.instant().plusSeconds(admitted.entryTravelSeconds), EventType.VEHICLE_PARKS,
+                        event("vehicle", vehicle(admitted), "space", spaceId));
                 visit = waitingAtEntrance.get(entrance.barrier().authorizedPlate());
             }
         }
     }
 
     private void park(VehicleVisit visit, long spaceId) {
+        if (!devices.space(spaceId).isEnabled()) {
+            schedule(clock.instant().plusSeconds(30), EventType.VEHICLE_PARKS,
+                    event("vehicle", vehicle(visit), "space", spaceId));
+            return;
+        }
         Long wrongSpace = visit.wrongParking || visit.accessibleViolation
                 ? wrongSpaceFor(visit, spaceId, visit.accessibleViolation) : null;
         if (wrongSpace == null && isOccupiedByAnotherVehicle(visit.plate, spaceId)) {
-            schedule(clock.instant().plusSeconds(30), () -> park(visit, spaceId));
+            schedule(clock.instant().plusSeconds(30), EventType.VEHICLE_PARKS,
+                    event("vehicle", vehicle(visit), "space", spaceId));
             return;
         }
         long observedSpaceId = wrongSpace == null ? spaceId : wrongSpace;
@@ -383,21 +512,16 @@ public class TrafficSimulation {
             long officerId = parking.securityIncidents().stream()
                     .filter(incident -> incident.sessionId() == session.id())
                     .map(incident -> incident.assignment() == null ? null : incident.assignment().officerId())
-                    .filter(Objects::nonNull).findFirst().orElse(1L);
+                    .filter(Objects::nonNull).findFirst()
+                    .orElseGet(() -> parking.database() == null ? 1L : parking.database().officers().getFirst().id());
             parking.confirmAccessibleSpaceViolation(session.id(), observedSpaceId, officerId, clock.instant());
         }
         if (visit.cameraFault || visit.sensorFault) {
-            schedule(clock.instant().plusSeconds(visit.profile.deviceFaultAfterSeconds()), () -> {
-                SimulatedSpaceUnit unit = devices.space(spaceId);
-                if (visit.cameraFault) unit.fail(tiei.ajp.project.device.SpaceDevice.Component.CAMERA);
-                if (visit.sensorFault) unit.fail(tiei.ajp.project.device.SpaceDevice.Component.SENSOR);
-                schedule(clock.instant().plusSeconds(visit.profile.deviceFaultDurationSeconds()), () -> {
-                    if (visit.cameraFault) unit.repair(tiei.ajp.project.device.SpaceDevice.Component.CAMERA);
-                    if (visit.sensorFault) unit.repair(tiei.ajp.project.device.SpaceDevice.Component.SENSOR);
-                });
-            });
+            schedule(clock.instant().plusSeconds(visit.profile.deviceFaultAfterSeconds()), EventType.DEVICE_FAULT,
+                    event("vehicle", vehicle(visit), "space", spaceId));
         }
-        schedule(clock.instant().plus(visit.stay), () -> leaveSpace(visit, observedSpaceId));
+        schedule(clock.instant().plus(visit.stay), EventType.VEHICLE_LEAVES_SPACE,
+                event("vehicle", vehicle(visit), "space", observedSpaceId));
     }
 
     private boolean isOccupiedByAnotherVehicle(String plate, long spaceId) {
@@ -419,17 +543,24 @@ public class TrafficSimulation {
     }
 
     private void leaveSpace(VehicleVisit visit, long spaceId) {
+        if (!devices.space(spaceId).isEnabled()) {
+            schedule(clock.instant().plusSeconds(30), EventType.VEHICLE_LEAVES_SPACE,
+                    event("vehicle", vehicle(visit), "space", spaceId));
+            return;
+        }
         devices.checkDeadlines(clock.instant());
         devices.space(spaceId).vehicleDeparts(visit.plate);
         schedule(clock.instant().plusSeconds(settings.travelTime.toSeconds()
-                + (visit.exitDelayed ? visit.profile.exitDelaySeconds() : 0)), () -> leaveAirport(visit));
+                        + (visit.exitDelayed ? visit.profile.exitDelaySeconds() : 0)), EventType.VEHICLE_REACHES_EXIT,
+                event("vehicle", vehicle(visit)));
     }
 
     private void schedulePatrolResponse(long incidentId, Instant at) {
         var incident = parking.securityIncidents().stream().filter(item -> item.id() == incidentId)
                 .findFirst().orElseThrow();
         if (incident.status() == tiei.ajp.project.model.SecurityIncident.Status.QUEUED) {
-            schedule(at.plusSeconds(30), () -> schedulePatrolResponse(incidentId, clock.instant()));
+            long savedId = database == null ? incidentId : database.incidentDatabaseId(incidentId);
+            schedule(at.plusSeconds(30), EventType.PATROL_RESPONSE, event("incident", savedId));
             return;
         }
         if (incident.assignment() == null || incident.assignment().completedAt() != null) return;
@@ -438,13 +569,13 @@ public class TrafficSimulation {
                 "Simulated patrol arrived", at));
         parking.reportPatrolMessage(incidentId, new PatrolMessage(officerId, PatrolMessage.Type.DRIVER_NOTIFIED,
                 "Simulated driver notified", at));
-        schedule(at.plus(Duration.ofMinutes(3)).plusSeconds(1), () -> devices.checkDeadlines(clock.instant()));
+        schedule(at.plus(Duration.ofMinutes(3)).plusSeconds(1), EventType.DEADLINE_CHECK, event());
     }
 
     private void scheduleBillingBoundary(YearMonth month) {
         if (!scheduledBillingMonths.add(month)) return;
-        Instant boundary = month.plusMonths(1).atDay(1).atStartOfDay(BILLING_ZONE).toInstant();
-        schedule(boundary, () -> debitCompletedMonthlyBills(month, boundary));
+        Instant boundary = month.plusMonths(1).atDay(1).atStartOfDay(billingZone).toInstant();
+        schedule(boundary, EventType.MONTHLY_BILLING, event("month", month.toString()));
     }
 
     private void debitCompletedMonthlyBills(YearMonth month, Instant at) {
@@ -452,31 +583,109 @@ public class TrafficSimulation {
                 .filter(session -> session.exitedAt() != null && session.userId() != null)
                 .filter(session -> session.userType() == UserType.AIRPORT_EMPLOYEE
                         || session.userType() == UserType.AIRLINE_STAFF)
-                .filter(session -> YearMonth.from(session.exitedAt().atZone(BILLING_ZONE)).equals(month))
+                .filter(session -> YearMonth.from(session.exitedAt().atZone(billingZone)).equals(month))
                 .map(ParkingSession::userId).distinct()
                 .forEach(userId -> parking.debitMonthlyBill(userId, month, at));
     }
 
     private void leaveAirport(VehicleVisit visit) {
         SimulatedExitGate exit = devices.exit(visit.exitGate);
-        exit.scan(visit.plate);
-        if (exit.charge().electronicPaymentAtExit().signum() > 0) {
-            exit.pay(SimulatedExitGate.PaymentMethod.BANK_CARD, exit.charge().electronicPaymentAtExit(), true);
-        } else {
-            exit.settleWithoutElectronicPayment();
+        ParkingSession completed = parking.findActiveSessionByPlate(visit.plate);
+        if (completed.status() != ParkingSession.Status.PAID) {
+            exit.scan(visit.plate);
+            var charge = exit.charge().electronicPaymentAtExit();
+            if (charge.signum() > 0) {
+                exit.pay(SimulatedExitGate.PaymentMethod.BANK_CARD, charge, true);
+            } else {
+                exit.settleWithoutElectronicPayment();
+            }
         }
         exit.cross(visit.plate);
-        ParkingSession completed = parking.parkingSessions().stream()
-                .filter(session -> session.plate().equals(visit.plate)).findFirst().orElseThrow();
         if (settings.automaticMonthlyBilling
                 && (completed.userType() == UserType.AIRPORT_EMPLOYEE
                 || completed.userType() == UserType.AIRLINE_STAFF)) {
-            scheduleBillingBoundary(YearMonth.from(completed.exitedAt().atZone(BILLING_ZONE)));
+            scheduleBillingBoundary(YearMonth.from(completed.exitedAt().atZone(billingZone)));
         }
     }
 
-    private void schedule(Instant at, Runnable action) {
-        events.add(new ScheduledEvent(at, nextEventOrder++, action));
+    private void schedule(Instant at, EventType type, JsonNode payload) {
+        long order = nextEventOrder++;
+        events.add(new ScheduledEvent(at, order, type, payload));
+        if (database != null) database.appendEvent(order, type.name(), at, payload.toString());
+    }
+
+    private enum EventType {
+        GENERATE_ARRIVAL, VEHICLE_PARKS, VEHICLE_LEAVES_SPACE, VEHICLE_REACHES_EXIT,
+        DEVICE_FAULT, DEVICE_REPAIR, PATROL_RESPONSE, MONTHLY_BILLING, DEADLINE_CHECK
+    }
+
+    private void execute(ScheduledEvent scheduled) {
+        var data = scheduled.data;
+        long space = data.path("space").asLong();
+        switch (scheduled.type) {
+            case GENERATE_ARRIVAL -> {
+                if (data.has("profile")) {
+                    generateArrival(profiles.get(data.path("profile").asText()), data.path("hall").asText(null), false);
+                } else generateArrival();
+            }
+            case VEHICLE_PARKS -> park(restoreVehicle(data.path("vehicle")), space);
+            case VEHICLE_LEAVES_SPACE -> leaveSpace(restoreVehicle(data.path("vehicle")), space);
+            case VEHICLE_REACHES_EXIT -> leaveAirport(restoreVehicle(data.path("vehicle")));
+            case DEVICE_FAULT -> {
+                var visit = restoreVehicle(data.path("vehicle"));
+                var unit = devices.space(space);
+                if (visit.cameraFault) unit.fail(SpaceDevice.Component.CAMERA);
+                if (visit.sensorFault) unit.fail(SpaceDevice.Component.SENSOR);
+                schedule(clock.instant().plusSeconds(visit.profile.deviceFaultDurationSeconds()), EventType.DEVICE_REPAIR, data);
+            }
+            case DEVICE_REPAIR -> {
+                if (data.has("spaces")) {
+                    var spaces = new ArrayList<Long>();
+                    for (var item : data.path("spaces")) spaces.add(item.asLong());
+                    devices.setSpacesEnabled(spaces, true, clock.instant());
+                } else {
+                    var visit = restoreVehicle(data.path("vehicle"));
+                    var unit = devices.space(space);
+                    if (visit.cameraFault) unit.repair(SpaceDevice.Component.CAMERA);
+                    if (visit.sensorFault) unit.repair(SpaceDevice.Component.SENSOR);
+                }
+            }
+            case PATROL_RESPONSE -> {
+                long id = data.path("incident").asLong();
+                schedulePatrolResponse(database == null ? id : database.incidentLocalId(id), clock.instant());
+            }
+            case MONTHLY_BILLING ->
+                    debitCompletedMonthlyBills(YearMonth.parse(data.path("month").asText()), clock.instant());
+            case DEADLINE_CHECK -> devices.checkDeadlines(clock.instant());
+        }
+    }
+
+    private static JsonNode event(Object... values) {
+        var json = JSON.createObjectNode();
+        for (int i = 0; i < values.length; i += 2) {
+            json.set((String) values[i], JSON.valueToTree(values[i + 1]));
+        }
+        return json;
+    }
+
+    private static JsonNode json(String text) {
+        try {
+            return JSON.readTree(text);
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+
+    private static JsonNode vehicle(VehicleVisit visit) {
+        return event("plate", visit.plate, "exitGate", visit.exitGate, "stay", visit.stay.toSeconds(),
+                "profile", visit.profile.code(), "wrong", visit.wrongParking, "accessible", visit.accessibleViolation,
+                "exitDelayed", visit.exitDelayed, "camera", visit.cameraFault, "sensor", visit.sensorFault,
+                "entrySeconds", visit.entryTravelSeconds);
+    }
+
+    private VehicleVisit restoreVehicle(JsonNode data) {
+        return new VehicleVisit(data, Objects.requireNonNull(profiles.get(data.path("profile").asText()),
+                "Missing vehicle profile for saved event"));
     }
 
     private static class Playback {
@@ -495,12 +704,14 @@ public class TrafficSimulation {
     private static class ScheduledEvent {
         private final Instant at;
         private final long order;
-        private final Runnable action;
+        private final EventType type;
+        private final JsonNode data;
 
-        private ScheduledEvent(Instant at, long order, Runnable action) {
+        private ScheduledEvent(Instant at, long order, EventType type, JsonNode data) {
             this.at = at;
             this.order = order;
-            this.action = action;
+            this.type = type;
+            this.data = data;
         }
     }
 
@@ -511,7 +722,6 @@ public class TrafficSimulation {
         private final TrafficVehicleProfile profile;
         private final boolean wrongParking;
         private final boolean accessibleViolation;
-        private final boolean entryDelayed;
         private final boolean exitDelayed;
         private final boolean cameraFault;
         private final boolean sensorFault;
@@ -525,11 +735,24 @@ public class TrafficSimulation {
             this.profile = profile;
             wrongParking = occurs(random, profile.wrongParkingPercent());
             accessibleViolation = occurs(random, profile.accessibleViolationPercent());
-            entryDelayed = occurs(random, profile.entryDelayPercent());
+            boolean entryDelayed = occurs(random, profile.entryDelayPercent());
             exitDelayed = occurs(random, profile.exitDelayPercent());
             cameraFault = occurs(random, profile.cameraFaultPercent());
             sensorFault = occurs(random, profile.sensorFaultPercent());
             entryTravelSeconds = defaultTravelSeconds + (entryDelayed ? profile.entryDelaySeconds() : 0);
+        }
+
+        private VehicleVisit(JsonNode data, TrafficVehicleProfile profile) {
+            this.profile = profile;
+            plate = data.path("plate").asText();
+            exitGate = data.path("exitGate").asText();
+            stay = Duration.ofSeconds(data.path("stay").asLong());
+            wrongParking = data.path("wrong").asBoolean();
+            accessibleViolation = data.path("accessible").asBoolean();
+            exitDelayed = data.path("exitDelayed").asBoolean();
+            cameraFault = data.path("camera").asBoolean();
+            sensorFault = data.path("sensor").asBoolean();
+            entryTravelSeconds = data.path("entrySeconds").asLong();
         }
 
         private static boolean occurs(Random random, int chancePercent) {

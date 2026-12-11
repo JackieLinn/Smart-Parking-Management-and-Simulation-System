@@ -56,13 +56,29 @@ public class SimulatedEntryGate {
     public EntryQueueRequest scan(String plate, double length, double width, double height, EntryTerminalInput input) {
         String reading = camera.capturePlate(plate);
         VehicleType vehicle = classify(length, width, height);
-        String hall = destination(input);
+        var database = controller.database();
+        var at = clock.instant();
+        var flight = database == null ? null
+                : input.departingFlight() != null ? database.flight(input.departingFlight(), "DEPARTURE", null, at)
+                : input.arrivingFlight() != null ? database.flight(input.arrivingFlight(), "ARRIVAL", null, at)
+                : input.hall() == null && input.airline() != null ? database.flight(null, null, input.airline(), at)
+                : null;
+        String hall = flight == null ? destination(input) : flight.hall();
         ParkingUser user = lookup(badges, input.badge(), "badge");
         var stay = input.intendedStay() == null ? new ParkingRequest(reading).intendedStay() : input.intendedStay();
+        String departure = input.departingFlight();
+        String arrival = input.arrivingFlight();
+        var departingAt = input.departingFlightAt();
+        if (flight != null && departure != null) {
+            departure = flight.number();
+            departingAt = flight.at();
+        } else if (flight != null && arrival != null) {
+            arrival = flight.number();
+        }
         ParkingRequest request = new ParkingRequest(reading, vehicle, stay, input.needsCharging(),
-                input.needsAccessibleSpace(), input.verifiedAccessiblePermit(), hall, input.departingFlight(),
-                input.arrivingFlight(), input.airline(), input.departingFlightAt(), input.arrivalFlight());
-        return controller.scanEntrance(code, request, user, clock.instant());
+                input.needsAccessibleSpace(), input.verifiedAccessiblePermit(), hall, departure,
+                arrival, flight == null ? input.airline() : flight.airline(), departingAt, input.arrivalFlight());
+        return controller.scanEntrance(code, request, user, at, length, width, height);
     }
 
     public boolean isOpen() {

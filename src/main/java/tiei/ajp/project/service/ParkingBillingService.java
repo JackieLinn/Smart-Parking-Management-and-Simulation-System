@@ -43,15 +43,26 @@ class ParkingBillingService {
     /**
      * Purchases or reuses the vehicle's pass when it first enters during a billing month.
      */
-    void activatePass(ParkingSession session, Instant at) {
+    TransportPassPayment activatePass(ParkingSession session, Instant at) {
         YearMonth month = monthOf(at);
-        transportPasses.computeIfAbsent(month, ignored -> new LinkedHashMap<>())
+        return transportPasses.computeIfAbsent(month, ignored -> new LinkedHashMap<>())
                 .computeIfAbsent(session.plate(), plate -> new TransportPassPayment(session.userId(), plate, month,
                         pricing.monthlyPassPricePerVehicle(), at));
     }
 
     List<TransportPassPayment> transportPassPayments() {
         return transportPasses.values().stream().flatMap(vehicles -> vehicles.values().stream()).toList();
+    }
+
+    void restore(List<MonthlyParkingBill> bills, List<TransportPassPayment> passes) {
+        employeeDebits.clear();
+        transportPasses.clear();
+        for (var bill : bills) {
+            employeeDebits.computeIfAbsent(bill.month(), ignored -> new HashMap<>()).put(bill.userId(), bill.debitedAt());
+        }
+        for (var pass : passes) {
+            transportPasses.computeIfAbsent(pass.month(), ignored -> new LinkedHashMap<>()).put(pass.plate(), pass);
+        }
     }
 
     MonthlyParkingBill monthlyBill(long userId, YearMonth month) {

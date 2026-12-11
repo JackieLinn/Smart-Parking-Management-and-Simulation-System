@@ -58,7 +58,7 @@ public class DeviceAlert {
         return resolvedAt == null;
     }
 
-    void resolve(Instant at) {
+    public void resolve(Instant at) {
         if (resolvedAt == null) {
             resolvedAt = at;
         }

@@ -31,7 +31,7 @@ public class Dashboard extends JFrame {
     private final JLabel title = label(SYSTEM_NAME, 26, INK, true);
     private final JLabel clock = mono("—", 16, INK);
     private final JLabel clockCaption = label("北京时间", 11, MUTED, false);
-    private final JLabel runMode = label("手动仿真 · 内存数据", 12, MUTED, false);
+    private final JLabel runMode = label("手动仿真 · MySQL", 12, MUTED, false);
     private final JLabel status = label("", 12, MUTED, false);
     private boolean compact;
     private int pending = -1;
@@ -235,7 +235,7 @@ public class Dashboard extends JFrame {
         synchronized (desk.service) {
             clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
             clock.setText(UiText.time(now));
-            runMode.setText(running ? "自动车流运行中" : "手动仿真 · 内存数据");
+            runMode.setText(running ? "自动车流运行中" : "手动仿真 · MySQL");
             int count = (int) desk.service.securityIncidents().stream()
                     .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
                     .count()

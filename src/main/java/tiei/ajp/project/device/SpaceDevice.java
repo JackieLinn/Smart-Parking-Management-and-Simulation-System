@@ -14,4 +14,8 @@ public interface SpaceDevice {
     enum Component {CAMERA, SENSOR}
 
     void setEnabled(boolean enabled);
+
+    default void restore(boolean manuallyDisabled, java.util.Set<Component> failed) {
+        setEnabled(!manuallyDisabled && failed.isEmpty());
+    }
 }

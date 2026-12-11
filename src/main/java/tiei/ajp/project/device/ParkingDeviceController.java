@@ -77,6 +77,69 @@ public class ParkingDeviceController {
         return entry;
     }
 
+    public synchronized EntryQueueRequest scanEntrance(String gate, ParkingRequest request, ParkingUser user, Instant at,
+                                                       double length, double width, double height) {
+        requireEntryGate(gate);
+        EntryQueueRequest entry = parking.requestEntryAtGate(request, user, gate, at, new double[]{length, width, height});
+        refreshEntryBarriers();
+        return entry;
+    }
+
+    public tiei.ajp.project.repository.ParkingDatabase database() {
+        return parking.database();
+    }
+
+    public synchronized void restore(List<tiei.ajp.project.repository.ParkingDatabase.SpaceState> saved) {
+        for (var item : saved) {
+            SpaceState state = requireSpace(item.space());
+            state.manuallyDisabled = item.manual();
+            var failed = java.util.EnumSet.noneOf(SpaceDevice.Component.class);
+            if (item.camera()) failed.add(SpaceDevice.Component.CAMERA);
+            if (item.sensor()) failed.add(SpaceDevice.Component.SENSOR);
+            state.failed = failed;
+            state.device.restore(state.manuallyDisabled || parking.database().isClosed(item.space()), failed);
+        }
+        alerts.addAll(parking.database().restoreDeviceAlerts());
+        for (var alert : alerts) {
+            if (alert.sessionId() == null) continue;
+            if (alert.type() == DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT) reportedEntryTimeouts.add(alert.sessionId());
+            if (alert.type() == DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT) reportedExitTimeouts.add(alert.sessionId());
+        }
+        for (var entry : parking.entryQueueRequests()) {
+            if (entry.sessionId() == null) continue;
+            var visit = parking.findSession(entry.sessionId());
+            if (visit.status() == ParkingSession.Status.EXITED) continue;
+            if (visit.enteredAt() != null) entryGates.put(visit.id(), entry.gateCode());
+            if (visit.status() == ParkingSession.Status.LEFT_SPACE) visitsDrivingToExit.add(visit.id());
+            if ((visit.status() == ParkingSession.Status.AT_EXIT || visit.status() == ParkingSession.Status.PAID)
+                    && visit.exitGateCode() != null) {
+                exitVisits.put(visit.exitGateCode(), visit.id());
+                if (visit.status() == ParkingSession.Status.PAID)
+                    requireExitGate(visit.exitGateCode()).openFor(visit.plate());
+            }
+        }
+        refreshEntryBarriers();
+    }
+
+    public synchronized void clearRun() {
+        entryBarriers.values().forEach(GateBarrier::close);
+        exitBarriers.values().forEach(GateBarrier::close);
+        entryAdmissions.clear();
+        exitVisits.clear();
+        entryGates.clear();
+        visitsDrivingToExit.clear();
+        reportedEntryTimeouts.clear();
+        reportedExitTimeouts.clear();
+        alerts.clear();
+        var closed = parking.database().closedSpaces();
+        for (var entry : spaces.entrySet()) {
+            SpaceState state = entry.getValue();
+            state.manuallyDisabled = false;
+            state.failed = Set.of();
+            state.device.restore(closed.contains(entry.getKey()), Set.of());
+        }
+    }
+
     public synchronized void crossEntrance(String gate, String plate, Instant at) {
         GateBarrier barrier = requireEntryGate(gate);
         ParkingSession visit = parking.findActiveSessionByPlate(plate);
@@ -171,13 +234,28 @@ public class ParkingDeviceController {
         updateAvailability(spaceId, state, at);
     }
 
+    public synchronized void setSpacesEnabled(List<Long> spaceIds, boolean enabled, Instant at) {
+        var affected = new java.util.ArrayList<Long>();
+        for (long spaceId : spaceIds) {
+            SpaceState state = requireSpace(spaceId);
+            state.manuallyDisabled = !enabled;
+            boolean usable = enabled && state.failed.isEmpty()
+                    && (parking.database() == null || !parking.database().isClosed(spaceId));
+            if (!enabled || usable) affected.add(spaceId);
+            state.device.setEnabled(usable);
+        }
+        parking.setSpacesUnavailable(affected, !enabled, at);
+        if (parking.database() != null) parking.database().spaceStates(spaceIds, !enabled, at);
+        refreshEntryBarriers();
+    }
+
     public synchronized void reportSpaceSelfTest(long spaceId, Set<SpaceDevice.Component> failed, Instant at) {
         Objects.requireNonNull(at);
         SpaceState state = requireSpace(spaceId);
         Set<SpaceDevice.Component> failures = Set.copyOf(failed);
         for (SpaceDevice.Component component : SpaceDevice.Component.values()) {
             if (failures.contains(component) && !state.failed.contains(component)) {
-                alerts.add(new DeviceAlert(DeviceAlert.Type.DEVICE_FAULT, spaceId, null, component, at));
+                addAlert(new DeviceAlert(DeviceAlert.Type.DEVICE_FAULT, spaceId, null, component, at));
             } else if (!failures.contains(component) && state.failed.contains(component)) {
                 resolveDeviceFault(spaceId, component, at);
             }
@@ -214,7 +292,7 @@ public class ParkingDeviceController {
             double distance = layout.drivingDistanceToSpaceMeters(gate, visit.spaceId());
             if (at.isAfter(visit.enteredAt().plus(travelTime(distance)))) {
                 reportedEntryTimeouts.add(visit.id());
-                alerts.add(new DeviceAlert(DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT, visit.spaceId(), visit.id(), null, at));
+                addAlert(new DeviceAlert(DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT, visit.spaceId(), visit.id(), null, at));
             }
         }
     }
@@ -231,7 +309,7 @@ public class ParkingDeviceController {
                 : layout.drivingDistanceToSpaceMeters(gate, spaceId);
         if (at.isAfter(previous.leftAt().plus(travelTime(distance)))) {
             reportedExitTimeouts.add(visit.id());
-            alerts.add(new DeviceAlert(DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT, spaceId, visit.id(), null, at));
+            addAlert(new DeviceAlert(DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT, spaceId, visit.id(), null, at));
         }
     }
 
@@ -241,7 +319,10 @@ public class ParkingDeviceController {
 
     private void updateAvailability(long spaceId, SpaceState state, Instant at) {
         boolean enabled = !state.manuallyDisabled && state.failed.isEmpty();
+        if (parking.database() != null && parking.database().isClosed(spaceId)) enabled = false;
         parking.setSpaceUnavailable(spaceId, !enabled, at);
+        parking.recordSpaceState(spaceId, state.manuallyDisabled, state.failed.contains(SpaceDevice.Component.CAMERA),
+                state.failed.contains(SpaceDevice.Component.SENSOR), at);
         state.device.setEnabled(enabled);
         refreshEntryBarriers();
     }
@@ -249,13 +330,23 @@ public class ParkingDeviceController {
     private void resolveDeviceFault(long spaceId, SpaceDevice.Component component, Instant at) {
         alerts.stream().filter(alert -> alert.active() && alert.type() == DeviceAlert.Type.DEVICE_FAULT
                         && alert.spaceId() == spaceId && alert.component() == component)
-                .forEach(alert -> alert.resolve(at));
+                .forEach(alert -> resolveAlert(alert, at));
     }
 
     private void resolveAlerts(DeviceAlert.Type type, long sessionId, Instant at) {
         alerts.stream().filter(alert -> alert.active() && alert.type() == type
                         && Objects.equals(alert.sessionId(), sessionId))
-                .forEach(alert -> alert.resolve(at));
+                .forEach(alert -> resolveAlert(alert, at));
+    }
+
+    private void addAlert(DeviceAlert alert) {
+        parking.recordDeviceAlert(alert);
+        alerts.add(alert);
+    }
+
+    private void resolveAlert(DeviceAlert alert, Instant at) {
+        alert.resolve(at);
+        parking.recordDeviceAlert(alert);
     }
 
     private void refreshEntryBarriers() {

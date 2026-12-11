@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 
+import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -54,7 +55,7 @@ public class ConfiguredParkingFlowTest {
      */
     @Test
     void configuredSpaceSupportsTheFullParkingLifecycleAndCanBeAllocatedAgain() {
-        ParkingService parking = new ParkingService(layout, sessions);
+        ParkingService parking = parking(layout, sessions);
         ParkingRequest request = request("CAR-1", "H6");
         long visit = parking.reserveSpaceForRequest(request, null, START);
         long space = session(visit).spaceId();
@@ -81,7 +82,7 @@ public class ConfiguredParkingFlowTest {
      */
     @Test
     void destinationHallSelectsTheNearestZoneAndNextClosestSpaceWhenReserved() {
-        ParkingService parking = new ParkingService(layout, sessions);
+        ParkingService parking = parking(layout, sessions);
         ParkingRequest toH1 = request("H1-CAR", " h1 ");
         ParkingRequest toH6 = request("H6-CAR", "H6");
 
@@ -109,7 +110,7 @@ public class ConfiguredParkingFlowTest {
      */
     @Test
     void rejectsAnUnknownDestinationHallWithoutCreatingASession() {
-        ParkingService parking = new ParkingService(layout, sessions);
+        ParkingService parking = parking(layout, sessions);
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> parking.reserveSpaceForRequest(request("CAR-1", "H7"), null, START));
@@ -123,7 +124,7 @@ public class ConfiguredParkingFlowTest {
      */
     @Test
     void existingEligibilityRulesUseFeaturesFromTheGeneratedInventory() {
-        ParkingService parking = new ParkingService(layout, sessions);
+        ParkingService parking = parking(layout, sessions);
         ParkingRequest accessibleCar = new ParkingRequest("CAR-1", VehicleType.CAR, Duration.ofHours(2),
                 true, true, true);
         ParkingRequest motorcycle = new ParkingRequest("BIKE-1", VehicleType.MOTORCYCLE, Duration.ofHours(2),

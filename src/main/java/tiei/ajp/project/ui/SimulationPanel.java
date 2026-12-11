@@ -165,7 +165,7 @@ public class SimulationPanel extends JPanel {
 
     private void updateActions() {
         var session = selected();
-        boolean manual = !owner.desk.isTrafficRunning();
+        boolean manual = !owner.desk.isTrafficRunning() && owner.desk.savedRun() == null;
         reserve.setEnabled(manual);
         advance.setEnabled(manual && session != null);
         returnToSpace.setEnabled(manual);

@@ -414,4 +414,24 @@ public class ParkingSession {
     public String paymentMethod() {
         return paymentMethod;
     }
+
+    public Instant paidAt() {
+        return paidAt;
+    }
+
+    public void restoreState(Status status, boolean released, Instant enteredAt, Instant arrivedAtExit,
+                             String gate, Instant paidAt, String method, Instant exitedAt,
+                             List<SpaceOccupancy> periods, ParkingCharge charge, ParkingPenalty overstay) {
+        this.status = status;
+        assignedSpaceReleased = released;
+        this.enteredAt = enteredAt;
+        this.arrivedAtExit = arrivedAtExit;
+        exitGateCode = gate;
+        this.paidAt = paidAt;
+        paymentMethod = method;
+        this.exitedAt = exitedAt;
+        occupancies.addAll(periods);
+        settledCharge = charge;
+        overstayPenalty = overstay;
+    }
 }

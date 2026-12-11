@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,7 +34,7 @@ public class ParkingFlowTest {
         ParkingSpace firstSpace = new ParkingSpace(101L, "B-X9");
         ParkingSpace secondSpace = new ParkingSpace(102L, "B-X10");
         ParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
-        ParkingService parking = new ParkingService(List.of(firstSpace, secondSpace), sessions);
+        ParkingService parking = parking(List.of(firstSpace, secondSpace), sessions);
 
         Instant enteredAt = Instant.parse("2026-11-23T00:00:00Z");
         Instant parkedAt = enteredAt.plus(Duration.ofMinutes(5));

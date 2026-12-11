@@ -27,6 +27,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
+import tiei.ajp.project.repository.ParkingFixtures;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -66,14 +68,14 @@ public class ParkingAllocationTest {
         assertTrue(layout.walkingDistanceToHallMeters(3, "H1")
                 > layout.walkingDistanceToHallMeters(1, "H1"));
         InMemoryParkingSessionRepository nearSessions = new InMemoryParkingSessionRepository();
-        ParkingService nearParking = new ParkingService(layout, nearSessions);
+        ParkingService nearParking = ParkingFixtures.parking(layout, nearSessions);
         ParkingRequest imminent = new ParkingRequest("NEAR", VehicleType.CAR, ONE_HOUR, false, false, false,
                 "H1", null, null, null, ENTRY_TIME.plus(30, ChronoUnit.MINUTES), false);
         nearParking.reserveSpaceForRequest(imminent, null, ENTRY_TIME);
         assertEquals(1L, nearSessions.findAll().getFirst().spaceId());
 
         InMemoryParkingSessionRepository farSessions = new InMemoryParkingSessionRepository();
-        ParkingService farParking = new ParkingService(layout, farSessions);
+        ParkingService farParking = ParkingFixtures.parking(layout, farSessions);
         ParkingRequest distant = new ParkingRequest("FAR", VehicleType.CAR, ONE_HOUR, false, false, false,
                 "H1", null, null, null, ENTRY_TIME.plus(4, ChronoUnit.HOURS), false);
         assertEquals("H1", distant.destinationHallCode());
@@ -81,7 +83,7 @@ public class ParkingAllocationTest {
         farParking.reserveSpaceForRequest(distant, null, ENTRY_TIME);
         assertEquals(3L, farSessions.findAll().getFirst().spaceId());
 
-        ParkingService simultaneousParking = new ParkingService(layout, new InMemoryParkingSessionRepository());
+        ParkingService simultaneousParking = ParkingFixtures.parking(layout, new InMemoryParkingSessionRepository());
         long first = simultaneousParking.reserveSpaceForRequest(
                 new ParkingRequest("FIRST", VehicleType.CAR, ONE_HOUR, false, false, false, "H1"), null, ENTRY_TIME);
         long second = simultaneousParking.reserveSpaceForRequest(
@@ -275,7 +277,7 @@ public class ParkingAllocationTest {
      * @return a parking service using the test repository
      */
     private ParkingService parking(ParkingSpace... spaces) {
-        return new ParkingService(List.of(spaces), sessions);
+        return ParkingFixtures.parking(List.of(spaces), sessions);
     }
 
     private static ParkingLayout routingLayout() {

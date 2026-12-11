@@ -46,6 +46,12 @@ public class ParkingLayoutLoader {
         return loadResource(DEFAULT_RESOURCE);
     }
 
+    public static ParkingLayout loadJson(String json, String source) throws IOException {
+        try (var input = new java.io.ByteArrayInputStream(json.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            return read(input, source);
+        }
+    }
+
     /** Loads a JSON layout from the root of the application resources. */
     public static ParkingLayout loadResource(String resource) throws IOException {
         String path = resource.startsWith("/") ? resource : "/" + resource;

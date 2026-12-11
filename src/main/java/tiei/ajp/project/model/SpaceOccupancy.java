@@ -74,6 +74,14 @@ public class SpaceOccupancy {
         return accessibleSpacePenalty;
     }
 
+    public static SpaceOccupancy restore(long space, Instant parked, Instant left, boolean correct,
+                                         ParkingPenalty penalty) {
+        var occupancy = new SpaceOccupancy(space, parked, correct);
+        occupancy.leftAt = left;
+        occupancy.accessibleSpacePenalty = penalty;
+        return occupancy;
+    }
+
     ParkingPenalty confirmAccessibleSpaceViolation(ParkingPenalty penalty) {
         if (accessibleSpacePenalty == null) {
             accessibleSpacePenalty = penalty;

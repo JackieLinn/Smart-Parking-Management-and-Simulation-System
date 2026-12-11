@@ -7,10 +7,15 @@
 
 package tiei.ajp.project.simulation;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Properties;
 import java.util.function.Function;
 
@@ -20,7 +25,6 @@ import java.util.function.Function;
 public class TrafficSettings {
     final int timeScale;
     final int vehicleCount;
-    private final String layoutResource;
     private final int referenceSpaces;
     final long randomSeed;
     final int minArrivalGapSeconds;
@@ -29,10 +33,14 @@ public class TrafficSettings {
     final TrafficScenario scenario;
     final boolean automaticMonthlyBilling;
     final int patrolOfficerCount;
+    private final Properties savedSettings;
+    private String profileJson;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
-    private TrafficSettings(Properties properties, TrafficScenario scenario, String layoutResource) {
+    private TrafficSettings(Properties properties, TrafficScenario scenario) {
         this.scenario = scenario;
-        this.layoutResource = layoutResource;
+        savedSettings = new Properties();
+        savedSettings.putAll(properties);
         timeScale = positiveInt(properties, "timeScale");
         vehicleCount = positiveInt(properties, "traffic.vehicleCount");
         referenceSpaces = properties.containsKey("traffic.referenceSpaces")
@@ -60,15 +68,11 @@ public class TrafficSettings {
     }
 
     public static TrafficSettings from(Properties properties) {
-        return new TrafficSettings(properties, ordinaryTraffic(properties), "");
+        return new TrafficSettings(properties, ordinaryTraffic(properties));
     }
 
     public int timeScale() {
         return timeScale;
-    }
-
-    public String layoutResource() {
-        return layoutResource;
     }
 
     int vehicleCountFor(int spaces) {
@@ -97,9 +101,37 @@ public class TrafficSettings {
         settings.setProperty("timeScale", main.getProperty("timeScale", ""));
         settings.putIfAbsent("traffic.patrolOfficerCount", "1");
         String profileFile = settings.getProperty("traffic.profileFile", "").strip();
-        TrafficScenario trafficScenario = profileFile.isEmpty() ? ordinaryTraffic(settings)
-                : readScenario(profileFile, openResource);
-        return new TrafficSettings(settings, trafficScenario, main.getProperty("layout", "").strip());
+        String source = profileFile.isEmpty() ? null : readProfile(profileFile, openResource);
+        var trafficScenario = source == null ? ordinaryTraffic(settings) : readScenario(source, profileFile);
+        var result = new TrafficSettings(settings, trafficScenario);
+        result.profileJson = source;
+        return result;
+    }
+
+    String snapshot(Instant start, int count) {
+        var root = JSON.createObjectNode();
+        root.put("start", start.toString());
+        root.put("count", count);
+        root.set("settings", JSON.valueToTree(savedSettings));
+        if (profileJson != null) root.put("profiles", profileJson);
+        return root.toString();
+    }
+
+    public static TrafficSettings fromSnapshot(String snapshot) {
+        try {
+            var root = JSON.readTree(snapshot);
+            var settings = new Properties();
+            Map<String, String> values = JSON.convertValue(root.path("settings"), new TypeReference<>() {
+            });
+            settings.putAll(values);
+            String profile = root.path("profiles").asText(null);
+            var result = new TrafficSettings(settings, profile == null ? ordinaryTraffic(settings)
+                    : readScenario(profile, "saved traffic scenario"));
+            result.profileJson = profile;
+            return result;
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
     }
 
     private static TrafficScenario ordinaryTraffic(Properties properties) {
@@ -111,13 +143,22 @@ public class TrafficSettings {
         return TrafficScenario.ordinaryTraffic(minStay, maxStay);
     }
 
-    private static TrafficScenario readScenario(String resource, Function<String, InputStream> openResource) {
+    private static String readProfile(String resource, Function<String, InputStream> openResource) {
         String path = resource.startsWith("/") ? resource : "/" + resource;
         try (InputStream input = openResource.apply(path)) {
             if (input == null) throw new IOException("Missing traffic profile resource: " + path);
-            return TrafficScenario.read(input, path);
+            return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException error) {
             throw new UncheckedIOException("Cannot load traffic profile resource: " + path, error);
+        }
+    }
+
+    private static TrafficScenario readScenario(String json, String source) {
+        try {
+            return TrafficScenario.read(new java.io.ByteArrayInputStream(
+                    json.getBytes(java.nio.charset.StandardCharsets.UTF_8)), source);
+        } catch (IOException error) {
+            throw new UncheckedIOException("Cannot load traffic profile " + source, error);
         }
     }
 

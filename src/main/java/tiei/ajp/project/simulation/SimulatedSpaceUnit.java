@@ -62,6 +62,13 @@ public class SimulatedSpaceUnit implements SpaceDevice {
         this.enabled = enabled;
     }
 
+    @Override
+    public void restore(boolean manuallyDisabled, java.util.Set<Component> failures) {
+        failed.clear();
+        failed.addAll(failures);
+        enabled = !manuallyDisabled && failures.isEmpty();
+    }
+
     public boolean isEnabled() {
         return enabled;
     }

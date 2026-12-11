@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -158,7 +159,7 @@ public class ZoneOccupancyFlowTest {
     @Test
     void requiresConfiguredLayoutForZoneOccupancyQueries() {
         InMemoryParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
-        ParkingService parking = new ParkingService(List.of(new ParkingSpace(1, "A-1")), sessions);
+        ParkingService parking = parking(List.of(new ParkingSpace(1, "A-1")), sessions);
 
         assertThrows(IllegalStateException.class, parking::zoneOccupancy);
         long visit = parking.reserveSpace("CAR-1", START);
@@ -285,7 +286,7 @@ public class ZoneOccupancyFlowTest {
                         "G2", new ParkingLayout.Gate(2, "front", "B", 0)),
                 positions, 0, 0);
         InMemoryParkingSessionRepository sessions = new InMemoryParkingSessionRepository();
-        return new TestParkingLot(layout, sessions, new ParkingService(layout, sessions));
+        return new TestParkingLot(layout, sessions, parking(layout, sessions));
     }
 
     private static void addZoneSpaces(String zone, long aisleId, List<ParkingSpace> spaces,

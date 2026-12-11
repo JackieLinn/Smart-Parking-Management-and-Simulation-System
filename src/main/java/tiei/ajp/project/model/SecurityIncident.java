@@ -274,4 +274,28 @@ public class SecurityIncident {
     public Fine fine() {
         return fine;
     }
+
+    public boolean corrected() {
+        return corrected;
+    }
+
+    public boolean reviewed() {
+        return reviewed;
+    }
+
+    public void restoreState(Long officer, Instant assigned, Instant completed, Instant deadline, Instant closed,
+                             boolean corrected, boolean reviewRequired, boolean reviewed,
+                             List<PatrolMessage> reports, Fine fine) {
+        if (officer != null) {
+            assignment = new PatrolAssignment(officer, assigned);
+            if (completed != null) assignment.complete(completed);
+        }
+        moveDeadline = deadline;
+        closedAt = closed;
+        this.corrected = corrected;
+        this.reviewRequired = reviewRequired;
+        this.reviewed = reviewed;
+        messages.addAll(reports);
+        this.fine = fine;
+    }
 }

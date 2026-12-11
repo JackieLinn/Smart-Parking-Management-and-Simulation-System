@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class TrafficRunPanelTest {
@@ -286,7 +287,7 @@ public class TrafficRunPanelTest {
                 Map.of("A", new ParkingLayout.ZoneGeometry(20, 20, 10, 0)),
                 Map.of("G1", new ParkingLayout.Gate(1, "front", "A", 0)),
                 Map.of(1L, new ParkingLayout.Position("A", "A-01", 1, 10, 10)), 0, 0);
-        return new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()), 60);
+        return new ParkingDesk(parking(layout, new InMemoryParkingSessionRepository()), 60);
     }
 
     private static <T extends Component> T find(Container root, String name, Class<T> type) {

@@ -10,20 +10,15 @@ package tiei.ajp.project.ui;
 import tiei.ajp.project.model.ParkingAisle;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSpace;
-import tiei.ajp.project.model.PatrolOfficer;
-import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
-import tiei.ajp.project.repository.InMemorySecurityIncidentRepository;
+import tiei.ajp.project.repository.ParkingDatabase;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.simulation.ParkingSimulation;
 import tiei.ajp.project.simulation.SimulationClock;
 import tiei.ajp.project.simulation.TrafficSimulation;
 import tiei.ajp.project.simulation.TrafficSettings;
-import tiei.ajp.project.utils.ParkingLayoutLoader;
-import tiei.ajp.project.utils.ParkingPricingLoader;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +46,7 @@ public class ParkingDesk {
     private Clock consoleClock = Clock.systemUTC();
     private TrafficSimulation runningTraffic;
     private boolean simulationTime;
+    private ParkingDatabase.Run savedRun;
 
     ParkingDesk(ParkingService service, int timeScale) {
         this.service = Objects.requireNonNull(service);
@@ -68,34 +64,35 @@ public class ParkingDesk {
     }
 
     /**
-     * Starts the service with the configured layout resource or the external file override.
+     * Loads the imported airport and restores its last unfinished run.
      *
      * @return the console's view of the configured parking service
      * @throws UncheckedIOException if the layout cannot be loaded
      */
     static ParkingDesk load() {
-        return load(TrafficSettings.loadDefault(), System.getProperty("parking.layout"));
-    }
-
-    static ParkingDesk load(TrafficSettings trafficSettings, String override) {
+        TrafficSettings settings = TrafficSettings.loadDefault();
+        ParkingDatabase database = null;
         try {
-            ParkingLayout layout;
-            if (override != null) {
-                layout = ParkingLayoutLoader.load(Path.of(override));
-            } else if (trafficSettings.layoutResource().isEmpty()) {
-                layout = ParkingLayoutLoader.loadDefault();
-            } else {
-                layout = ParkingLayoutLoader.loadResource(trafficSettings.layoutResource());
+            database = ParkingDatabase.open();
+            var resumed = database.resume();
+            var desk = new ParkingDesk(new ParkingService(database), settings.timeScale());
+            if (resumed != null) {
+                var states = database.restoreSpaces();
+                desk.service.restoreDatabaseState(states);
+                desk.devices.restore(states);
+                desk.consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), resumed.at()));
+                if ("Automatic traffic".equals(resumed.name())) {
+                    desk.savedRun = resumed;
+                    desk.service.resumeAutomaticRun();
+                }
             }
-            List<PatrolOfficer> officers = java.util.stream.LongStream.rangeClosed(1, trafficSettings.patrolOfficerCount())
-                    .mapToObj(id -> new PatrolOfficer(id, "P%02d".formatted(id), "Patrol officer " + id))
-                    .toList();
-            ParkingService service = new ParkingService(layout, new InMemoryParkingSessionRepository(),
-                    new InMemorySecurityIncidentRepository(), officers,
-                    Duration.ofMinutes(3), ParkingPricingLoader.loadDefault());
-            return new ParkingDesk(service, trafficSettings.timeScale());
+            return desk;
         } catch (IOException error) {
-            throw new UncheckedIOException("无法加载停车布局：" + error.getMessage(), error);
+            if (database != null) database.close();
+            throw new UncheckedIOException("无法加载数据库中的机场布局：" + error.getMessage(), error);
+        } catch (RuntimeException error) {
+            if (database != null) database.close();
+            throw error;
         }
     }
 
@@ -122,6 +119,24 @@ public class ParkingDesk {
 
     Instant now() {
         return runningTraffic == null ? consoleClock.instant() : runningTraffic.playbackTime();
+    }
+
+    Instant nextTrafficStart() {
+        return service.database() == null ? now() : service.database().firstFlightDay();
+    }
+
+    ParkingDatabase.Run savedRun() {
+        return savedRun;
+    }
+
+    void clearSavedRun() {
+        savedRun = null;
+    }
+
+    void close() {
+        if (service.database() != null) {
+            Thread.startVirtualThread(service.database()::close);
+        }
     }
 
     boolean isTrafficRunning() {

@@ -60,6 +60,7 @@ public class TrafficRunPanel extends JPanel {
 
         JPanel header = card(new BorderLayout(12, 0), 12);
         start.setName("traffic-start");
+        if (desk.savedRun() != null) start.setText("继续上次仿真");
         start.addActionListener(event -> startTraffic());
         state.setName("traffic-status");
         time.setName("traffic-clock");
@@ -106,15 +107,17 @@ public class TrafficRunPanel extends JPanel {
             boolean active = desk.service.parkingSessions().stream()
                     .anyMatch(session -> session.status() != ParkingSession.Status.EXITED);
             List<EntryQueueRequest> priorEntries = desk.service.entryQueueRequests();
-            if (active || priorEntries.stream().anyMatch(EntryQueueRequest::waiting)) {
+            var saved = desk.savedRun();
+            if (saved == null && (active || priorEntries.stream().anyMatch(EntryQueueRequest::waiting))) {
                 showState("请先完成现有行程，再开始自动仿真。", AMBER);
                 return;
             }
-            TrafficSettings settings = loadSettings.get();
+            TrafficSettings settings = saved == null ? loadSettings.get() : TrafficSettings.fromSnapshot(saved.config());
             desk.prepareTrafficClock(settings);
-            traffic = new TrafficSimulation(desk.service.parkingLayout(), desk.service, desk.now(), settings,
-                    desk.simulationClock, desk.devices);
-            firstEntryId = priorEntries.isEmpty() ? 1 : priorEntries.getLast().id() + 1;
+            traffic = new TrafficSimulation(desk.service.parkingLayout(), desk.service, desk.nextTrafficStart(), settings,
+                    desk.simulationClock, desk.devices, saved);
+            firstEntryId = desk.service.database() != null || priorEntries.isEmpty() ? 1 : priorEntries.getLast().id() + 1;
+            desk.clearSavedRun();
         } catch (RuntimeException error) {
             showState("无法开始仿真：" + error.getMessage(), CORAL);
             return;
@@ -134,6 +137,8 @@ public class TrafficRunPanel extends JPanel {
             protected void done() {
                 if (!closed) {
                     finishTraffic(this);
+                } else {
+                    desk.close();
                 }
             }
         };
@@ -164,7 +169,9 @@ public class TrafficRunPanel extends JPanel {
     void close() {
         closed = true;
         if (worker != null) {
-            worker.cancel(true);
+            traffic.requestStop();
+        } else {
+            desk.close();
         }
     }
 

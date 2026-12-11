@@ -56,6 +56,7 @@ public class ParkingSimulation {
         }
         for (var space : layout.spaces()) {
             var unit = new SimulatedSpaceUnit(space.id(), devices, clock);
+            if (parking.database() != null && parking.database().isClosed(space.id())) unit.setEnabled(false);
             spaces.put(space.id(), unit);
             devices.connectSpace(space.id(), unit);
         }
@@ -87,6 +88,29 @@ public class ParkingSimulation {
 
     public void resetForRun(Instant start) {
         clock.reset(start);
+    }
+
+    public void restore(List<tiei.ajp.project.repository.ParkingDatabase.SpaceState> states) {
+        devices.restore(states);
+    }
+
+    void clearRun() {
+        devices.clearRun();
+    }
+
+    void setSpacesEnabled(List<Long> spaces, boolean enabled, Instant at) {
+        devices.setSpacesEnabled(spaces, enabled, at);
+    }
+
+    void transaction(ParkingService parking, Runnable work) {
+        synchronized (devices) {
+            synchronized (parking) {
+                parking.database().transaction(() -> {
+                    work.run();
+                    return null;
+                });
+            }
+        }
     }
 
     void configureScenario(TrafficScenario scenario) {

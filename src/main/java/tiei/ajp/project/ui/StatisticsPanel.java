@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import tiei.ajp.project.repository.ParkingDatabase.ReportRun;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.text.ParseException;
@@ -26,6 +28,8 @@ public class StatisticsPanel extends JPanel {
     private final Dashboard owner;
     private final JComboBox<String> period = new JComboBox<>(new String[]{"按日", "按月"});
     private final JComboBox<String> zone = new JComboBox<>();
+    private final JComboBox<ReportRun> run = new JComboBox<>();
+    private final JLabel hallVisits = label("", 13, INK, false);
     private final JSpinner date = new JSpinner(new SpinnerDateModel());
     private final JLabel inbound = mono("—", 33, TEAL), outbound = mono("—", 33, TEAL), total = mono("—", 33, TEAL);
     private final JLabel range = label("尚未查询", 17, INK, false), feedback = label("", 12, MUTED, false);
@@ -46,6 +50,7 @@ public class StatisticsPanel extends JPanel {
         JPanel list = clear(new BorderLayout());
         list.add(zoneRows, BorderLayout.NORTH);
         distribution.add(list);
+        distribution.add(hallVisits, BorderLayout.SOUTH);
         JPanel charts = responsiveColumns(trend, distribution, 850, .68, 28, true);
         JPanel page = clear(new BorderLayout(0, 14));
         page.add(summary(), BorderLayout.NORTH);
@@ -65,6 +70,10 @@ public class StatisticsPanel extends JPanel {
         editor.getFormat().setTimeZone(TimeZone.getTimeZone(UiText.ZONE));
         editor.getFormat().setLenient(false);
         date.setEditor(editor);
+        if (owner.desk.service.database() != null) {
+            var previous = owner.desk.service.database().latestHistoryTime();
+            date.setValue(Date.from(previous == null ? owner.desk.service.database().firstFlightDay() : previous));
+        }
         JButton calendar = button("", false);
         calendar.setIcon(new CalendarIcon());
         calendar.setBorder(new EmptyBorder(0, 2, 0, 2));
@@ -86,6 +95,10 @@ public class StatisticsPanel extends JPanel {
         c.gridy = 0;
         c.anchor = GridBagConstraints.SOUTHWEST;
         c.insets = new Insets(0, 0, 0, 14);
+        if (owner.desk.service.database() != null) {
+            run.setPreferredSize(new Dimension(188, 28));
+            filters.add(field("仿真轮次", run, run), c);
+        }
         for (Component part : List.of(field("统计周期", period, period), field("日期", dayField, date), field("停车分区", zone, zone), search)) {
             filters.add(part, c);
         }
@@ -252,10 +265,24 @@ public class StatisticsPanel extends JPanel {
         String selection = (String) zone.getSelectedItem(), area = zone.getSelectedIndex() == 0 ? "" : selection;
         OccupancyReport stats;
         synchronized (owner.desk.service) {
-            stats = OccupancyReport.calculate(owner.desk, start, end, area);
+            var database = owner.desk.service.database();
+            if (database == null) {
+                stats = OccupancyReport.calculate(owner.desk, start, end, area);
+            } else {
+                var selected = (ReportRun) run.getSelectedItem();
+                var runs = database.reportRuns();
+                run.setModel(new DefaultComboBoxModel<>(runs.toArray(ReportRun[]::new)));
+                if (selected != null) {
+                    runs.stream().filter(item -> item.id() == selected.id()).findFirst().ifPresent(run::setSelectedItem);
+                }
+                var chosen = (ReportRun) run.getSelectedItem();
+                if (chosen == null) return;
+                Instant reportTime = chosen.id() == database.runId() ? owner.desk.now() : chosen.at();
+                stats = OccupancyReport.calculate(owner.desk, start, end, area, database.history(chosen.id()), reportTime);
+            }
         }
         range.setText((monthly ? YearMonth.from(start) : start) + "  /  " + selection);
-        feedback.setText("本次运行记录 · 按实际停入的车位归区");
+        feedback.setText("按实际停入的车位归区");
         feedback.setVisible(true);
         inbound.setText(minutes(stats.averageInMinutes()));
         outbound.setText(minutes(stats.averageOutMinutes()));
@@ -263,6 +290,9 @@ public class StatisticsPanel extends JPanel {
         total.setText(String.format(Locale.ROOT, "%,d", visits));
         plot.update(stats.hourlyOccupancy());
         zoneRows.removeAll();
+        hallVisits.setText("<html>航站楼到访（全场）<br>" + stats.hallVisits().entrySet().stream()
+                .map(entry -> entry.getKey() + " " + entry.getValue()).collect(java.util.stream.Collectors.joining(" · "))
+                + "</html>");
         for (var entry : stats.parkingStarts().entrySet()) {
             String zoneCode = entry.getKey();
             long count = entry.getValue();

@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,7 +42,7 @@ public class ParkingApplicationServiceTest {
     @Test
     void mapsEntryDtosToTheParkingDomainAndReturnsSessionDtos() throws IOException {
         var layout = ParkingLayoutLoader.loadDefault();
-        var parking = new ParkingService(layout, new InMemoryParkingSessionRepository());
+        var parking = parking(layout, new InMemoryParkingSessionRepository());
         var application = new ParkingApplicationService(parking);
         ParkingRequestDto request = new ParkingRequestDto(" dto-car ", ParkingRequestDto.VehicleCategory.CAR, Duration.ofHours(2),
                 false, false, false, " h6 ", "AX101", null, "AX", START.plusSeconds(900), false);

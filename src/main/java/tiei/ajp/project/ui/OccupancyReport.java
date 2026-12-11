@@ -10,6 +10,10 @@ package tiei.ajp.project.ui;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+
+import tiei.ajp.project.model.ParkingSession;
+
+import java.util.List;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -23,13 +27,15 @@ import java.util.Objects;
  */
 public class OccupancyReport {
     private final Map<String, Long> parkingStarts;
+    private final Map<String, Long> hallVisits;
     private final Map<Integer, Double> hourlyOccupancy;
     private final double averageInMinutes;
     private final double averageOutMinutes;
 
-    OccupancyReport(Map<String, Long> parkingStarts, Map<Integer, Double> hourlyOccupancy,
+    OccupancyReport(Map<String, Long> parkingStarts, Map<String, Long> hallVisits, Map<Integer, Double> hourlyOccupancy,
                     double averageInMinutes, double averageOutMinutes) {
         this.parkingStarts = parkingStarts;
+        this.hallVisits = hallVisits;
         this.hourlyOccupancy = hourlyOccupancy;
         this.averageInMinutes = averageInMinutes;
         this.averageOutMinutes = averageOutMinutes;
@@ -37,6 +43,10 @@ public class OccupancyReport {
 
     Map<String, Long> parkingStarts() {
         return parkingStarts;
+    }
+
+    Map<String, Long> hallVisits() {
+        return hallVisits;
     }
 
     Map<Integer, Double> hourlyOccupancy() {
@@ -52,11 +62,18 @@ public class OccupancyReport {
     }
 
     static OccupancyReport calculate(ParkingDesk desk, LocalDate firstDay, LocalDate endDay, String zone) {
+        var sessions = desk.service.database() == null ? desk.service.parkingSessions() : desk.service.database().history();
+        return calculate(desk, firstDay, endDay, zone, sessions, desk.now());
+    }
+
+    static OccupancyReport calculate(ParkingDesk desk, LocalDate firstDay, LocalDate endDay, String zone,
+                                     List<ParkingSession> sessions, Instant now) {
         Instant from = firstDay.atStartOfDay(UiText.ZONE).toInstant();
         Instant until = endDay.atStartOfDay(UiText.ZONE).toInstant();
-        Instant now = desk.now();
         if (until.isAfter(now)) until = now;
         Map<String, Long> starts = new LinkedHashMap<>();
+        Map<String, Long> halls = new LinkedHashMap<>();
+        desk.hallCodes.forEach(hall -> halls.put(hall, 0L));
         desk.zoneHalls.keySet().stream().filter(z -> zone.isEmpty() || zone.equals(z))
                 .forEach(z -> starts.put(z, 0L));
         long capacity = desk.spaces.stream().filter(s -> starts.containsKey(desk.zone(s.id()))).count();
@@ -65,7 +82,11 @@ public class OccupancyReport {
         LongSummaryStatistics outbound = new LongSummaryStatistics();
         boolean hasOccupancy = false;
 
-        for (var session : desk.service.parkingSessions()) {
+        for (var session : sessions) {
+            String hall = session.request().destinationHallCode();
+            if (hall != null && halls.containsKey(hall) && within(session.enteredAt(), from, until)) {
+                halls.merge(hall, 1L, Long::sum);
+            }
             var visits = session.occupancies();
             if (visits.isEmpty()) continue;
             if (starts.containsKey(desk.zone(visits.getFirst().spaceId())) && within(session.parkedAt(), from, until)) {
@@ -96,7 +117,7 @@ public class OccupancyReport {
                 }
             }
         }
-        return new OccupancyReport(starts, hourly, minutes(inbound), minutes(outbound));
+        return new OccupancyReport(starts, halls, hourly, minutes(inbound), minutes(outbound));
     }
 
     private static boolean within(Instant time, Instant start, Instant end) {
@@ -131,12 +152,13 @@ public class OccupancyReport {
         return Double.compare(averageInMinutes, that.averageInMinutes) == 0
                 && Double.compare(averageOutMinutes, that.averageOutMinutes) == 0
                 && Objects.equals(parkingStarts, that.parkingStarts)
+                && Objects.equals(hallVisits, that.hallVisits)
                 && Objects.equals(hourlyOccupancy, that.hourlyOccupancy);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(parkingStarts, hourlyOccupancy, averageInMinutes, averageOutMinutes);
+        return Objects.hash(parkingStarts, hallVisits, hourlyOccupancy, averageInMinutes, averageOutMinutes);
     }
 
     @Override
