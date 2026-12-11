@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import tiei.ajp.project.repository.ParkingDatabase.ReportRun;
 
 import java.awt.*;
@@ -26,13 +28,13 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  */
 public class StatisticsPanel extends JPanel {
     private final Dashboard owner;
-    private final JComboBox<String> period = new JComboBox<>(new String[]{"按日", "按月"});
+    private final JComboBox<String> period = new JComboBox<>(new String[]{t("statisticsPanel.daily"), t("statisticsPanel.monthly")});
     private final JComboBox<String> zone = new JComboBox<>();
     private final JComboBox<ReportRun> run = new JComboBox<>();
     private final JLabel hallVisits = label("", 13, INK, false);
     private final JSpinner date = new JSpinner(new SpinnerDateModel());
     private final JLabel inbound = mono("—", 33, TEAL), outbound = mono("—", 33, TEAL), total = mono("—", 33, TEAL);
-    private final JLabel range = label("尚未查询", 17, INK, false), feedback = label("", 12, MUTED, false);
+    private final JLabel range = label(t("statisticsPanel.noReportYet"), 17, INK, false), feedback = label("", 12, MUTED, false);
     private final Plot plot = new Plot();
     private final JPanel zoneRows = clear(new GridLayout(0, 1));
     private SwingWorker<StatisticsResult, Void> queryWorker;
@@ -41,13 +43,13 @@ public class StatisticsPanel extends JPanel {
         super(new BorderLayout());
         this.owner = owner;
         setOpaque(false);
-        zone.addItem("全场");
+        zone.addItem(t("statisticsPanel.allZones"));
         owner.desk.zoneHalls.keySet().forEach(zone::addItem);
         JPanel trend = card(new BorderLayout(0, 8), 14);
-        trend.add(label("分时平均占用率", 18, INK, true), BorderLayout.NORTH);
+        trend.add(label(t("statisticsPanel.averageOccupancyByHour"), 18, INK, true), BorderLayout.NORTH);
         trend.add(plot);
         JPanel distribution = card(new BorderLayout(0, 12), 14);
-        distribution.add(label("各分区停入次数", 18, INK, true), BorderLayout.NORTH);
+        distribution.add(label(t("statisticsPanel.parkingStartsByZone"), 18, INK, true), BorderLayout.NORTH);
         JPanel list = clear(new BorderLayout());
         list.add(zoneRows, BorderLayout.NORTH);
         distribution.add(list);
@@ -78,38 +80,45 @@ public class StatisticsPanel extends JPanel {
         calendar.setIcon(new CalendarIcon());
         calendar.setBorder(new EmptyBorder(0, 2, 0, 2));
         calendar.setPreferredSize(new Dimension(28, 28));
-        calendar.setToolTipText("打开日历");
-        calendar.getAccessibleContext().setAccessibleName("打开日历");
+        calendar.setToolTipText(t("statisticsPanel.openCalendar"));
+        calendar.getAccessibleContext().setAccessibleName(t("statisticsPanel.openCalendar"));
         calendar.addActionListener(e -> openCalendar(calendar));
         JPanel dayField = clear(new BorderLayout());
         dayField.add(date);
         dayField.add(calendar, BorderLayout.EAST);
-        period.setPreferredSize(new Dimension(82, 28));
-        zone.setPreferredSize(new Dimension(105, 28));
-        dayField.setPreferredSize(new Dimension(160, 28));
-        JButton search = button("查询", true);
+        JButton search = button(t("statisticsPanel.search"), true);
         search.setName("statistics-query");
         search.addActionListener(e -> load());
-        JPanel filters = clear(new GridBagLayout());
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridy = 0;
-        c.anchor = GridBagConstraints.SOUTHWEST;
-        c.insets = new Insets(0, 0, 0, 14);
+        var controls = new ArrayList<JComponent>();
         if (owner.desk.service.database() != null) {
-            run.setPreferredSize(new Dimension(188, 28));
-            filters.add(field("仿真轮次", run, run), c);
+            run.setRenderer(new DefaultListCellRenderer() {
+                @Override
+                public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                               boolean selected, boolean focused) {
+                    if (value instanceof ReportRun report) {
+                        String name = switch (report.name()) {
+                            case "Automatic traffic" -> t("report.runAutomatic");
+                            case "Manual parking" -> t("report.runManual");
+                            default -> report.name();
+                        };
+                        value = t("report.runLabel", Long.toString(report.id()), name);
+                    }
+                    return super.getListCellRendererComponent(list, value, index, selected, focused);
+                }
+            });
+            controls.add(field(t("statisticsPanel.simulationRun"), run, run));
         }
-        for (Component part : List.of(field("统计周期", period, period), field("日期", dayField, date), field("停车分区", zone, zone), search)) {
-            filters.add(part, c);
-        }
-        c.weightx = 1;
-        filters.add(Box.createHorizontalGlue(), c);
+        controls.add(field(t("statisticsPanel.reportingPeriod"), period, period));
+        controls.add(field(t("statisticsPanel.date"), dayField, date));
+        controls.add(field(t("statisticsPanel.parkingZone"), zone, zone));
+        controls.add(search);
+        JPanel filters = wrappingRow(controls.toArray(JComponent[]::new));
         range.setFont(MONO.deriveFont(16f));
         range.setName("statistics-range");
         JPanel metrics = clear(new GridBagLayout());
         metrics.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, LINE), new EmptyBorder(10, 0, 0, 0)));
         JPanel queryRange = clear(new BorderLayout(0, 4));
-        queryRange.add(label("查询范围", 12, MUTED, false), BorderLayout.NORTH);
+        queryRange.add(label(t("statisticsPanel.reportRange"), 12, MUTED, false), BorderLayout.NORTH);
         queryRange.add(range);
         queryRange.setBorder(new EmptyBorder(0, 0, 0, 14));
         GridBagConstraints m = new GridBagConstraints();
@@ -118,9 +127,9 @@ public class StatisticsPanel extends JPanel {
         m.anchor = GridBagConstraints.NORTHWEST;
         metrics.add(queryRange, m);
         m.weightx = 1;
-        metrics.add(metric("实际停入", total, "次"), m);
-        metrics.add(metric("入口至停入 · 平均", inbound, "分钟"), m);
-        metrics.add(metric("离位至出口 · 平均", outbound, "分钟"), m);
+        metrics.add(metric(t("statisticsPanel.parkingStarts"), total, t("statisticsPanel.visits")), m);
+        metrics.add(metric(t("statisticsPanel.meanEntrytospaceTime"), inbound, t("statisticsPanel.min")), m);
+        metrics.add(metric(t("statisticsPanel.meanSpacetoexitTime"), outbound, t("statisticsPanel.min")), m);
         JPanel top = card(new BorderLayout(0, 12), 14);
         top.add(filters, BorderLayout.NORTH);
         top.add(metrics);
@@ -201,8 +210,8 @@ public class StatisticsPanel extends JPanel {
             void render() {
                 removeAll();
                 JButton prev = button("‹", false), next = button("›", false);
-                prev.getAccessibleContext().setAccessibleName("上个月");
-                next.getAccessibleContext().setAccessibleName("下个月");
+                prev.getAccessibleContext().setAccessibleName(t("statisticsPanel.previousMonth"));
+                next.getAccessibleContext().setAccessibleName(t("statisticsPanel.nextMonth"));
                 prev.addActionListener(e -> {
                     month = month.minusMonths(1);
                     render();
@@ -214,11 +223,12 @@ public class StatisticsPanel extends JPanel {
                 JPanel header = clear(new BorderLayout());
                 header.add(prev, BorderLayout.WEST);
                 header.add(next, BorderLayout.EAST);
-                JLabel monthTitle = label(month.getYear() + " 年 " + month.getMonthValue() + " 月", 14, INK, true);
+                JLabel monthTitle = label(t("statisticsPanel.monthTitle", Integer.toString(month.getYear()),
+                        month.getMonthValue()), 14, INK, true);
                 monthTitle.setHorizontalAlignment(SwingConstants.CENTER);
                 header.add(monthTitle);
                 JPanel days = clear(new GridLayout(7, 7, 2, 2));
-                for (String day : List.of("一", "二", "三", "四", "五", "六", "日")) {
+                for (String day : List.of(t("statisticsPanel.mon"), t("statisticsPanel.tue"), t("statisticsPanel.wed"), t("statisticsPanel.thu"), t("statisticsPanel.fri"), t("statisticsPanel.sat"), t("statisticsPanel.sun"))) {
                     JLabel name = label(day, 12, MUTED, false);
                     name.setHorizontalAlignment(SwingConstants.CENTER);
                     days.add(name);
@@ -255,7 +265,7 @@ public class StatisticsPanel extends JPanel {
         try {
             date.commitEdit();
         } catch (ParseException invalid) {
-            owner.note("日期格式应为 yyyy-MM-dd", true);
+            owner.note(t("statisticsPanel.enterTheDateAsYyyymmdd"), true);
             return;
         }
         LocalDate day = selectedDay();
@@ -265,7 +275,7 @@ public class StatisticsPanel extends JPanel {
         String selection = (String) zone.getSelectedItem(), area = zone.getSelectedIndex() == 0 ? "" : selection;
         var selected = (ReportRun) run.getSelectedItem();
         if (queryWorker != null) return;
-        feedback.setText("正在查询…");
+        feedback.setText(t("statisticsPanel.loadingReport"));
         feedback.setVisible(true);
         queryWorker = new SwingWorker<>() {
             @Override
@@ -302,12 +312,12 @@ public class StatisticsPanel extends JPanel {
                     var result = get();
                     run.setModel(new DefaultComboBoxModel<>(result.runs.toArray(ReportRun[]::new)));
                     run.setSelectedItem(result.chosen);
-                    if (result.report == null) feedback.setText("暂无可查询的仿真轮次");
+                    if (result.report == null) feedback.setText(t("statisticsPanel.noSimulationRunsToReport"));
                     else showReport(result.report, (monthly ? YearMonth.from(start) : start) + "  /  " + selection);
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException error) {
-                    feedback.setText("查询失败 · " + error.getCause().getMessage());
+                    feedback.setText(t("statisticsPanel.reportFailed") + UiText.error(error.getCause()));
                 }
             }
         };
@@ -332,7 +342,7 @@ public class StatisticsPanel extends JPanel {
 
     private void showReport(OccupancyReport stats, String queryRange) {
         range.setText(queryRange);
-        feedback.setText("按实际停入的车位归区");
+        feedback.setText(t("statisticsPanel.groupedByTheSpaceActuallyOccupied"));
         feedback.setVisible(true);
         inbound.setText(minutes(stats.averageInMinutes()));
         outbound.setText(minutes(stats.averageOutMinutes()));
@@ -340,7 +350,7 @@ public class StatisticsPanel extends JPanel {
         total.setText(String.format(Locale.ROOT, "%,d", visits));
         plot.update(stats.hourlyOccupancy());
         zoneRows.removeAll();
-        hallVisits.setText("<html>航站楼到访（全场）<br>" + stats.hallVisits().entrySet().stream()
+        hallVisits.setText(t("statisticsPanel.htmlhallVisitsAllZonesbr") + stats.hallVisits().entrySet().stream()
                 .map(entry -> entry.getKey() + " " + entry.getValue()).collect(java.util.stream.Collectors.joining(" · "))
                 + "</html>");
         for (var entry : stats.parkingStarts().entrySet()) {
@@ -350,7 +360,6 @@ public class StatisticsPanel extends JPanel {
             JPanel line = clear(new BorderLayout(8, 0));
             line.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), new EmptyBorder(5, 0, 5, 0)));
             JLabel code = mono(zoneCode, 13, INK);
-            code.setPreferredSize(new Dimension(25, 18));
             line.add(code, BorderLayout.WEST);
             JProgressBar bar = new JProgressBar(0, 10000) {
                 @Override
@@ -366,14 +375,13 @@ public class StatisticsPanel extends JPanel {
             bar.setOpaque(false);
             bar.setValue((int) Math.round(10000 * share));
             String percent = String.format(Locale.ROOT, "%.1f%%", share * 100);
-            bar.getAccessibleContext().setAccessibleName(zoneCode + " 区停入 " + count + " 次，占 " + percent);
+            bar.getAccessibleContext().setAccessibleName(zoneCode + t("statisticsPanel.zone") + count + t("statisticsPanel.visits2") + percent);
             line.add(bar);
             JPanel amount = clear(new GridLayout(1, 2, 6, 0));
-            JLabel n = mono(count + " 次", 12, INK), p = label(percent, 12, MUTED, false);
+            JLabel n = mono(count + t("statisticsPanel.visits3"), 12, INK), p = label(percent, 12, MUTED, false);
             p.setFont(MONO.deriveFont(12f));
             n.setHorizontalAlignment(SwingConstants.RIGHT);
             p.setHorizontalAlignment(SwingConstants.RIGHT);
-            amount.setPreferredSize(new Dimension(Math.max(101, n.getPreferredSize().width * 2 + 8), 18));
             amount.add(n);
             amount.add(p);
             line.add(amount, BorderLayout.EAST);
@@ -400,7 +408,7 @@ public class StatisticsPanel extends JPanel {
             setOpaque(false);
             setToolTipText("");
             setPreferredSize(new Dimension(1, 295));
-            getAccessibleContext().setAccessibleName("24 小时停车场平均占用率");
+            getAccessibleContext().setAccessibleName(t("statisticsPanel.24hourAverageParkingOccupancy"));
         }
 
         void update(Map<Integer, Double> data) {
@@ -418,8 +426,8 @@ public class StatisticsPanel extends JPanel {
             int left = e.getX() - LEFT, width = getWidth() - LEFT - RIGHT;
             if (left < 0 || left >= width || e.getY() < 9 || e.getY() > getHeight() - 43) return null;
             int hour = left * 24 / width;
-            return String.format(Locale.ROOT, "%02d:00　%s", hour, values.containsKey(hour) ?
-                    String.format(Locale.ROOT, "%.2f%%", values.get(hour)) : "无数据");
+            return String.format(Locale.ROOT, "%02d:00", hour) + t("format.detailSeparator") + (values.containsKey(hour) ?
+                    String.format(Locale.ROOT, "%.2f%%", values.get(hour)) : t("airportMap.noData"));
         }
 
         @Override
@@ -462,9 +470,9 @@ public class StatisticsPanel extends JPanel {
                     }
                 }
                 g.setColor(MUTED);
-                g.drawString("小时", LEFT + width / 2 - g.getFontMetrics().stringWidth("小时") / 2, bottom + 35);
+                g.drawString(t("statisticsPanel.hour"), LEFT + width / 2 - g.getFontMetrics().stringWidth(t("statisticsPanel.hour")) / 2, bottom + 35);
                 if (values.isEmpty()) {
-                    String empty = "所选时段暂无占用记录";
+                    String empty = t("statisticsPanel.noOccupancyRecordedForTheSelectedPeriod");
                     g.setFont(BASE.deriveFont(13f));
                     int w = g.getFontMetrics().stringWidth(empty), x = LEFT + (width - w) / 2, y = (top + bottom) / 2;
                     g.setColor(BG);

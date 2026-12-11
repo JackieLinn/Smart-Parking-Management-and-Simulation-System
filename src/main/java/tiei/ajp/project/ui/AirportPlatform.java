@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.ConsoleStyle.color;
+
 import java.awt.*;
 import java.awt.geom.*;
 import java.util.ArrayList;
@@ -20,8 +22,6 @@ public class AirportPlatform {
     static final int MIN_X = -76, MIN_Y = -75;
     private static final int BEVEL = 16;
     private static final double EDGE_ON = 1e-7;
-    private static final Color TOP = new Color(0x102431), BASE = new Color(0x213848),
-            EDGE = new Color(0x426070), RECESS = new Color(0x344e5e);
     private final int[] x, y;
     private final Path2D outline = new Path2D.Double(), joints = new Path2D.Double();
     private final List<Side> sides = new ArrayList<>(4);
@@ -94,7 +94,7 @@ public class AirportPlatform {
             wall.lineTo(b.getX() + dx, b.getY() + dy);
             wall.lineTo(a.getX() + dx, a.getY() + dy);
             wall.closePath();
-            sides.add(new Side(wall, normalY > 0 ? RECESS : BASE));
+            sides.add(new Side(wall, normalY > 0 ? color("map.platformRecess") : color("map.platformBase")));
         }
     }
 
@@ -107,16 +107,16 @@ public class AirportPlatform {
         for (Side side : sides) {
             graphics.setColor(side.fill);
             graphics.fill(side.contour);
-            graphics.setColor(EDGE);
+            graphics.setColor(color("map.platformEdge"));
             graphics.draw(side.contour);
         }
         if (face == null) return;
-        graphics.setColor(topVisible ? TOP : BASE);
+        graphics.setColor(topVisible ? color("map.platformTop") : color("map.platformBase"));
         graphics.fill(face);
-        graphics.setColor(EDGE);
+        graphics.setColor(color("map.platformEdge"));
         graphics.draw(face);
         if (bottomJoints != null) {
-            graphics.setColor(RECESS);
+            graphics.setColor(color("map.platformRecess"));
             graphics.draw(bottomJoints);
         }
     }

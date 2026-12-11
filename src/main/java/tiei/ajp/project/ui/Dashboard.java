@@ -7,12 +7,15 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Path2D;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import javax.swing.*;
@@ -28,16 +31,15 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * service.
  */
 public class Dashboard extends JFrame {
-    private static final String SYSTEM_NAME = "智能停车管理仿真系统";
-    private static final String[] PAGES = {SYSTEM_NAME, "安保处置", "历史统计", "现场仿真"};
+    private static final String[] PAGE_KEYS = {"dashboard.smartParkingSimulation", "dashboard.security", "dashboard.history", "dashboard.simulation"};
     final ParkingDesk desk;
     private final CardLayout pages = new CardLayout();
     private final JPanel workspace = clear(pages);
-    private final JButton[] links = new JButton[PAGES.length];
-    private final JLabel title = label(SYSTEM_NAME, 26, INK, true);
+    private final JButton[] links = new JButton[PAGE_KEYS.length];
+    private final JLabel title = label(t("dashboard.smartParkingSimulation"), 26, INK, true);
     private final JLabel clock = mono("—", 16, INK);
-    private final JLabel clockCaption = label("北京时间", 11, MUTED, false);
-    private final JLabel runMode = label("手动仿真 · MySQL", 12, MUTED, false);
+    private final JLabel clockCaption = label(t("dashboard.beijingTime"), 11, MUTED, false);
+    private final JLabel runMode = label(t("dashboard.manualSimulationMysql"), 12, MUTED, false);
     private final JLabel status = label("", 12, MUTED, false);
     private boolean compact;
     private int pending = -1;
@@ -46,9 +48,12 @@ public class Dashboard extends JFrame {
     private final StatisticsPanel statistics;
     private final SimulationPanel simulation;
     private final Timer refreshTimer;
+    private final Timer themeTimer;
     private int page;
     private SwingWorker<PageData, Void> refreshWorker;
     private boolean closed;
+    private boolean replacing;
+    private boolean detectingTheme;
 
     /**
      * Loads the parking layout and opens the four-page console.
@@ -59,14 +64,18 @@ public class Dashboard extends JFrame {
                 var desk = ParkingDesk.load();
                 SwingUtilities.invokeLater(() -> new Dashboard(desk).setVisible(true));
             } catch (RuntimeException error) {
-                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null, error.getMessage(),
-                        "无法启动停车控制台", JOptionPane.ERROR_MESSAGE));
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null, UiText.error(error),
+                        t("dashboard.unableToStartTheParkingConsole"), JOptionPane.ERROR_MESSAGE));
             }
         });
     }
 
     Dashboard(ParkingDesk desk) {
-        super(SYSTEM_NAME);
+        this(desk, 0);
+    }
+
+    private Dashboard(ParkingDesk desk, int initialPage) {
+        super(t("dashboard.smartParkingSimulation"));
         this.desk = desk;
         overview = new Overview(desk, () -> showPage(1));
         security = new SecurityPanel(this);
@@ -79,10 +88,10 @@ public class Dashboard extends JFrame {
         header.add(masthead(), BorderLayout.NORTH);
         header.add(navigation(), BorderLayout.SOUTH);
         root.add(header, BorderLayout.NORTH);
-        workspace.add(scroll(overview), PAGES[0]);
-        workspace.add(security, PAGES[1]);
-        workspace.add(statistics, PAGES[2]);
-        workspace.add(simulation, PAGES[3]);
+        workspace.add(scroll(overview), PAGE_KEYS[0]);
+        workspace.add(security, PAGE_KEYS[1]);
+        workspace.add(statistics, PAGE_KEYS[2]);
+        workspace.add(simulation, PAGE_KEYS[3]);
         root.add(workspace);
         status.setBorder(new EmptyBorder(5, 24, 7, 24));
         status.setVisible(false);
@@ -105,18 +114,21 @@ public class Dashboard extends JFrame {
         setSize(Math.min(1260, screen.width), Math.min(820, screen.height));
         setLocationRelativeTo(null);
         refreshTimer = new Timer(1200, event -> refresh());
+        themeTimer = new Timer(3000, event -> checkSystemTheme());
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent event) {
                 refreshTimer.stop();
+                themeTimer.stop();
                 closed = true;
                 if (refreshWorker != null) refreshWorker.cancel(false);
                 statistics.close();
-                simulation.close();
+                if (!replacing) simulation.close();
             }
         });
-        showPage(0);
+        showPage(initialPage);
         refreshTimer.start();
+        if (ConsolePreferences.theme() == ConsolePreferences.Theme.SYSTEM) themeTimer.start();
     }
 
     /**
@@ -129,7 +141,7 @@ public class Dashboard extends JFrame {
             @Override
             protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
-                Color edge = new Color(0x0c1b2b), center = new Color(0x16384d);
+                Color edge = color("header.gradientEdge"), center = color("header.gradientCenter");
                 g.setPaint(new LinearGradientPaint(0, 0, Math.max(1, getWidth()), 0, new float[]{0, .5f, 1}, new Color[]{edge, center, edge}));
                 g.fillRect(0, 0, getWidth(), getHeight());
                 g.dispose();
@@ -150,7 +162,6 @@ public class Dashboard extends JFrame {
         align.weightx = 1;
         align.anchor = GridBagConstraints.WEST;
         left.add(brand, align);
-        left.setPreferredSize(new Dimension(185, 0));
         header.add(left, BorderLayout.WEST);
         JPanel headline = clear(new GridBagLayout());
         JPanel line = clear(new FlowLayout(FlowLayout.CENTER, 12, 0));
@@ -162,12 +173,12 @@ public class Dashboard extends JFrame {
         JPanel time = clear(new GridLayout(2, 1));
         clockCaption.setHorizontalAlignment(SwingConstants.RIGHT);
         clock.setHorizontalAlignment(SwingConstants.RIGHT);
+        clock.setBorder(new EmptyBorder(0, 4, 0, 4));
         time.add(clockCaption);
         time.add(clock);
         JPanel right = clear(new GridBagLayout());
         align.anchor = GridBagConstraints.EAST;
         right.add(time, align);
-        right.setPreferredSize(new Dimension(185, 0));
         header.add(right, BorderLayout.EAST);
         return header;
     }
@@ -176,10 +187,9 @@ public class Dashboard extends JFrame {
         JPanel strip = new JPanel(new BorderLayout());
         strip.setBackground(NAV);
         strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), new EmptyBorder(0, 24, 0, 24)));
-        JPanel tabs = clear(new FlowLayout(FlowLayout.LEFT, 3, 0));
         for (int i = 0; i < links.length; i++) {
             int target = i;
-            JButton button = new JButton(PAGES[i]) {
+            JButton button = new JButton(t(PAGE_KEYS[i])) {
                 @Override
                 public Dimension getPreferredSize() {
                     Dimension size = super.getPreferredSize();
@@ -225,13 +235,75 @@ public class Dashboard extends JFrame {
             button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             button.addActionListener(e -> showPage(target));
             links[i] = button;
-            tabs.add(button);
         }
-        strip.add(tabs, BorderLayout.WEST);
-        JPanel right = clear(new GridBagLayout());
-        right.add(runMode);
-        strip.add(right, BorderLayout.EAST);
+        JPanel settings = row(8);
+        var languageOptions = new JComboBox<>(new String[]{t("settings.chinese"), t("settings.english")});
+        languageOptions.setName("console-language");
+        languageOptions.getAccessibleContext().setAccessibleName(t("settings.language"));
+        languageOptions.setSelectedIndex(ConsolePreferences.language().equals(Locale.ENGLISH) ? 1 : 0);
+        languageOptions.addActionListener(event -> {
+            var language = languageOptions.getSelectedIndex() == 0 ? Locale.SIMPLIFIED_CHINESE : Locale.ENGLISH;
+            if (ConsolePreferences.language().equals(language)) return;
+            ConsolePreferences.language(language);
+            rebuildAppearance();
+        });
+        var themeOptions = new JComboBox<>(new String[]{t("settings.system"), t("settings.dark"), t("settings.light")});
+        themeOptions.setName("console-theme");
+        themeOptions.getAccessibleContext().setAccessibleName(t("settings.theme"));
+        themeOptions.setSelectedIndex(ConsolePreferences.theme().ordinal());
+        themeOptions.addActionListener(event -> {
+            var theme = ConsolePreferences.Theme.values()[themeOptions.getSelectedIndex()];
+            if (ConsolePreferences.theme() == theme) return;
+            ConsolePreferences.theme(theme);
+            rebuildAppearance();
+        });
+        wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.manualSimulationMysql"));
+        settings.add(runMode);
+        settings.add(languageOptions);
+        settings.add(themeOptions);
+        strip.add(wrappingRow(links[0], links[1], links[2], links[3], settings), BorderLayout.CENTER);
         return strip;
+    }
+
+    private void checkSystemTheme() {
+        if (closed || replacing || detectingTheme || ConsolePreferences.theme() != ConsolePreferences.Theme.SYSTEM) return;
+        detectingTheme = true;
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return ConsolePreferences.detectSystemLight();
+            }
+
+            @Override
+            protected void done() {
+                detectingTheme = false;
+                if (closed || replacing || ConsolePreferences.theme() != ConsolePreferences.Theme.SYSTEM) return;
+                try {
+                    if (ConsolePreferences.updateSystemTheme(get())) rebuildAppearance();
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    if (ConsolePreferences.updateSystemTheme(false)) rebuildAppearance();
+                }
+            }
+        }.execute();
+    }
+
+    private void rebuildAppearance() {
+        if (replacing || closed) return;
+        try {
+            ConsoleStyle.install();
+        } catch (UnsupportedLookAndFeelException error) {
+            note(t("settings.applyFailed"), true);
+            return;
+        }
+        var replacement = new Dashboard(desk, page);
+        replacement.setBounds(getBounds());
+        replacement.setExtendedState(getExtendedState());
+        replacing = true;
+        replacement.setVisible(true);
+        dispose();
+        replacement.checkSystemTheme();
     }
 
     private void pageInsets() {
@@ -247,7 +319,7 @@ public class Dashboard extends JFrame {
             links[i].setSelected(i == index);
             links[i].setForeground(i == index ? TEAL : MUTED);
         }
-        pages.show(workspace, PAGES[index]);
+        pages.show(workspace, PAGE_KEYS[index]);
         if (index == 2) statistics.load();
         refresh();
     }
@@ -257,9 +329,9 @@ public class Dashboard extends JFrame {
      */
     void refresh() {
         if (closed) return;
-        clockCaption.setText(desk.usesSimulationTime() ? "仿真时间" : "北京时间");
+        clockCaption.setText(desk.usesSimulationTime() ? t("dashboard.simulationTime") : t("dashboard.beijingTime"));
         clock.setText(UiText.time(desk.now()));
-        runMode.setText(desk.isTrafficRunning() ? "自动车流运行中" : "手动仿真 · MySQL");
+        wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.manualSimulationMysql"));
         if (page == 3) simulation.refreshClock();
         if (refreshWorker != null) return;
         int requestedPage = page;
@@ -293,7 +365,7 @@ public class Dashboard extends JFrame {
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException error) {
-                    note("刷新失败 · " + error.getCause().getMessage(), true);
+                    note(t("dashboard.refreshFailed") + UiText.error(error.getCause()), true);
                 }
             }
         };
@@ -341,7 +413,7 @@ public class Dashboard extends JFrame {
         if (count == pending) return;
         pending = count;
         links[1].setIcon(count == 0 ? null : new AlertBadge(count));
-        links[1].getAccessibleContext().setAccessibleName("安保处置，" + count + " 条待处理");
+        links[1].getAccessibleContext().setAccessibleName(t("dashboard.security2") + count + t("dashboard.pending"));
     }
 
     private static class PageData {
@@ -355,7 +427,7 @@ public class Dashboard extends JFrame {
     }
 
     void note(String value, boolean error) {
-        status.setText(value);
+        wrapText(status, value);
         status.setVisible(!value.isBlank());
         status.setForeground(error ? CORAL : MUTED);
         status.setToolTipText(value);
@@ -383,10 +455,10 @@ public class Dashboard extends JFrame {
         public void paintIcon(Component c, Graphics graphics, int x, int y) {
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(new Color(0x513923));
+            g.setColor(color("badge.background"));
             g.fillRoundRect(x, y, getIconWidth(), 16, 4, 4);
             g.setFont(MONO.deriveFont(11f));
-            g.setColor(new Color(0xffd1a0));
+            g.setColor(color("badge.text"));
             String text = count > 99 ? "99+" : String.valueOf(count);
             g.drawString(text, x + (getIconWidth() - g.getFontMetrics().stringWidth(text)) / 2, y + 12);
             g.dispose();
@@ -426,7 +498,7 @@ public class Dashboard extends JFrame {
                     g.translate(48, 0);
                     g.scale(-1, 1);
                 }
-                g.setColor(new Color(0x58a5bb));
+                g.setColor(color("header.ornament"));
                 g.setStroke(new BasicStroke(1.2f));
                 Path2D wing = new Path2D.Float();
                 wing.moveTo(0, 10);

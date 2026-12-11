@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.SecurityIncident;
 
@@ -30,17 +32,17 @@ public class SecurityPanel extends JPanel {
     private final Dashboard owner;
     private final Incidents model = new Incidents();
     private final JTable table = new JTable(model);
-    private final JComboBox<String> filter = new JComboBox<>(new String[]{"待处理", "已处理", "全部告警"});
+    private final JComboBox<String> filter = new JComboBox<>(new String[]{t("securityPanel.pending"), t("securityPanel.processed"), t("securityPanel.allAlerts")});
     private final JLabel count = label("", 13, TEAL, true);
-    private final JLabel empty = label("当前队列暂无告警", 13, MUTED, false);
-    private final JLabel title = label("事件详情", 19, INK, true);
+    private final JLabel empty = label(t("securityPanel.noAlertsInThisQueue"), 13, MUTED, false);
+    private final JLabel title = label(t("securityPanel.incidentDetails"), 19, INK, true);
     private final JTextArea summary = new JTextArea(6, 20);
     private final JTextArea report = new JTextArea(2, 20);
-    private final JButton arrived = button("巡逻员到场", false);
-    private final JButton notified = button("已通知车主挪车", true);
-    private final JButton review = button("申请占用复核", false);
-    private final JButton uphold = button("确认违规", true);
-    private final JButton dismiss = button("免予罚款", false);
+    private final JButton arrived = button(t("securityPanel.patrolArrived"), false);
+    private final JButton notified = button(t("securityPanel.driverAskedToMove"), true);
+    private final JButton review = button(t("securityPanel.requestOccupancyReview"), false);
+    private final JButton uphold = button(t("securityPanel.confirmViolation"), true);
+    private final JButton dismiss = button(t("securityPanel.waiveFine"), false);
     private final Map<Long, String> drafts = new HashMap<>();
     private SecurityIncident selected;
     private boolean rebinding;
@@ -60,7 +62,7 @@ public class SecurityPanel extends JPanel {
         notified.addActionListener(e -> submitPatrol(PatrolMessage.Type.DRIVER_NOTIFIED));
         review.addActionListener(e -> {
             if (selected != null)
-                execute(() -> owner.desk.service.reportOccupancyUncertain(selected.id()), "已申请复核");
+                execute(() -> owner.desk.service.reportOccupancyUncertain(selected.id()), t("securityPanel.reviewRequested"));
         });
         uphold.addActionListener(e -> resolve(true));
         dismiss.addActionListener(e -> resolve(false));
@@ -71,16 +73,16 @@ public class SecurityPanel extends JPanel {
         JPanel panel = card(new BorderLayout(0, 12), 14);
         JPanel head = clear(new BorderLayout());
         JPanel heading = row(4);
-        heading.add(label("错停告警队列", 18, INK, true));
+        heading.add(label(t("securityPanel.wrongspaceAlerts"), 18, INK, true));
         heading.add(count);
         head.add(heading, BorderLayout.WEST);
         filter.setName("security-filter");
-        filter.getAccessibleContext().setAccessibleName("筛选告警办理状态");
+        filter.getAccessibleContext().setAccessibleName(t("securityPanel.filterAlertsByStatus"));
         head.add(filter, BorderLayout.EAST);
         panel.add(head, BorderLayout.NORTH);
         styleTable(table);
         table.setName("security-events");
-        table.getAccessibleContext().setAccessibleName("错停告警处理队列");
+        table.getAccessibleContext().setAccessibleName(t("securityPanel.wrongspaceAlertQueue"));
         table.setPreferredScrollableViewportSize(new Dimension(390, 245));
         panel.add(scroll(table));
         empty.setHorizontalAlignment(SwingConstants.CENTER);
@@ -97,7 +99,7 @@ public class SecurityPanel extends JPanel {
         summary.setBackground(PAPER);
         summary.setLineWrap(true);
         summary.setWrapStyleWord(true);
-        summary.getAccessibleContext().setAccessibleName("事件详情与巡查记录");
+        summary.getAccessibleContext().setAccessibleName(t("securityPanel.incidentAndPatrolDetails"));
         panel.add(scroll(summary));
         JPanel controls = clear(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
@@ -106,7 +108,7 @@ public class SecurityPanel extends JPanel {
         c.weightx = 1;
         c.fill = GridBagConstraints.HORIZONTAL;
         c.insets = new Insets(3, 0, 3, 0);
-        JLabel caption = label("巡查备注（选填）", 13, MUTED, false);
+        JLabel caption = label(t("securityPanel.patrolNotesOptional"), 13, MUTED, false);
         caption.setLabelFor(report);
         controls.add(caption, c);
         report.setName("patrol-report");
@@ -115,15 +117,10 @@ public class SecurityPanel extends JPanel {
         report.setWrapStyleWord(true);
         c.gridy++;
         controls.add(new JScrollPane(report), c);
-        JPanel patrol = row(4);
-        patrol.add(arrived);
-        patrol.add(notified);
+        JPanel patrol = wrappingRow(arrived, notified);
         c.gridy++;
         controls.add(patrol, c);
-        JPanel reviews = row(4);
-        reviews.add(review);
-        reviews.add(uphold);
-        reviews.add(dismiss);
+        JPanel reviews = wrappingRow(review, uphold, dismiss);
         c.gridy++;
         controls.add(reviews, c);
         panel.add(controls, BorderLayout.SOUTH);
@@ -164,7 +161,7 @@ public class SecurityPanel extends JPanel {
         } finally {
             rebinding = false;
         }
-        count.setText(visible.size() + " 条");
+        count.setText(visible.size() + t("securityPanel.alerts"));
         empty.setVisible(visible.isEmpty());
         updateInspector();
     }
@@ -197,8 +194,8 @@ public class SecurityPanel extends JPanel {
         uphold.setEnabled(manual);
         dismiss.setVisible(inReview);
         dismiss.setEnabled(manual);
-        title.setText(incident == null ? "事件详情" : "错停事件 #" + incident.id() + "   ·   " + UiText.incident(incident.status()));
-        String details = incident == null ? "车辆停入其他车位后，错停事件会出现在这里。" : details(incident);
+        title.setText(incident == null ? t("securityPanel.incidentDetails") : t("securityPanel.wrongspaceIncident") + incident.id() + "   ·   " + UiText.incident(incident.status()));
+        String details = incident == null ? t("securityPanel.aWrongspaceIncidentAppearsHereWhenA") : details(incident);
         if (!summary.getText().equals(details)) {
             summary.setText(details);
             summary.setCaretPosition(0);
@@ -207,19 +204,26 @@ public class SecurityPanel extends JPanel {
 
     private String details(SecurityIncident incident) {
         var assignment = incident.assignment();
-        StringBuilder result = new StringBuilder("车牌　").append(plate(incident))
-                .append("\n分配车位　").append(owner.desk.space(incident.assignedSpaceId()).code())
-                .append("　　实到车位　").append(owner.desk.space(incident.lastWrongSpaceId()).code())
-                .append("\n发现时间　").append(UiText.time(incident.detectedAt()))
-                .append("\n巡逻员　").append(assignment == null ? "等待派遣" : "#" + assignment.officerId());
-        if (incident.moveDeadline() != null) result.append("\n挪车期限　").append(UiText.time(incident.moveDeadline()));
-        if (incident.fine() != null) result.append("\n错停罚款　¥").append(incident.fine().amount().toPlainString());
+        StringBuilder result = new StringBuilder(t("securityPanel.plate")).append(plate(incident))
+                .append(t("securityPanel.assignedSpace")).append(owner.desk.space(incident.assignedSpaceId()).code())
+                .append(t("securityPanel.actualSpace")).append(owner.desk.space(incident.lastWrongSpaceId()).code())
+                .append(t("securityPanel.detectedAt")).append(UiText.time(incident.detectedAt()))
+                .append(t("securityPanel.patrolOfficer")).append(assignment == null ? t("securityPanel.awaitingDispatch") : "#" + assignment.officerId());
+        if (incident.moveDeadline() != null) result.append(t("securityPanel.moveDeadline")).append(UiText.time(incident.moveDeadline()));
+        if (incident.fine() != null) result.append(t("securityPanel.wrongspaceFine")).append(incident.fine().amount().toPlainString());
         for (var message : incident.messages()) {
-            result.append("\n").append(UiText.time(message.sentAt())).append("　")
-                    .append(message.type() == PatrolMessage.Type.ARRIVED ? "巡逻员到场" : "已通知车主");
-            if (!message.text().isBlank()) result.append("　").append(message.text());
+            result.append("\n").append(UiText.time(message.sentAt())).append(t("format.detailSeparator"))
+                    .append(message.type() == PatrolMessage.Type.ARRIVED ? t("securityPanel.patrolArrived") : t("securityPanel.driverNotified"));
+            if (!message.text().isBlank()) {
+                String text = switch (message.text()) {
+                    case "Simulated patrol arrived" -> t("patrol.simulatedArrival");
+                    case "Simulated driver notified" -> t("patrol.simulatedNotice");
+                    default -> message.text();
+                };
+                result.append(t("format.detailSeparator")).append(text);
+            }
         }
-        if (incident.closedAt() != null) result.append("\n结案时间　").append(UiText.time(incident.closedAt()));
+        if (incident.closedAt() != null) result.append(t("securityPanel.closedAt")).append(UiText.time(incident.closedAt()));
         return result.toString();
     }
 
@@ -235,16 +239,16 @@ public class SecurityPanel extends JPanel {
             owner.desk.service.reportPatrolMessage(id, message);
             drafts.remove(id);
             report.setText("");
-        }, "巡查回报已提交");
+        }, t("securityPanel.patrolReportSubmitted"));
     }
 
     private void resolve(boolean upholdFine) {
         if (selected == null) return;
         long id = selected.id();
-        String decision = upholdFine ? "确认违规并计入罚款" : "免予罚款";
-        if (JOptionPane.showConfirmDialog(this, "事件 #" + id + "　" + decision + "？", "占用复核",
+        String decision = upholdFine ? t("securityPanel.confirmViolationAndApplyFine") : t("securityPanel.waiveFine");
+        if (JOptionPane.showConfirmDialog(this, t("securityPanel.confirmReview", Long.toString(id), decision), t("securityPanel.occupancyReview"),
                 JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-            execute(() -> owner.desk.service.completeOccupancyReview(id, upholdFine, owner.desk.now()), "复核完成 · " + decision);
+            execute(() -> owner.desk.service.completeOccupancyReview(id, upholdFine, owner.desk.now()), t("securityPanel.reviewComplete") + decision);
         }
     }
 
@@ -255,7 +259,7 @@ public class SecurityPanel extends JPanel {
             owner.refresh();
             owner.note(confirmation, false);
         } catch (IllegalStateException | IllegalArgumentException e) {
-            owner.note("处置失败 · " + e.getMessage(), true);
+            owner.note(t("securityPanel.couldNotProcess") + UiText.error(e), true);
         }
     }
 
@@ -264,7 +268,7 @@ public class SecurityPanel extends JPanel {
      * repository and layout.
      */
     public class Incidents extends AbstractTableModel {
-        private static final String[] HEADERS = {"编号", "车牌", "实际车位", "办理状态"};
+        private final String[] HEADERS = {t("securityPanel.id"), t("securityPanel.plate2"), t("securityPanel.actualSpace2"), t("securityPanel.status")};
         private List<SecurityIncident> rows = List.of();
 
         public int getRowCount() {

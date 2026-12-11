@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.SecurityIncident;
@@ -81,13 +83,17 @@ public class OverviewData {
     }
 
     enum Status {
-        FREE("空闲"), RESERVED("已预留"), OCCUPIED("已停入"), WRONG("错停"),
-        OVERSTAY("超时停放"), DISABLED("已停用");
+        FREE("overviewData.available"), RESERVED("overviewData.reserved"), OCCUPIED("overviewData.parked"),
+        WRONG("overviewData.wrongSpace"), OVERSTAY("overviewData.overstay"), DISABLED("overviewData.disabled");
 
-        final String label;
+        private final String key;
 
-        Status(String label) {
-            this.label = label;
+        Status(String key) {
+            this.key = key;
+        }
+
+        String label() {
+            return t(key);
         }
     }
 
@@ -198,11 +204,11 @@ public class OverviewData {
 
     static String category(ParkingSpace space) {
         return switch (space.category()) {
-            case GENERAL_USE -> space.vehicleType() == VehicleType.MOTORCYCLE ? "摩托车" : "普通汽车";
-            case AIRPORT_EMPLOYEE -> "机场员工";
-            case AIRLINE_STAFF -> "航司人员";
-            case COMMERCIAL -> "商用车辆";
-            case LONG_TERM -> "长期停车";
+            case GENERAL_USE -> space.vehicleType() == VehicleType.MOTORCYCLE ? t("overviewData.motorcycle") : t("overviewData.car");
+            case AIRPORT_EMPLOYEE -> t("overviewData.airportEmployee");
+            case AIRLINE_STAFF -> t("overviewData.airlineStaff");
+            case COMMERCIAL -> t("overviewData.commercialVehicle");
+            case LONG_TERM -> t("overviewData.longStay");
         };
     }
 

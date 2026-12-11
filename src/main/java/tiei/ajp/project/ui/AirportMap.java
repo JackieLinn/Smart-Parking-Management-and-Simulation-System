@@ -7,6 +7,10 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.ConsoleStyle.color;
+
+import static tiei.ajp.project.ui.UiText.t;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.*;
@@ -18,7 +22,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import javax.swing.*;
-import javax.swing.plaf.basic.BasicGraphicsUtils;
 
 import static tiei.ajp.project.ui.AirportTerminal.HALL_STEP;
 
@@ -26,9 +29,6 @@ import static tiei.ajp.project.ui.AirportTerminal.HALL_STEP;
  * Places parking zones near the halls they serve, displays live occupancy, and reports the selected zone.
  */
 public class AirportMap extends JPanel {
-    private static final Color CYAN = new Color(0x68dfef), WARN = new Color(0xffc166),
-            DIVERT = new Color(0xff9380), MUTED = new Color(0x98afbe),
-            INK = new Color(0xe4f3fb), GRID = new Color(0x193246);
     private static final int BACK = 91, FRONT = 275, LOT = 201, ROW_PITCH = 278;
     private final List<List<Hit>> rows = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
@@ -45,8 +45,8 @@ public class AirportMap extends JPanel {
         terminal = new AirportTerminal(this.hallCodes);
         setName("airport-map");
         setOpaque(true);
-        setBackground(new Color(0x0c1b2a));
-        getAccessibleContext().setAccessibleName("机场布局示意");
+        setBackground(color("map.background"));
+        getAccessibleContext().setAccessibleName(t("airportMap.airportLayout"));
 
         // Align each zone with the average position of the halls it serves. Place overlapping zones in successive rows in configuration order.
         List<Hit> ordered = new ArrayList<>();
@@ -139,9 +139,9 @@ public class AirportMap extends JPanel {
         StringBuilder all = new StringBuilder();
         for (Hit hit : hits) {
             String status = state(hit.ratio);
-            String message = hit.zone + " 区，服务大厅 " + String.join("、", hit.halls) + "，占用率 "
-                    + rate(hit.ratio) + (status.isEmpty() ? "" : "，" + status)
-                    + (hit.zone.equals(selected) ? "，当前选中" : "");
+            String message = hit.zone + t("airportMap.zoneHalls") + String.join(t("format.listSeparator"), hit.halls) + t("airportMap.occupancy")
+                    + rate(hit.ratio) + (status.isEmpty() ? "" : t("format.separator") + status)
+                    + (hit.zone.equals(selected) ? t("airportMap.selected") : "");
             hit.getAccessibleContext().setAccessibleName(message);
             hit.setToolTipText(message);
             if (all.length() > 0)
@@ -196,7 +196,8 @@ public class AirportMap extends JPanel {
             Rectangle bounds = hit.footprint.getBounds();
             tx.transform(new Point2D.Double(hit.left + LOT / 2d, hit.rowY + (FRONT + BACK) / 2d), hit.anchor);
             int maxWidth = Math.max(54, bounds.width - 6);
-            int w = Math.min(maxWidth, Math.max(compact ? 66 : 78, metrics.stringWidth(hit.getText()) + 12));
+            int text = Math.max(metrics.stringWidth(hit.getText()), metrics.stringWidth(state(hit.ratio)));
+            int w = Math.min(maxWidth, Math.max(compact ? 66 : 78, text + 14));
             int h = state(hit.ratio).isEmpty() ? 39 : 54;
             hit.badge.setBounds((int) Math.round(hit.anchor.x - w / 2d), (int) Math.round(hit.anchor.y - h / 2d), w, h);
             hit.displaced = false;
@@ -261,9 +262,9 @@ public class AirportMap extends JPanel {
         Graphics2D g = (Graphics2D) graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setPaint(new GradientPaint(0, 0, new Color(0x102637), getWidth(), getHeight(), new Color(0x081723)));
+        g.setPaint(new GradientPaint(0, 0, color("map.gradientStart"), getWidth(), getHeight(), color("map.gradientEnd")));
         g.fillRect(0, 0, getWidth(), getHeight());
-        g.setColor(GRID);
+        g.setColor(color("map.grid"));
         for (int x = 18; x < getWidth(); x += 32)
             g.drawLine(x, 0, x, getHeight());
         for (int y = 18; y < getHeight(); y += 32)
@@ -296,7 +297,7 @@ public class AirportMap extends JPanel {
             Rectangle r = hit.badge;
             double x = Math.max(r.getMinX(), Math.min(hit.anchor.x, r.getMaxX()));
             double y = Math.max(r.getMinY(), Math.min(hit.anchor.y, r.getMaxY()));
-            g.setColor(new Color(0x7596a8));
+            g.setColor(color("map.compass"));
             g.draw(new Line2D.Double(hit.anchor.x, hit.anchor.y, x, y));
             g.fill(new Ellipse2D.Double(hit.anchor.x - 2, hit.anchor.y - 2, 4, 4));
         }
@@ -307,12 +308,12 @@ public class AirportMap extends JPanel {
     private static void drawDeck(Graphics2D site, List<Hit> row) {
         int left = row.get(0).left, right = row.get(row.size() - 1).left + LOT;
         int span = right - left, exit = left + span / 2 + 17;
-        site.setColor(new Color(0x071420));
+        site.setColor(color("map.ground"));
         site.fillRoundRect(left - 34, 59, span + 78, 262, 25, 25);
-        site.setColor(new Color(0x1b3648));
+        site.setColor(color("map.groundEdge"));
         site.fillRoundRect(left - 34, 53, span + 78, 260, 25, 25);
         for (int layer = 0; layer < 3; layer++) {
-            site.setColor(new Color(new int[]{0x405d73, 0x132634, 0x6a8697}[layer]));
+            site.setColor(color(switch (layer) { case 0 -> "map.layerTop"; case 1 -> "map.layerMiddle"; default -> "map.layerBottom"; }));
             site.setStroke(layer == 2
                     ? new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[]{7, 9}, 0)
                     : new BasicStroke(layer == 0 ? 14 : 11));
@@ -332,24 +333,24 @@ public class AirportMap extends JPanel {
         boolean compact = getWidth() < 490;
         int size = compact ? 12 : 14;
         String title = hit.getText();
-        FontMetrics metrics = g.getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, size));
         String status = state(hit.ratio);
-        g.setColor(new Color(0x0a1e2c));
+        g.setColor(color("map.marker"));
         g.fillRoundRect(x - w / 2, top, w, h, 4, 4);
-        g.setColor(hit.zone.equals(selected) || hit.isFocusOwner() ? CYAN : new Color(0x56798d));
+        g.setColor(hit.zone.equals(selected) || hit.isFocusOwner() ? color("map.focus") : color("map.markerEdge"));
         g.drawRoundRect(x - w / 2, top, w, h, 4, 4);
-        caption(g, BasicGraphicsUtils.getClippedString(this, metrics, title, w - 8), x, top + 10, size, INK);
-        caption(g, rate(hit.ratio), x, top + 28, compact ? 13 : 15, tint(hit.ratio));
+        caption(g, title, x, top + 10, size, w - 8, color("map.text"));
+        caption(g, rate(hit.ratio), x, top + 28, compact ? 13 : 15, w - 8, tint(hit.ratio));
         if (!status.isEmpty())
-            caption(g, status, x, top + 45, compact ? 10 : 11, tint(hit.ratio));
+            caption(g, status, x, top + 45, compact ? 10 : 11, w - 8, tint(hit.ratio));
     }
 
     private void lot(Graphics2D g, Hit hit) {
         int u = hit.left;
         boolean chosen = hit.zone.equals(selected), focus = hit.isFocusOwner();
-        g.setColor(new Color(chosen ? 0x194154 : hit.getModel().isRollover() ? 0x203f50 : 0x172f42));
+        g.setColor(chosen ? color("map.zoneSelected")
+                : hit.getModel().isRollover() ? color("map.zoneHover") : color("map.zone"));
         g.fillRoundRect(u, BACK, LOT, FRONT - BACK, 8, 8);
-        g.setColor(chosen || focus ? CYAN : new Color(0x5b7e90));
+        g.setColor(chosen || focus ? color("map.focus") : color("map.zoneEdge"));
         g.setStroke(new BasicStroke(chosen || focus ? 2.8f : 1.2f));
         g.drawRoundRect(u, BACK, LOT, FRONT - BACK, 8, 8);
         if (focus) {
@@ -358,7 +359,7 @@ public class AirportMap extends JPanel {
             g.drawRoundRect(u + 4, BACK + 4, LOT - 8, FRONT - BACK - 8, 5, 5);
         }
         g.setStroke(new BasicStroke(1));
-        g.setColor(new Color(chosen ? 0x6594a6 : 0x567b91));
+        g.setColor(chosen ? color("map.zoneTrimSelected") : color("map.zoneTrim"));
         for (int v : new int[]{107, 136, 217, 246})
             for (int run = 0; run < 2; run++) {
                 int x = u + 10 + run * 98;
@@ -366,7 +367,7 @@ public class AirportMap extends JPanel {
                 for (int n = 0; n <= 9; n++)
                     g.drawLine(x + n * 9, v, x + n * 9, v + 20);
             }
-        g.setColor(new Color(0x304b54));
+        g.setColor(color("map.zoneDivider"));
         for (int v : new int[]{163, 199})
             g.fillRoundRect(u + 8, v, LOT - 16, 6, 6, 6);
         g.setColor(tint(hit.ratio));
@@ -384,16 +385,16 @@ public class AirportMap extends JPanel {
     }
 
     private static String state(Double r) {
-        return r == null ? "无数据" : r.isNaN() ? "无数据" : r >= .9 ? "高占用" : r >= .8 ? "关注" : "";
+        return r == null ? t("airportMap.noData") : r.isNaN() ? t("airportMap.noData") : r >= .9 ? t("airportMap.highOccupancy") : r >= .8 ? t("airportMap.watch") : "";
     }
 
     static Color tint(Double r) {
-        return r == null || r.isNaN() ? MUTED : r >= .9 ? DIVERT : r >= .8 ? WARN : CYAN;
+        return r == null || r.isNaN() ? color("map.muted") : r >= .9 ? color("danger") : r >= .8 ? color("warning") : color("map.focus");
     }
 
-    private static void caption(Graphics2D g, String text, double x, double y, int size, Color color) {
+    private static void caption(Graphics2D g, String text, double x, double y, int size, int width, Color color) {
         g.setColor(color);
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, size));
+        ConsoleStyle.fitFont(g, new Font(Font.SANS_SERIF, Font.BOLD, size), text, width);
         FontMetrics fm = g.getFontMetrics();
         g.drawString(
                 text, (float) (x - fm.stringWidth(text) / 2d), (float) (y + (fm.getAscent() - fm.getDescent()) / 2d));
@@ -421,7 +422,7 @@ public class AirportMap extends JPanel {
                     .average().orElse((hallCodes.size() - 1) / 2d);
             left = (int) Math.max(0, Math.min((hallCodes.size() - 2) * HALL_STEP, Math.round((center - .5) * HALL_STEP)));
             setName("airport-zone-" + zone);
-            setText(zone + " 区");
+            setText(zone + t("airportMap.zone"));
             setBorderPainted(false);
             setOpaque(false);
             setContentAreaFilled(false);

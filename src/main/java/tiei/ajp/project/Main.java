@@ -14,19 +14,24 @@ import javax.swing.UnsupportedLookAndFeelException;
 
 import tiei.ajp.project.ui.ConsoleStyle;
 import tiei.ajp.project.ui.Dashboard;
+import tiei.ajp.project.ui.ConsolePreferences;
+import tiei.ajp.project.ui.UiText;
+
+import static tiei.ajp.project.ui.UiText.t;
 
 public class Main {
     public static void main(String[] args) {
         if (GraphicsEnvironment.isHeadless()) {
-            System.err.println("The parking console requires a graphical desktop.");
+            System.err.println(t("application.desktopRequired"));
             return;
         }
+        ConsolePreferences.loadSystemTheme();
         SwingUtilities.invokeLater(() -> {
             try {
                 ConsoleStyle.install();
                 Dashboard.open();
             } catch (RuntimeException | UnsupportedLookAndFeelException error) {
-                JOptionPane.showMessageDialog(null, error.getMessage(), "Unable to start the parking console",
+                JOptionPane.showMessageDialog(null, UiText.error(error), t("dashboard.unableToStartTheParkingConsole"),
                         JOptionPane.ERROR_MESSAGE);
             }
         });

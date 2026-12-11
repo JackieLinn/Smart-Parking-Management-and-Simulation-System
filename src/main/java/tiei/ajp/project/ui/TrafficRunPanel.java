@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingSession;
@@ -33,20 +35,28 @@ public class TrafficRunPanel extends JPanel {
     private final ParkingDesk desk;
     private final Runnable refreshConsole;
     private final Supplier<TrafficSettings> loadSettings;
-    private final JButton start = button("开始仿真", true);
-    private final JButton restart = button("重新开始", false);
-    private final JLabel state = label("尚未开始", 13, MUTED, false);
+    private final JButton start = button(t("trafficRunPanel.startSimulation"), true);
+    private final JButton restart = button(t("trafficRunPanel.startOver"), false);
+    private final JLabel state = label(t("trafficRunPanel.readyToStart"), 13, MUTED, false);
     private final JLabel time = mono("—", 13, INK);
     private final JLabel nextEvent = label("", 12, MUTED, false);
-    private final JLabel waitingCount = label("0 辆", 12, MUTED, false);
-    private final JLabel settledCount = label("0 笔", 12, MUTED, false);
-    private final ReadOnlyTable waitingRows = new ReadOnlyTable("车牌", "入口", "目的 Hall", "到达时间");
-    private final ReadOnlyTable settledRows = new ReadOnlyTable("车牌", "停车时长", "停车费", "罚款", "出口实付",
-            "自动扣款", "月结", "用户类别", "车型", "目的 Hall");
-    private volatile TrafficSimulation traffic;
-    private SwingWorker<Boolean, Void> worker;
-    private volatile long firstEntryId;
-    private volatile boolean closed;
+    private final JLabel waitingCount = label(t("trafficRunPanel.0Vehicles"), 12, MUTED, false);
+    private final JLabel settledCount = label(t("trafficRunPanel.0Payments"), 12, MUTED, false);
+    private final ReadOnlyTable waitingRows = new ReadOnlyTable(t("securityPanel.plate2"), t("trafficRunPanel.entryGate"), t("trafficRunPanel.destinationHall"), t("trafficRunPanel.arrivalTime"));
+    private final ReadOnlyTable settledRows = new ReadOnlyTable(t("securityPanel.plate2"), t("trafficRunPanel.parkingDuration"), t("trafficRunPanel.parkingFee"), t("trafficRunPanel.fines"), t("trafficRunPanel.paidAtExit"),
+            t("trafficRunPanel.automaticDebit"), t("trafficRunPanel.monthlyCharge"), t("trafficRunPanel.userType"), t("trafficRunPanel.vehicleType"), t("trafficRunPanel.destinationHall"));
+    private final RunState controls;
+
+    public static class RunState {
+        private volatile TrafficSimulation traffic;
+        private SwingWorker<Boolean, Void> worker;
+        private volatile long firstEntryId;
+        private volatile boolean closed;
+        private TrafficRunPanel view;
+        private String status = "trafficRunPanel.readyToStart";
+        private String tone = "muted";
+        private Object[] arguments = {};
+    }
 
     TrafficRunPanel(ParkingDesk desk, Runnable refreshConsole) {
         this(desk, refreshConsole, TrafficSettings::loadDefault);
@@ -57,42 +67,41 @@ public class TrafficRunPanel extends JPanel {
         this.desk = desk;
         this.refreshConsole = refreshConsole;
         this.loadSettings = loadSettings;
+        controls = desk.trafficState;
+        controls.view = this;
         setOpaque(false);
 
         JPanel header = card(new BorderLayout(12, 0), 12);
         start.setName("traffic-start");
-        if (desk.savedRun() != null) start.setText("继续上次仿真");
+        updateStartButtons();
+        renderState();
         start.addActionListener(event -> startTraffic(false));
         restart.setName("traffic-restart");
-        restart.setVisible(desk.savedRun() != null);
         restart.addActionListener(event -> {
-            if (JOptionPane.showConfirmDialog(this, "结束上次仿真并从空场开始？旧记录仍可查询。",
-                    "重新开始", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+            if (JOptionPane.showConfirmDialog(this, t("trafficRunPanel.endThePreviousSimulationAndStartWith"),
+                    t("trafficRunPanel.startOver"), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
                 startTraffic(true);
             }
         });
         state.setName("traffic-status");
         time.setName("traffic-clock");
-        JPanel summary = row(8);
-        summary.add(state);
-        JLabel timeLabel = label("仿真时间", 12, MUTED, false);
+
+        JLabel timeLabel = label(t("dashboard.simulationTime"), 12, MUTED, false);
         timeLabel.setLabelFor(time);
-        summary.add(timeLabel);
-        summary.add(time);
+        JPanel summary = wrappingRow(state, timeLabel, time);
         nextEvent.setVisible(false);
         JPanel timing = new JPanel(new BorderLayout());
         timing.setOpaque(false);
         timing.add(summary, BorderLayout.NORTH);
         timing.add(nextEvent, BorderLayout.SOUTH);
-        header.add(label("自动车流", 18, INK, true), BorderLayout.WEST);
         header.add(timing, BorderLayout.CENTER);
         JPanel actions = row(8);
         actions.add(restart);
         actions.add(start);
-        header.add(actions, BorderLayout.EAST);
+        header.add(wrappingRow(label(t("trafficRunPanel.automaticTraffic"), 18, INK, true), actions), BorderLayout.NORTH);
         add(header, BorderLayout.NORTH);
-        JPanel waiting = tablePanel("入口等待", waitingCount, "traffic-waiting", waitingRows, 360);
-        JPanel settled = tablePanel("已结算行程", settledCount, "traffic-settled", settledRows, 540);
+        JPanel waiting = tablePanel(t("trafficRunPanel.entryQueue"), waitingCount, "traffic-waiting", waitingRows, 360);
+        JPanel settled = tablePanel(t("trafficRunPanel.settledVisits"), settledCount, "traffic-settled", settledRows, 540);
         add(responsiveColumns(waiting, settled, 850, .34, 12), BorderLayout.CENTER);
     }
 
@@ -112,19 +121,19 @@ public class TrafficRunPanel extends JPanel {
     }
 
     void startTraffic(boolean startOver) {
-        if (worker != null || closed || desk.recoveryRequired()) {
+        if (controls.worker != null || controls.closed || desk.recoveryRequired()) {
             return;
         }
         desk.prepareTrafficStart();
         start.setEnabled(false);
         restart.setEnabled(false);
-        showState("正在准备仿真…", TEAL);
-        worker = new SwingWorker<>() {
+        showState("trafficRunPanel.preparingSimulation", "accent");
+        controls.worker = new SwingWorker<>() {
             @Override
             protected Boolean doInBackground() throws InterruptedException {
                 var saved = desk.savedRun();
                 if (startOver && saved == null) {
-                    throw new IllegalStateException("没有可重新开始的未完成仿真。");
+                    throw new IllegalStateException(t("trafficRunPanel.thereIsNoUnfinishedSimulationToRestart"));
                 }
                 List<EntryQueueRequest> priorEntries;
                 synchronized (desk.service) {
@@ -132,7 +141,7 @@ public class TrafficRunPanel extends JPanel {
                     if (saved == null && (desk.service.parkingSessions().stream()
                             .anyMatch(session -> session.status() != ParkingSession.Status.EXITED)
                             || priorEntries.stream().anyMatch(EntryQueueRequest::waiting))) {
-                        throw new IllegalStateException("请先完成现有行程，再开始自动仿真。");
+                        throw new IllegalStateException(t("trafficRunPanel.completeTheActiveVisitsBeforeStartingAutomatic"));
                     }
                 }
                 TrafficSettings settings = saved == null || startOver ? loadSettings.get()
@@ -140,19 +149,20 @@ public class TrafficRunPanel extends JPanel {
                 desk.prepareTrafficClock(settings);
                 var run = new TrafficSimulation(desk.service.parkingLayout(), desk.service, desk.nextTrafficStart(),
                         settings, desk.simulationClock, desk.devices, startOver ? null : saved, startOver ? saved : null);
-                firstEntryId = desk.service.database() != null || priorEntries.isEmpty() ? 1 : priorEntries.getLast().id() + 1;
-                traffic = run;
+                controls.firstEntryId = desk.service.database() != null || priorEntries.isEmpty() ? 1 : priorEntries.getLast().id() + 1;
+                controls.traffic = run;
                 desk.startTraffic(run);
                 desk.clearSavedRun();
-                if (closed) {
+                if (controls.closed) {
                     run.requestStop();
                     return false;
                 }
                 SwingUtilities.invokeLater(() -> {
-                    if (!closed && worker == this) {
-                        restart.setVisible(false);
-                        if (startOver) showRows(new Rows(run, List.of(), List.of()));
-                        showState("运行中（" + run.timeScale() + " 倍）", TEAL);
+                    if (!controls.closed && controls.worker == this) {
+                        var view = controls.view;
+                        view.updateStartButtons();
+                        if (startOver) view.showRows(new Rows(run, List.of(), List.of()));
+                        view.showState("trafficRunPanel.running", "accent", Integer.toString(run.timeScale()));
                     }
                 });
                 try {
@@ -165,48 +175,54 @@ public class TrafficRunPanel extends JPanel {
 
             @Override
             protected void done() {
-                if (!closed) {
-                    finishTraffic(this);
+                if (!controls.closed) {
+                    controls.view.finishTraffic(this);
                 } else {
                     desk.close();
                 }
             }
         };
-        worker.execute();
+        controls.worker.execute();
         refreshConsole.run();
     }
 
     private void finishTraffic(SwingWorker<Boolean, Void> completed) {
         desk.finishTraffic();
-        worker = null;
-        start.setEnabled(!desk.recoveryRequired());
-        restart.setEnabled(!desk.recoveryRequired());
-        restart.setVisible(desk.savedRun() != null);
-        start.setText(desk.savedRun() != null ? "继续上次仿真" : traffic == null ? "开始仿真" : "开始新一轮");
+        controls.worker = null;
+        updateStartButtons();
         try {
             if (completed.get()) {
-                showState("本轮仿真已完成", GREEN);
+                showState("trafficRunPanel.simulationComplete", "success");
             } else {
-                showState("仿真结束，仍有车辆等待空位", AMBER);
+                showState("trafficRunPanel.simulationEndedWithVehiclesStillWaitingFor", "warning");
             }
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            showState("仿真已中断", CORAL);
+            showState("trafficRunPanel.simulationInterrupted", "danger");
         } catch (ExecutionException error) {
             if (desk.recoveryRequired()) {
-                showState("仿真停止，请重启程序并继续上次仿真", CORAL);
-                state.setToolTipText(error.getCause().getMessage());
+                showState("trafficRunPanel.simulationStoppedReopenTheConsoleAndResume", "danger");
             } else {
-                showState("仿真停止：" + error.getCause().getMessage(), CORAL);
+                showState("trafficRunPanel.stopReason", "danger", UiText.error(error.getCause()));
             }
         }
         refreshConsole.run();
     }
 
+    private void updateStartButtons() {
+        boolean enabled = controls.worker == null && !desk.recoveryRequired();
+        boolean saved = desk.savedRun() != null;
+        start.setEnabled(enabled);
+        restart.setEnabled(enabled);
+        restart.setVisible(saved);
+        start.setText(saved ? t("trafficRunPanel.resumeLastRun") : controls.traffic == null
+                ? t("trafficRunPanel.startSimulation") : t("trafficRunPanel.startNewRun"));
+    }
+
     void close() {
-        closed = true;
-        if (worker != null) {
-            var run = traffic;
+        controls.closed = true;
+        if (controls.worker != null) {
+            var run = controls.traffic;
             if (run != null) run.requestStop();
         } else {
             desk.close();
@@ -218,12 +234,12 @@ public class TrafficRunPanel extends JPanel {
     }
 
     void refreshClock() {
-        var run = traffic;
+        var run = controls.traffic;
         if (run == null) return;
-        if (run.isSaving()) showState("正在提交剩余仿真数据…", TEAL);
+        if (run.isSaving()) showState("trafficRunPanel.savingRemainingSimulationData", "accent");
         time.setText(UiText.time(run.playbackTime()));
         Instant nextAt = run.nextEventTime();
-        nextEvent.setText(nextAt == null ? "" : "下一事件预计 " + UiText.time(nextAt));
+        nextEvent.setText(nextAt == null ? "" : t("trafficRunPanel.nextEventAt") + UiText.time(nextAt));
         nextEvent.setVisible(nextAt != null);
     }
 
@@ -240,12 +256,12 @@ public class TrafficRunPanel extends JPanel {
     }
 
     Rows readRows() {
-        var run = traffic;
+        var run = controls.traffic;
         if (run == null) return new Rows(null, List.of(), List.of());
         Map<Long, ParkingSession> byId = new HashMap<>();
         desk.service.parkingSessions().forEach(session -> byId.put(session.id(), session));
         List<EntryQueueRequest> entries = desk.service.entryQueueRequests().stream()
-                .filter(entry -> entry.id() >= firstEntryId).toList();
+                .filter(entry -> entry.id() >= controls.firstEntryId).toList();
         var waiting = entries.stream().filter(EntryQueueRequest::waiting)
                 .map(entry -> List.of(entry.request().licensePlate(), entry.gateCode(),
                         java.util.Objects.toString(entry.request().destinationHallCode(), "—"), UiText.time(entry.requestedAt()))).toList();
@@ -258,20 +274,20 @@ public class TrafficRunPanel extends JPanel {
 
     void showRows(Rows data) {
         refreshClock();
-        if (data.run != traffic) return;
+        if (data.run != controls.traffic) return;
         waitingRows.update(data.waiting);
         settledRows.update(data.settled);
-        waitingCount.setText(waitingRows.getRowCount() + " 辆");
-        settledCount.setText(settledRows.getRowCount() + " 笔");
+        waitingCount.setText(waitingRows.getRowCount() + t("simulationPanel.vehicles"));
+        settledCount.setText(settledRows.getRowCount() + t("trafficRunPanel.payments"));
     }
 
     private static List<String> settledVisit(ParkingSession session) {
         ParkingCharge charge = session.settledCharge();
         long minutes = charge.duration().toMinutes();
-        return List.of(session.plate(), (minutes / 60) + " 小时 " + (minutes % 60) + " 分钟",
+        return List.of(session.plate(), (minutes / 60) + t("trafficRunPanel.h") + (minutes % 60) + t("overview.min"),
                 amount(charge.parkingFee()), amount(charge.penaltyTotal()), amount(charge.electronicPaymentAtExit()),
                 amount(charge.automaticDebitAtExit()), amount(charge.monthlyParkingFee()),
-                session.userType().name(), session.request().vehicleType().name(),
+                UiText.value("user", session.userType()), UiText.value("vehicle", session.request().vehicleType()),
                 java.util.Objects.toString(session.request().destinationHallCode(), "—"));
     }
 
@@ -279,9 +295,17 @@ public class TrafficRunPanel extends JPanel {
         return "¥" + value.setScale(2).toPlainString();
     }
 
-    private void showState(String message, Color color) {
+    private void showState(String key, String tone, Object... arguments) {
+        controls.status = key;
+        controls.tone = tone;
+        controls.arguments = arguments;
+        renderState();
+    }
+
+    private void renderState() {
+        String message = t(controls.status, controls.arguments);
         state.setText(message);
-        state.setForeground(color);
+        state.setForeground(color(controls.tone));
         state.setToolTipText(message);
     }
 

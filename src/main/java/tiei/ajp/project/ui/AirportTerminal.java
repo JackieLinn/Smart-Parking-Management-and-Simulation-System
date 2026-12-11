@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.ConsoleStyle.color;
+
 import java.awt.*;
 import java.awt.geom.*;
 import java.util.ArrayList;
@@ -20,8 +22,6 @@ import java.util.List;
 public class AirportTerminal {
     static final int HEIGHT = 32;
     static final int HALL_STEP = 112;
-    private static final Color OUTLINE = new Color(0x7896a8), GLASS = new Color(0x172f41),
-            MULLION = new Color(0x718d9c), HIGHLIGHT = new Color(0x68dfef);
     private final List<Building> buildings = new ArrayList<>();
     private final List<String> hallCodes;
 
@@ -52,9 +52,9 @@ public class AirportTerminal {
         void paint(Graphics2D g) {
             g.setColor(color);
             g.fill(facade);
-            g.setColor(GLASS);
+            g.setColor(color("terminal.glass"));
             g.fill(windows);
-            g.setColor(MULLION);
+            g.setColor(color("terminal.mullion"));
             g.setStroke(new BasicStroke(.7f));
             g.draw(dividers);
         }
@@ -87,16 +87,17 @@ public class AirportTerminal {
         void paint(Graphics2D g, boolean selected, boolean roofVisible) {
             for (Wall wall : walls) wall.paint(g);
             if (!roofVisible) return;
-            g.setColor(new Color(hall.isEmpty() ? 0x335467 : selected ? 0x37667a : 0x486679));
+            g.setColor(hall.isEmpty() ? color("terminal.roofEmpty")
+                    : selected ? color("terminal.roofSelected") : color("terminal.roof"));
             g.fill(roof);
-            g.setColor(new Color(0x56788a));
+            g.setColor(color("terminal.roofEdge"));
             g.setStroke(new BasicStroke(.7f));
             g.draw(seams);
-            g.setColor(selected ? HIGHLIGHT : OUTLINE);
+            g.setColor(selected ? color("map.focus") : color("terminal.outline"));
             g.setStroke(new BasicStroke(1));
             g.draw(roof);
             if (!hall.isEmpty()) {
-                g.setColor(selected ? HIGHLIGHT : new Color(0xe4f3fb));
+                g.setColor(selected ? color("map.focus") : color("map.text"));
                 g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
                 FontMetrics fm = g.getFontMetrics();
                 g.drawString(hall, (float) (label.getX() - fm.stringWidth(hall) / 2d),
@@ -144,18 +145,18 @@ public class AirportTerminal {
         List<Wall> walls = new ArrayList<>(2);
         if (Math.abs(sideX) > 1e-8) {
             int fx = sideX > 0 ? x + w : x;
-            walls.add(wall(ground, fx, y, fx, y + d, roofX, roofY, d, sideX > 0 ? 0x304859 : 0x263f50));
+            walls.add(wall(ground, fx, y, fx, y + d, roofX, roofY, d, sideX > 0 ? color("terminal.wallEast") : color("terminal.wallWest")));
         }
         if (Math.abs(sideY) > 1e-8) {
             int fy = sideY > 0 ? y + d : y;
-            walls.add(wall(ground, x, fy, x + w, fy, roofX, roofY, w, sideY > 0 ? 0x425d6c : 0x365264));
+            walls.add(wall(ground, x, fy, x + w, fy, roofX, roofY, w, sideY > 0 ? color("terminal.wallSouth") : color("terminal.wallNorth")));
         }
         Point2D label = roofPlane.transform(new Point2D.Double(x + w / 2d, y + d / 2d), null);
         return new Building(hall, roof, roofPlane.createTransformedShape(seams), label, walls);
     }
 
     private static Wall wall(AffineTransform ground, int x1, int y1, int x2, int y2,
-                             double roofX, double roofY, int length, int color) {
+                             double roofX, double roofY, int length, Color color) {
         Point2D a = ground.transform(new Point2D.Double(x1, y1), null);
         Point2D b = ground.transform(new Point2D.Double(x2, y2), null);
         // Transform the facade from local coordinates measured in units of its width and height.
@@ -166,7 +167,7 @@ public class AirportTerminal {
             frames.moveTo((double) u / length, .23);
             frames.lineTo((double) u / length, .76);
         }
-        return new Wall(face.createTransformedShape(new Rectangle2D.Double(0, 0, 1, 1)), new Color(color),
+        return new Wall(face.createTransformedShape(new Rectangle2D.Double(0, 0, 1, 1)), color,
                 face.createTransformedShape(new Rectangle2D.Double(.025, .23, .95, .53)), face.createTransformedShape(frames));
     }
 
@@ -192,11 +193,11 @@ public class AirportTerminal {
      * @param g the graphics context in ground coordinates
      */
     void drawApron(Graphics2D g) {
-        g.setColor(new Color(0x203949));
+        g.setColor(color("terminal.base"));
         g.fillRect(-9, -64, apronWidth(), 127);
-        g.setColor(new Color(0x365163));
+        g.setColor(color("terminal.baseTrim"));
         for (int y = 14; y <= 57; y += 9) g.drawLine(-7, y, apronWidth() - 18, y);
-        g.setColor(new Color(0x89a8b4));
+        g.setColor(color("terminal.baseEdge"));
         for (int i = 0; i < hallCodes.size(); i++)
             for (int n = 0; n < 6; n++)
                 g.drawLine(30 + i * HALL_STEP + n * 2, 67, 30 + i * HALL_STEP + n * 2, 76);

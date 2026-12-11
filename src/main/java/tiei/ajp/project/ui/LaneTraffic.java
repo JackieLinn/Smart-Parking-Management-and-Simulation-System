@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -61,6 +63,22 @@ public class LaneTraffic {
         int total, free, inbound, delayed;
     }
 
+    public enum Pressure {
+        CONGESTED("laneTraffic.possibleCongestion"),
+        BUSY("laneTraffic.heavyArrivals"),
+        NORMAL("laneTraffic.normal");
+
+        private final String key;
+
+        Pressure(String key) {
+            this.key = key;
+        }
+
+        String label() {
+            return t(key);
+        }
+    }
+
     static List<LaneTraffic> summarize(List<Space> spaces, Instant at) {
         Map<String, Counts> lanes = new HashMap<>();
         Instant cutoff = at.minus(LONG_APPROACH);
@@ -88,9 +106,9 @@ public class LaneTraffic {
         }
     }
 
-    String pressure() {
-        if (inbound >= 2 && delayed >= 1) return "可能拥堵";
-        return inbound >= 3 ? "集中到达" : "正常";
+    Pressure pressure() {
+        if (inbound >= 2 && delayed >= 1) return Pressure.CONGESTED;
+        return inbound >= 3 ? Pressure.BUSY : Pressure.NORMAL;
     }
 
     @Override

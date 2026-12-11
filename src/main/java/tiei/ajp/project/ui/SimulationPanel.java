@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import tiei.ajp.project.model.ParkingRequest;
 import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingSession;
@@ -35,19 +37,19 @@ public class SimulationPanel extends JPanel {
     private final Sessions model = new Sessions();
     private final JTable table = new JTable(model);
     private final JLabel count = label("", 13, TEAL, true);
-    private final JLabel selection = label("尚无进行中的行程", 14, INK, true);
-    private final JButton advance = button("确认入场", true);
-    private final JButton returnToSpace = button("返回分配车位", false);
-    private final JButton otherSpace = button("停到其他车位…", false);
-    private final JButton reserve = button("分配车位", true);
+    private final JLabel selection = label(t("simulationPanel.noActiveVisits"), 14, INK, true);
+    private final JButton advance = button(t("simulationPanel.confirmEntry"), true);
+    private final JButton returnToSpace = button(t("simulationPanel.returnToAssignedSpace"), false);
+    private final JButton otherSpace = button(t("simulationPanel.parkInAnotherSpace"), false);
+    private final JButton reserve = button(t("simulationPanel.assignSpace"), true);
     private final JTextField plate = new JTextField(12);
-    private final JComboBox<String> vehicle = new JComboBox<>(new String[]{"汽车", "摩托车", "大型车辆"});
-    private final JComboBox<String> account = new JComboBox<>(new String[]{"临时用户", "订阅用户", "机场员工", "航司员工", "运输运营商"});
+    private final JComboBox<String> vehicle = new JComboBox<>(new String[]{t("simulationPanel.car"), t("overviewData.motorcycle"), t("simulationPanel.largeVehicle")});
+    private final JComboBox<String> account = new JComboBox<>(new String[]{t("simulationPanel.occasionalUser"), t("simulationPanel.subscriber"), t("overviewData.airportEmployee"), t("simulationPanel.airlineStaff"), t("simulationPanel.transportOperator")});
     private final JSpinner accountId = new JSpinner(new SpinnerNumberModel(1, 1, Integer.MAX_VALUE, 1));
     private final JSpinner stay = new JSpinner(new SpinnerNumberModel(60, 1, Integer.MAX_VALUE, 1));
-    private final JCheckBox charging = new JCheckBox("需要充电");
-    private final JCheckBox accessible = new JCheckBox("需要无障碍车位");
-    private final JCheckBox permit = new JCheckBox("已核验无障碍许可");
+    private final JCheckBox charging = new JCheckBox(t("simulationPanel.chargingRequired"));
+    private final JCheckBox accessible = new JCheckBox(t("simulationPanel.accessibleSpaceRequired"));
+    private final JCheckBox permit = new JCheckBox(t("simulationPanel.accessibilityPermitVerified"));
 
     SimulationPanel(Dashboard owner) {
         super(new BorderLayout());
@@ -67,40 +69,36 @@ public class SimulationPanel extends JPanel {
             if (session != null) park(session, session.spaceId());
         });
         otherSpace.addActionListener(e -> chooseObservedSpace());
-        refresh();
+        updateActions();
     }
 
     private JPanel records() {
         JPanel panel = card(new BorderLayout(0, 12), 14);
         JPanel header = clear(new BorderLayout());
-        header.add(label("在办行程", 18, INK, true), BorderLayout.WEST);
+        header.add(label(t("simulationPanel.activeVisits"), 18, INK, true), BorderLayout.WEST);
         header.add(count, BorderLayout.EAST);
         panel.add(header, BorderLayout.NORTH);
         styleTable(table);
         table.setName("simulation-visits");
-        table.getAccessibleContext().setAccessibleName("在办停车行程");
+        table.getAccessibleContext().setAccessibleName(t("simulationPanel.activeParkingVisits"));
         table.setPreferredScrollableViewportSize(new Dimension(430, 252));
         panel.add(scroll(table));
         JPanel footer = clear(new BorderLayout(0, 6));
         footer.add(selection, BorderLayout.NORTH);
-        JPanel actions = row(4);
-        actions.add(advance);
-        actions.add(returnToSpace);
-        actions.add(otherSpace);
-        footer.add(actions);
+        footer.add(wrappingRow(advance, returnToSpace, otherSpace));
         panel.add(footer, BorderLayout.SOUTH);
         return panel;
     }
 
     private JPanel reservation() {
         JPanel panel = card(new BorderLayout(0, 8), 14);
-        panel.add(label("车辆预约", 18, INK, true), BorderLayout.NORTH);
+        panel.add(label(t("simulationPanel.vehicleReservation"), 18, INK, true), BorderLayout.NORTH);
         JPanel fields = clear(new GridBagLayout());
-        field(fields, "车牌号码", plate, 0);
-        field(fields, "车辆类型", vehicle, 1);
-        field(fields, "用户类型", account, 2);
-        field(fields, "仿真账户编号", accountId, 3);
-        field(fields, "预计停留（分钟）", stay, 4);
+        field(fields, t("simulationPanel.licensePlate"), plate, 0);
+        field(fields, t("simulationPanel.vehicleType"), vehicle, 1);
+        field(fields, t("simulationPanel.userType"), account, 2);
+        field(fields, t("simulationPanel.simulationAccountId"), accountId, 3);
+        field(fields, t("simulationPanel.expectedStayMinutes"), stay, 4);
         accountId.setEnabled(false);
         account.addActionListener(e -> accountId.setEnabled(account.getSelectedIndex() != 0));
         permit.setEnabled(false);
@@ -112,7 +110,7 @@ public class SimulationPanel extends JPanel {
         needs.add(charging);
         needs.add(accessible);
         needs.add(permit);
-        field(fields, "车位设施", needs, 5);
+        field(fields, t("simulationPanel.spaceFeatures"), needs, 5);
         reserve.addActionListener(e -> reserve());
         plate.addActionListener(e -> reserve());
         field(fields, "", reserve, 6);
@@ -178,7 +176,7 @@ public class SimulationPanel extends JPanel {
         } else if (!active.isEmpty()) {
             model.fireTableRowsUpdated(0, active.size() - 1);
         }
-        count.setText(active.size() + " 辆");
+        count.setText(active.size() + t("simulationPanel.vehicles"));
         updateActions();
     }
 
@@ -201,21 +199,21 @@ public class SimulationPanel extends JPanel {
         returnToSpace.setVisible(session != null && session.status() == ParkingSession.Status.LEFT_SPACE);
         otherSpace.setVisible(session != null && (session.status() == ParkingSession.Status.ENTERED
                 || session.status() == ParkingSession.Status.LEFT_SPACE));
-        selection.setText(session == null ? "尚无进行中的行程" : session.plate() + "   ·   " + UiText.phase(session.status()));
-        advance.setText(session == null ? "确认入场" : switch (session.status()) {
-            case RESERVED -> "确认入场";
-            case ENTERED -> "停入分配车位";
-            case PARKED -> "确认离开车位";
-            case LEFT_SPACE -> "抵达出口";
-            case AT_EXIT -> "确认结算";
-            case PAID, EXITED -> "确认离场";
+        selection.setText(session == null ? t("simulationPanel.noActiveVisits") : session.plate() + "   ·   " + UiText.phase(session.status()));
+        advance.setText(session == null ? t("simulationPanel.confirmEntry") : switch (session.status()) {
+            case RESERVED -> t("simulationPanel.confirmEntry");
+            case ENTERED -> t("simulationPanel.parkInAssignedSpace");
+            case PARKED -> t("simulationPanel.confirmSpaceDeparture");
+            case LEFT_SPACE -> t("simulationPanel.reachExit");
+            case AT_EXIT -> t("simulationPanel.confirmSettlement");
+            case PAID, EXITED -> t("simulationPanel.confirmExit");
         });
     }
 
     private void reserve() {
         if (!owner.desk.allowsManualActions()) return;
         if (plate.getText().isBlank()) {
-            owner.note("请填写车牌号码。", true);
+            owner.note(t("simulationPanel.enterALicensePlate"), true);
             plate.requestFocusInWindow();
             return;
         }
@@ -235,17 +233,17 @@ public class SimulationPanel extends JPanel {
                 default -> UserType.OCCASIONAL;
             };
             long id = ((Number) accountId.getValue()).longValue();
-            ParkingUser user = userType == UserType.OCCASIONAL ? null : new ParkingUser(id, "仿真账户 " + id, userType);
+            ParkingUser user = userType == UserType.OCCASIONAL ? null : new ParkingUser(id, t("simulationPanel.simulationAccount") + id, userType);
             ParkingRequest request = new ParkingRequest(plate.getText(), type, Duration.ofMinutes((Integer) stay.getValue()),
                     charging.isSelected(), accessible.isSelected(), permit.isSelected());
             pendingSelection = owner.desk.service.reserveSpaceForRequest(request, user, owner.desk.now());
             plate.setText("");
             owner.refresh();
-            owner.note(request.licensePlate() + " 已分配车位。", false);
+            owner.note(request.licensePlate() + t("simulationPanel.allocatedASpace"), false);
         } catch (ParseException ex) {
-            owner.note("请检查输入的账户编号或停留时长。", true);
+            owner.note(t("simulationPanel.checkTheAccountIdAndExpectedStay"), true);
         } catch (IllegalStateException | IllegalArgumentException ex) {
-            owner.note("分配失败 · " + ex.getMessage(), true);
+            owner.note(t("simulationPanel.couldNotAllocateASpace") + UiText.error(ex), true);
         }
     }
 
@@ -256,16 +254,16 @@ public class SimulationPanel extends JPanel {
         if (s.status() == ParkingSession.Status.AT_EXIT) {
             ParkingCharge charge = owner.desk.service.exitCharge(s.id());
             StringBuilder bill = new StringBuilder(s.plate())
-                    .append("\n停车时长 ").append(charge.duration().toMinutes()).append(" 分钟")
-                    .append("\n基础停车费 ¥").append(charge.baseParkingFee().toPlainString())
-                    .append("\n优惠后停车费 ¥").append(charge.parkingFee().toPlainString());
-            charge.penalties().forEach(penalty -> bill.append("\n").append(penalty.type())
+                    .append(t("simulationPanel.parkingDuration")).append(charge.duration().toMinutes()).append(t("overview.min"))
+                    .append(t("simulationPanel.baseFee")).append(charge.baseParkingFee().toPlainString())
+                    .append(t("simulationPanel.discountedFee")).append(charge.parkingFee().toPlainString());
+            charge.penalties().forEach(penalty -> bill.append("\n").append(UiText.value("penalty", penalty.type()))
                     .append(" ¥").append(penalty.amount().toPlainString()));
-            bill.append("\n出口实付 ¥").append(charge.electronicPaymentAtExit().toPlainString())
-                    .append("\n自动扣款 ¥").append(charge.automaticDebitAtExit().toPlainString())
-                    .append("\n月结停车费 ¥").append(charge.monthlyParkingFee().toPlainString())
-                    .append("\n\n确认本次结算？");
-            if (JOptionPane.showConfirmDialog(this, bill, "出口结算", JOptionPane.OK_CANCEL_OPTION)
+            bill.append(t("simulationPanel.paidAtExit")).append(charge.electronicPaymentAtExit().toPlainString())
+                    .append(t("simulationPanel.automaticDebit")).append(charge.automaticDebitAtExit().toPlainString())
+                    .append(t("simulationPanel.monthlyCharge")).append(charge.monthlyParkingFee().toPlainString())
+                    .append(t("simulationPanel.confirmThisSettlement"));
+            if (JOptionPane.showConfirmDialog(this, bill, t("simulationPanel.exitSettlement"), JOptionPane.OK_CANCEL_OPTION)
                     != JOptionPane.OK_OPTION) return;
         }
         var at = owner.desk.now();
@@ -284,7 +282,7 @@ public class SimulationPanel extends JPanel {
             owner.refresh();
             owner.note(s.plate() + " · " + UiText.phase(owner.desk.service.findSession(s.id()).status()), false);
         } catch (IllegalArgumentException | IllegalStateException ex) {
-            owner.note("操作失败 · " + ex.getMessage(), true);
+            owner.note(t("simulationPanel.actionFailed") + UiText.error(ex), true);
         }
     }
 
@@ -297,14 +295,14 @@ public class SimulationPanel extends JPanel {
         if (s == null) return;
         var example = owner.desk.spaces.stream().filter(space -> space.id() != s.spaceId()).findFirst();
         if (example.isEmpty()) {
-            owner.note("当前布局只有一个车位。", true);
+            owner.note(t("simulationPanel.theCurrentLayoutHasOnlyOneSpace"), true);
             return;
         }
-        String code = (String) JOptionPane.showInputDialog(this, "输入实际停入的车位编号",
-                "车辆停入", JOptionPane.PLAIN_MESSAGE, null, null, example.get().code());
+        String code = (String) JOptionPane.showInputDialog(this, t("simulationPanel.enterTheActualParkingSpaceCode"),
+                t("overview.vehicleParked"), JOptionPane.PLAIN_MESSAGE, null, null, example.get().code());
         if (code == null) return;
         owner.desk.spaces.stream().filter(space -> space.code().equalsIgnoreCase(code.strip())).findFirst()
-                .ifPresentOrElse(space -> park(s, space.id()), () -> owner.note("配置中找不到车位 " + code.strip(), true));
+                .ifPresentOrElse(space -> park(s, space.id()), () -> owner.note(t("simulationPanel.noSpaceWithCode") + code.strip(), true));
     }
 
     private void park(ParkingSession session, long spaceId) {
@@ -312,9 +310,9 @@ public class SimulationPanel extends JPanel {
         try {
             owner.desk.service.confirmParking(session.id(), spaceId, owner.desk.now());
             owner.refresh();
-            owner.note(session.plate() + " 已停入 " + owner.desk.space(spaceId).code(), false);
+            owner.note(session.plate() + t("simulationPanel.parkedIn") + owner.desk.space(spaceId).code(), false);
         } catch (IllegalArgumentException | IllegalStateException ex) {
-            owner.note("停入失败 · " + ex.getMessage(), true);
+            owner.note(t("simulationPanel.couldNotConfirmParking") + UiText.error(ex), true);
         }
     }
 
@@ -323,7 +321,7 @@ public class SimulationPanel extends JPanel {
      * spaces.
      */
     public class Sessions extends AbstractTableModel {
-        private static final String[] HEADERS = {"车牌", "行程阶段", "分配车位", "实际占用"};
+        private final String[] HEADERS = {t("securityPanel.plate2"), t("simulationPanel.visitStage"), t("simulationPanel.assignSpace"), t("simulationPanel.occupied")};
         private List<ParkingSession> rows = List.of();
 
         public int getRowCount() {

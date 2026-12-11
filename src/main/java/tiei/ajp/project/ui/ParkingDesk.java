@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import tiei.ajp.project.model.ParkingAisle;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSpace;
@@ -43,6 +45,7 @@ public class ParkingDesk {
     private final Map<Long, ParkingAisle> aislesById;
     final SimulationClock simulationClock;
     final ParkingSimulation devices;
+    final TrafficRunPanel.RunState trafficState = new TrafficRunPanel.RunState();
     private volatile Clock consoleClock = Clock.systemUTC();
     private volatile TrafficSimulation runningTraffic;
     private volatile boolean startingTraffic;
@@ -94,7 +97,7 @@ public class ParkingDesk {
             return desk;
         } catch (IOException error) {
             if (database != null) database.close();
-            throw new UncheckedIOException("无法加载数据库中的机场布局：" + error.getMessage(), error);
+            throw new UncheckedIOException(t("parkingDesk.couldNotLoadTheAirportLayoutFrom") + error.getMessage(), error);
         } catch (RuntimeException error) {
             if (database != null) database.close();
             throw error;
@@ -104,7 +107,7 @@ public class ParkingDesk {
     ParkingSpace space(long spaceId) {
         ParkingSpace result = spacesById.get(spaceId);
         if (result == null) {
-            throw new IllegalArgumentException("未知车位：" + spaceId);
+            throw new IllegalArgumentException(t("parkingDesk.unknownSpace") + spaceId);
         }
         return result;
     }

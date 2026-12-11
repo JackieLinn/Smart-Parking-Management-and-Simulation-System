@@ -7,6 +7,8 @@
 
 package tiei.ajp.project.ui;
 
+import static tiei.ajp.project.ui.UiText.t;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.util.List;
@@ -14,7 +16,6 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.swing.*;
-import javax.swing.plaf.basic.BasicGraphicsUtils;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
@@ -22,8 +23,6 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * Draws a top-down view of current lane loads and reports the lane selected by the operator.
  */
 public class ZoneLaneMap extends JPanel {
-    private static final Color ASPHALT = new Color(0x223d4b), ROAD_EDGE = new Color(0x476173);
-    private static final Color BAY = new Color(0x435f70), QUIET = new Color(0x91b2c1);
     private final JLabel totals = label("", 12, INK, true), attention = label("", 11, MUTED, false);
     private final Floor floor = new Floor();
     private final JScrollPane scroll = scroll(floor);
@@ -46,7 +45,7 @@ public class ZoneLaneMap extends JPanel {
         scroll.getViewport().setBackground(FIELD);
         add(summary, BorderLayout.NORTH);
         add(scroll, BorderLayout.CENTER);
-        getAccessibleContext().setAccessibleName("分区通道地图");
+        getAccessibleContext().setAccessibleName(t("zoneLaneMap.zoneAisleMap"));
     }
 
     /**
@@ -77,22 +76,25 @@ public class ZoneLaneMap extends JPanel {
             free += lane.free();
             total += lane.total();
         }
-        totals.setText(String.format("%d 条通道   ·   空位 %,d / %,d", lanes.size(), free, total));
-        String level = lanes.stream().anyMatch(lane -> "可能拥堵".equals(lane.pressure())) ? "可能拥堵" : "集中到达";
-        List<String> busy = lanes.stream().filter(lane -> level.equals(lane.pressure())).map(LaneTraffic::lane).toList();
-        String names = busy.stream().limit(2).collect(Collectors.joining("、"));
-        attention.setText(busy.isEmpty() ? "" : names + (busy.size() > 2 ? " 等 " + busy.size() + " 条通道" : " 通道") + level);
+        totals.setText(String.format(t("zoneLaneMap.dAislesFreeSpacesDD"), lanes.size(), free, total));
+        var level = lanes.stream().anyMatch(lane -> lane.pressure() == LaneTraffic.Pressure.CONGESTED)
+                ? LaneTraffic.Pressure.CONGESTED : LaneTraffic.Pressure.BUSY;
+        List<String> busy = lanes.stream().filter(lane -> level == lane.pressure()).map(LaneTraffic::lane).toList();
+        String names = busy.stream().limit(2).collect(Collectors.joining(t("format.listSeparator")));
+        attention.setText(busy.isEmpty() ? "" : t(busy.size() > 2 ? "zoneLaneMap.attentionMore" : "zoneLaneMap.attention",
+                names, level.label(), busy.size()));
         attention.setForeground(pressureColor(level));
-        attention.setToolTipText(busy.isEmpty() ? null : String.join("、", busy) + " 通道" + level);
+        attention.setToolTipText(busy.isEmpty() ? null : t("zoneLaneMap.attention",
+                String.join(t("format.listSeparator"), busy), level.label()));
         if (switched) scroll.getViewport().setViewPosition(new Point());
         floor.repaint();
     }
 
-    private static Color pressureColor(String pressure) {
+    private static Color pressureColor(LaneTraffic.Pressure pressure) {
         return switch (pressure) {
-            case "可能拥堵" -> CORAL;
-            case "集中到达" -> AMBER;
-            default -> QUIET;
+            case CONGESTED -> CORAL;
+            case BUSY -> AMBER;
+            default -> color("lane.quiet");
         };
     }
 
@@ -139,7 +141,7 @@ public class ZoneLaneMap extends JPanel {
         protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
             Graphics2D g = (Graphics2D) graphics.create();
-            g.setColor(new Color(0x132a38));
+            g.setColor(color("lane.canvas"));
             Rectangle clip = g.getClipBounds();
             for (int y = clip.y + Math.floorMod(14 - clip.y, 22); y < clip.y + clip.height; y += 22)
                 for (int x = clip.x + Math.floorMod(14 - clip.x, 22); x < clip.x + clip.width; x += 22)
@@ -147,7 +149,7 @@ public class ZoneLaneMap extends JPanel {
             if (getComponentCount() == 0) {
                 g.setColor(MUTED);
                 g.setFont(BASE.deriveFont(13f));
-                String empty = "该区暂无通道车位记录";
+                String empty = t("zoneLaneMap.noAislesAreRecordedForThisZone");
                 g.drawString(empty, Math.max(6, (getWidth() - g.getFontMetrics().stringWidth(empty)) / 2),
                         Math.max(24, getHeight() / 2));
             }
@@ -157,9 +159,9 @@ public class ZoneLaneMap extends JPanel {
                 Rectangle b = getComponent(Math.min(i + columns, getComponentCount()) - 1).getBounds();
                 int left = a.x + a.width / 4, right = b.x + b.width * 3 / 4, y = a.y + 25;
                 if (!g.hitClip(left, y - 4, right - left + 1, 9)) continue;
-                g.setColor(ASPHALT);
+                g.setColor(color("lane.asphalt"));
                 g.fillRect(left, y - 4, right - left, 9);
-                g.setColor(ROAD_EDGE);
+                g.setColor(color("lane.edge"));
                 g.drawLine(left, y - 4, right, y - 4);
                 g.drawLine(left, y + 4, right, y + 4);
                 for (int x = left + 4; x < right - 6; x += 14) g.drawLine(x, y, x + 5, y);
@@ -197,7 +199,7 @@ public class ZoneLaneMap extends JPanel {
 
         LaneButton(LaneTraffic data) {
             setName("zone-lane-" + data.lane());
-            setText(data.lane() + " 通道");
+            setText(data.lane() + t("overview.aisle"));
             setOpaque(false);
             setContentAreaFilled(false);
             setBorderPainted(false);
@@ -223,19 +225,18 @@ public class ZoneLaneMap extends JPanel {
         void setReading(LaneTraffic data) {
             if (data.equals(lane)) return;
             lane = data;
-            String detail = String.format("%s 区 %s 通道，空位 %d / %d，前往 %d，其中已进场至少 5 分钟 %d 辆，通行压力 %s",
-                    zone, lane.lane(), lane.free(), lane.total(), lane.inbound(), lane.delayed(), lane.pressure());
+            String detail = String.format(t("zoneLaneMap.zoneSAisleSFreeDD"),
+                    zone, lane.lane(), lane.free(), lane.total(), lane.inbound(), lane.delayed(), lane.pressure().label());
             getAccessibleContext().setAccessibleName(detail);
             setToolTipText(detail);
             repaint();
         }
 
         private void centered(Graphics2D g, String value, int baseline, Font font, Color color) {
-            g.setFont(font);
+            fitFont(g, font, value, getWidth() - 6);
             g.setColor(color);
             FontMetrics metrics = g.getFontMetrics();
-            String text = BasicGraphicsUtils.getClippedString(this, metrics, value, Math.max(1, getWidth() - 6));
-            g.drawString(text, (getWidth() - metrics.stringWidth(text)) / 2, baseline);
+            g.drawString(value, (getWidth() - metrics.stringWidth(value)) / 2, baseline);
         }
 
         @Override
@@ -244,37 +245,37 @@ public class ZoneLaneMap extends JPanel {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int cx = getWidth() / 2;
             if (isFocusOwner() || getModel().isRollover()) {
-                g.setColor(new Color(0x36236b7d, true));
+                g.setColor(color("lane.focusGlow"));
                 g.fillRoundRect(2, 0, Math.max(1, getWidth() - 4), getHeight() - 3, 7, 7);
-                g.setColor(isFocusOwner() ? TEAL : ROAD_EDGE);
+                g.setColor(isFocusOwner() ? TEAL : color("lane.edge"));
                 g.drawRoundRect(2, 0, Math.max(1, getWidth() - 5), getHeight() - 4, 7, 7);
             }
             Color pressure = pressureColor(lane.pressure());
             centered(g, getText(), 16, BASE.deriveFont(Font.BOLD, 13f), INK);
             // The map draws the lane outline. Actual space counts are displayed separately.
-            g.setColor(ASPHALT);
+            g.setColor(color("lane.asphalt"));
             g.fillRect(cx - 5, 24, 11, 42);
             g.setColor(pressure);
             g.drawLine(cx - 5, 30, cx - 5, 65);
             g.drawLine(cx + 5, 30, cx + 5, 65);
             for (int y = 32; y < 65; y += 9) g.drawLine(cx, y, cx, y + 3);
-            g.setColor(BAY);
+            g.setColor(color("lane.bay"));
             for (int y = 34; y <= 64; y += 6) {
                 g.drawLine(cx - 23, y + 3, cx - 8, y);
                 g.drawLine(cx + 8, y, cx + 23, y + 3);
             }
             g.drawLine(cx - 23, 37, cx - 23, 67);
             g.drawLine(cx + 23, 37, cx + 23, 67);
-            centered(g, lane.pressure(), 81, BASE.deriveFont(11f), pressure);
-            centered(g, "空位 " + lane.free() + " / " + lane.total(), 99, BASE.deriveFont(Font.BOLD, 12f), INK);
+            centered(g, lane.pressure().label(), 81, BASE.deriveFont(11f), pressure);
+            centered(g, t("overview.free") + lane.free() + " / " + lane.total(), 99, BASE.deriveFont(Font.BOLD, 12f), INK);
             int width = Math.min(getWidth() - 16, 69), x = cx - width / 2;
-            g.setColor(ASPHALT);
+            g.setColor(color("lane.asphalt"));
             g.fillRect(x, 105, width, 2);
             if (lane.total() > 0) {
                 g.setColor(TEAL);
                 g.fillRect(x, 105, Math.round(width * ((float) lane.free() / lane.total())), 2);
             }
-            String traffic = "前往 " + lane.inbound() + " · ≥5分 " + lane.delayed();
+            String traffic = t("zoneLaneMap.inbound") + lane.inbound() + t("zoneLaneMap.5Min") + lane.delayed();
             centered(g, traffic, 122, BASE.deriveFont(11f), lane.delayed() > 0 ? AMBER : MUTED);
             g.dispose();
         }

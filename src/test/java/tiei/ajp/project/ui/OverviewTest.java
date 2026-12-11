@@ -118,7 +118,7 @@ public class OverviewTest {
             });
             overview.refresh();
             var mix = (JComponent) component(overview, "space-mix");
-            assertTrue(mix.getAccessibleContext().getAccessibleName().contains("总车位 12"));
+            assertTrue(mix.getAccessibleContext().getAccessibleName().contains(UiText.t("spaceMixChart.totalSpaces") + "12"));
             JComboBox<?> blocks = (JComboBox<?>) component(overview, "block-filter");
             assertEquals("A-02", blocks.getItemAt(2));
             blocks.setSelectedItem("A-02");
@@ -127,22 +127,22 @@ public class OverviewTest {
             assertEquals("A-02-01", lanes.getItemAt(1));
             button(overview, "airport-zone-A").doClick(0);
             assertTrue(button(overview, "zone-load-A").isSelected());
-            assertTrue(mix.getAccessibleContext().getAccessibleName().contains("总车位 8"));
+            assertTrue(mix.getAccessibleContext().getAccessibleName().contains(UiText.t("spaceMixChart.totalSpaces") + "8"));
             JButton lane = button(overview, "zone-lane-A-01-01");
-            assertTrue(lane.getToolTipText().contains("可能拥堵"));
+            assertTrue(lane.getToolTipText().contains(UiText.t("laneTraffic.possibleCongestion")));
             lane.doClick(0);
             JLabel title = (JLabel) component(overview, "map-view-title");
-            assertEquals("A 区 · A-01-01 通道", title.getText());
+            assertEquals("A" + UiText.t("overview.zone") + "A-01-01" + UiText.t("overview.aisle"), title.getText());
 
             desk.service.confirmParking(first, desk.service.findSession(first).spaceId(), now);
             overview.refresh();
-            assertEquals("A 区 · A-01-01 通道", title.getText());
-            assertTrue(mix.getAccessibleContext().getAccessibleName().contains("实占 1"));
+            assertEquals("A" + UiText.t("overview.zone") + "A-01-01" + UiText.t("overview.aisle"), title.getText());
+            assertTrue(mix.getAccessibleContext().getAccessibleName().contains(UiText.t("spaceMixChart.occupied") + " 1"));
             button(overview, "map-back").doClick(0);
-            assertEquals("A 区 · 通道地图", title.getText());
-            assertTrue(button(overview, "zone-lane-A-01-01").getToolTipText().contains("正常"));
+            assertEquals("A" + UiText.t("overview.zoneAisleMap"), title.getText());
+            assertTrue(button(overview, "zone-lane-A-01-01").getToolTipText().contains(UiText.t("laneTraffic.normal")));
             button(overview, "map-back").doClick(0);
-            assertEquals("机场布局示意", title.getText());
+            assertEquals(UiText.t("airportMap.airportLayout"), title.getText());
         });
     }
 

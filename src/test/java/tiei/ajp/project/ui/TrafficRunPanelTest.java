@@ -77,12 +77,12 @@ public class TrafficRunPanelTest {
             assertEquals(2, settled.getRowCount());
             assertEquals("SIM-2", settled.getValueAt(0, 0));
             assertEquals("¥2.00", settled.getValueAt(0, 4));
-            assertEquals("OCCASIONAL", settled.getValueAt(0, 7));
-            assertEquals("CAR", settled.getValueAt(0, 8));
+            assertEquals(UiText.value("user", tiei.ajp.project.model.UserType.OCCASIONAL), settled.getValueAt(0, 7));
+            assertEquals(UiText.value("vehicle", VehicleType.CAR), settled.getValueAt(0, 8));
             assertEquals("H1", settled.getValueAt(0, 9));
             assertEquals(0, find(panel, "traffic-waiting", JTable.class).getRowCount());
-            assertEquals("本轮仿真已完成", find(panel, "traffic-status", JLabel.class).getText());
-            assertEquals("开始新一轮", find(panel, "traffic-start", JButton.class).getText());
+            assertEquals(UiText.t("trafficRunPanel.simulationComplete"), find(panel, "traffic-status", JLabel.class).getText());
+            assertEquals(UiText.t("trafficRunPanel.startNewRun"), find(panel, "traffic-start", JButton.class).getText());
             assertFalse(desk.isTrafficRunning());
             assertTrue(desk.usesSimulationTime());
         });
@@ -101,7 +101,7 @@ public class TrafficRunPanelTest {
             assertEquals("G1", waiting.getValueAt(0, 1));
             assertEquals("H1", waiting.getValueAt(0, 2));
             assertEquals(0, find(panel, "traffic-settled", JTable.class).getRowCount());
-            assertEquals("仿真结束，仍有车辆等待空位", find(panel, "traffic-status", JLabel.class).getText());
+            assertEquals(UiText.t("trafficRunPanel.simulationEndedWithVehiclesStillWaitingFor"), find(panel, "traffic-status", JLabel.class).getText());
         });
         assertTrue(desk.service.parkingSessions().isEmpty());
     }
@@ -117,8 +117,8 @@ public class TrafficRunPanelTest {
         assertEquals(ParkingSession.Status.EXITED, visit.status());
         SwingUtilities.invokeAndWait(() -> {
             JTable settled = find(panel, "traffic-settled", JTable.class);
-            assertEquals("SUBSCRIBER", settled.getValueAt(0, 7));
-            assertEquals("CAR", settled.getValueAt(0, 8));
+            assertEquals(UiText.value("user", tiei.ajp.project.model.UserType.SUBSCRIBER), settled.getValueAt(0, 7));
+            assertEquals(UiText.value("vehicle", VehicleType.CAR), settled.getValueAt(0, 8));
             assertEquals("H1", settled.getValueAt(0, 9));
         });
     }
@@ -150,9 +150,9 @@ public class TrafficRunPanelTest {
                 vehicles.add((String) settled.getValueAt(row, 8));
             }
             assertEquals(java.util.EnumSet.allOf(tiei.ajp.project.model.UserType.class).stream()
-                    .map(Enum::name).collect(java.util.stream.Collectors.toSet()), users);
+                    .map(value -> UiText.value("user", value)).collect(java.util.stream.Collectors.toSet()), users);
             assertEquals(java.util.EnumSet.allOf(VehicleType.class).stream()
-                    .map(Enum::name).collect(java.util.stream.Collectors.toSet()), vehicles);
+                    .map(value -> UiText.value("vehicle", value)).collect(java.util.stream.Collectors.toSet()), vehicles);
             assertEquals(0, find(panel, "traffic-waiting", JTable.class).getRowCount());
         });
     }

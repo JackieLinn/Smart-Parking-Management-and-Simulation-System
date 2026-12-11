@@ -8,8 +8,13 @@
 package tiei.ajp.project.ui;
 
 import java.awt.*;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.ColorUIResource;
@@ -23,18 +28,56 @@ import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
 
 /**
- * Provides the control room's dark theme and layout helpers for keyboard-accessible Swing components.
+ * Loads the console palette and provides Swing component styles.
  */
 public class ConsoleStyle {
-    static final Color BG = new Color(0x081625), PAPER = new Color(0x102335), NAV = new Color(0x0c1c2b);
-    static final Color FIELD = new Color(0x0a1b2b), RAISED = new Color(0x182e43), HOVER = new Color(0x203c51);
-    static final Color INK = new Color(0xe6f2fa), MUTED = new Color(0x9fb4c8), LINE = new Color(0x355064);
-    static final Color TEAL = new Color(0x62d8f2), PALE = new Color(0x163447), CORAL = new Color(0xff9380);
-    static final Color AMBER = new Color(0xffc166), GREEN = new Color(0x83e1be);
+    private static final Map<String, Color> DARK = loadPalette("dark");
+    private static final Map<String, Color> LIGHT = loadPalette("light");
+    static Color BG, PAPER, NAV, FIELD, RAISED, HOVER, INK, MUTED, LINE, TEAL, PALE, CORAL, AMBER, GREEN;
+    static {
+        applyPalette();
+    }
     static final Font BASE = font("Hiragino Sans GB", Font.SANS_SERIF);
     static final Font MONO = font("Menlo", Font.MONOSPACED);
 
     private ConsoleStyle() {
+    }
+
+    private static Map<String, Color> loadPalette(String mode) {
+        Properties values = new Properties();
+        try (var input = ConsoleStyle.class.getResourceAsStream("/themes/" + mode + ".properties")) {
+            values.load(input);
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        Map<String, Color> colors = new HashMap<>();
+        for (String key : values.stringPropertyNames()) {
+            String hex = values.getProperty(key);
+            int value = (int) Long.parseLong(hex.substring(1), 16);
+            colors.put(key, new Color(value, hex.length() == 9));
+        }
+        return Map.copyOf(colors);
+    }
+
+    static Color color(String key) {
+        return (ConsolePreferences.light() ? LIGHT : DARK).get(key);
+    }
+
+    private static void applyPalette() {
+        BG = color("background");
+        PAPER = color("surface");
+        NAV = color("navigation");
+        FIELD = color("field");
+        RAISED = color("raised");
+        HOVER = color("hover");
+        INK = color("text");
+        MUTED = color("muted");
+        LINE = color("border");
+        TEAL = color("accent");
+        PALE = color("selection");
+        CORAL = color("danger");
+        AMBER = color("warning");
+        GREEN = color("success");
     }
 
     private static Font font(String preferred, String fallback) {
@@ -49,10 +92,15 @@ public class ConsoleStyle {
      * @throws UnsupportedLookAndFeelException if Swing cannot install Metal
      */
     public static void install() throws UnsupportedLookAndFeelException {
-        MetalLookAndFeel.setCurrentTheme(new NightTheme());
+        applyPalette();
+        MetalLookAndFeel.setCurrentTheme(new ConsoleTheme());
         UIManager.setLookAndFeel(new MetalLookAndFeel());
+        JComponent.setDefaultLocale(ConsolePreferences.language());
+        UIManager.getDefaults().setDefaultLocale(ConsolePreferences.language());
         var fieldBorder = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(3, 6, 3, 6));
         UIManager.getDefaults().putDefaults(new Object[]{
+                "OptionPane.okButtonText", UiText.t("dialog.ok"), "OptionPane.cancelButtonText", UiText.t("dialog.cancel"),
+                "OptionPane.yesButtonText", UiText.t("dialog.yes"), "OptionPane.noButtonText", UiText.t("dialog.no"),
                 "Panel.background", PAPER, "OptionPane.background", PAPER, "OptionPane.messageForeground", INK,
                 "Label.disabledForeground", MUTED, "Button.disabledText", MUTED, "Button.select", PALE,
                 "ComboBox.background", FIELD, "ComboBox.foreground", INK, "ComboBox.selectionBackground", PALE,
@@ -111,7 +159,7 @@ public class ConsoleStyle {
     /**
      * Supplies colors and fonts to Swing's painters so menus, forms, and scroll bars share the window theme.
      */
-    public static class NightTheme extends DefaultMetalTheme {
+    public static class ConsoleTheme extends DefaultMetalTheme {
         private final FontUIResource font = new FontUIResource(BASE);
 
         @Override
@@ -191,14 +239,68 @@ public class ConsoleStyle {
     }
 
     static JLabel label(String value, int size, Color ink, boolean bold) {
-        JLabel label = new JLabel(value);
+        JLabel label = new JLabel(value) {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension size = super.getPreferredSize();
+                return new Dimension(size.width + (getText() == null || getText().isEmpty() ? 0 : 4), size.height);
+            }
+        };
         label.setFont(BASE.deriveFont(bold ? Font.BOLD : Font.PLAIN, (float) size));
         label.setForeground(ink);
         return label;
     }
 
+    static void wrapText(JLabel label, String text) {
+        label.setText(text.isEmpty() ? "" : "<html>" + text.replace("&", "&amp;")
+                .replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>") + "</html>");
+    }
+
     static JPanel row(int gap) {
         return clear(new FlowLayout(FlowLayout.LEADING, gap, 4));
+    }
+
+    static JPanel wrappingRow(JComponent... components) {
+        JPanel panel = new JPanel(null) {
+            @Override
+            public Dimension getPreferredSize() {
+                return measure(getWidth(), false);
+            }
+
+            @Override
+            public void setBounds(int x, int y, int width, int height) {
+                int previousHeight = getPreferredSize().height;
+                super.setBounds(x, y, width, height);
+                if (getPreferredSize().height != previousHeight) revalidate();
+            }
+
+            @Override
+            public void doLayout() {
+                measure(getWidth(), true);
+            }
+
+            private Dimension measure(int width, boolean position) {
+                int rowTop = 0, rowHeight = 0, nextX = 0, columnsWidth = 0;
+                for (var component : components) {
+                    if (!component.isVisible()) continue;
+                    Dimension size = component.getPreferredSize();
+                    int itemWidth = width > 0 ? Math.min(size.width, width) : size.width;
+                    if (nextX > 0 && width > 0 && nextX + itemWidth > width) {
+                        rowTop += rowHeight + 4;
+                        rowHeight = 0;
+                        nextX = 0;
+                    }
+                    if (position) component.setBounds(nextX, rowTop, itemWidth, size.height);
+                    rowHeight = Math.max(rowHeight, size.height);
+                    columnsWidth = Math.max(columnsWidth, nextX + itemWidth);
+                    nextX += itemWidth + 8;
+                }
+                return new Dimension(columnsWidth, rowTop + rowHeight);
+            }
+        };
+        panel.setOpaque(false);
+        for (var component : components) panel.add(component);
+        return panel;
     }
 
     static JPanel clear(LayoutManager layout) {
@@ -222,8 +324,8 @@ public class ConsoleStyle {
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 Color surface = primary ? TEAL : RAISED;
                 if (!isEnabled()) surface = NAV;
-                else if (getModel().isPressed()) surface = primary ? TEAL.darker() : PALE;
-                else if (getModel().isRollover()) surface = primary ? TEAL.brighter() : HOVER;
+                else if (getModel().isPressed()) surface = primary ? color("button.primaryPressed") : PALE;
+                else if (getModel().isRollover()) surface = primary ? color("button.primaryHover") : HOVER;
                 g.setColor(surface);
                 g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 6, 6);
                 g.setColor(isFocusOwner() ? INK : primary ? surface : LINE);
@@ -233,7 +335,7 @@ public class ConsoleStyle {
             }
         };
         button.setFont(BASE.deriveFont(primary ? Font.BOLD : Font.PLAIN, 13f));
-        button.setForeground(primary ? BG : INK);
+        button.setForeground(primary ? color("button.primaryText") : INK);
         button.setContentAreaFilled(false);
         button.setOpaque(false);
         button.setBorderPainted(false);
@@ -248,6 +350,7 @@ public class ConsoleStyle {
         pane.setBorder(BorderFactory.createEmptyBorder());
         pane.getViewport().setBackground(content instanceof JTable ? PAPER : BG);
         pane.getVerticalScrollBar().setUnitIncrement(22);
+        if (content instanceof JTable table) pane.getViewport().addChangeListener(event -> fitColumns(table, false, true));
         return pane;
     }
 
@@ -351,6 +454,7 @@ public class ConsoleStyle {
         table.setIntercellSpacing(new Dimension(0, 1));
         table.setFillsViewportHeight(true);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         var inset = new EmptyBorder(0, 6, 0, 6);
         var activeEdge = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 2, 0, 0, TEAL), new EmptyBorder(0, 4, 0, 6));
         DefaultTableCellRenderer cells = new DefaultTableCellRenderer() {
@@ -367,7 +471,6 @@ public class ConsoleStyle {
         header.setBackground(NAV);
         header.setForeground(MUTED);
         header.setFont(BASE.deriveFont(Font.BOLD, 12f));
-        header.setPreferredSize(new Dimension(0, 30));
         TableCellRenderer defaultHeader = header.getDefaultRenderer();
         var headerEdge = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), inset);
         header.setDefaultRenderer((t, v, selected, focus, row, column) -> {
@@ -381,6 +484,43 @@ public class ConsoleStyle {
             }
             return result;
         });
+        table.getModel().addTableModelListener(event -> fitColumns(table, false, false));
+        fitColumns(table, true, false);
+    }
+
+    private static void fitColumns(JTable table, boolean initial, boolean visibleOnly) {
+        var body = table.getFontMetrics(table.getFont());
+        var heading = table.getFontMetrics(table.getTableHeader().getFont());
+        var model = table.getModel();
+        // Measure new data near both ends of the view without sizing tens of thousands of settled visits on the EDT.
+        int rows = model.getRowCount();
+        Rectangle visible = table.getVisibleRect();
+        int first = Math.max(0, table.rowAtPoint(new Point(0, visible.y)));
+        int last = Math.min(rows, Math.max(first + 1, (visible.y + visible.height) / table.getRowHeight() + 1));
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            var column = table.getColumnModel().getColumn(i);
+            int index = column.getModelIndex();
+            int width = heading.stringWidth(String.valueOf(column.getHeaderValue())) + 20;
+            for (int row = first; row < last; row++) {
+                width = Math.max(width, body.stringWidth(String.valueOf(table.getValueAt(row, i))) + 16);
+            }
+            if (!visibleOnly) {
+                for (int row = 0; row < Math.min(rows, 100); row++) {
+                    width = Math.max(width, body.stringWidth(String.valueOf(model.getValueAt(row, index))) + 16);
+                    width = Math.max(width, body.stringWidth(String.valueOf(model.getValueAt(rows - row - 1, index))) + 16);
+                }
+            }
+            if (initial || width > column.getPreferredWidth()) {
+                column.setPreferredWidth(width);
+                column.setWidth(width);
+            }
+        }
+    }
+
+    static void fitFont(Graphics2D graphics, Font font, String text, int width) {
+        int natural = graphics.getFontMetrics(font).stringWidth(text);
+        if (natural > width) font = font.deriveFont(Math.max(1f, font.getSize2D() * Math.max(1, width) / natural));
+        graphics.setFont(font);
     }
 
     static JLabel mono(String content, int size, Color color) {

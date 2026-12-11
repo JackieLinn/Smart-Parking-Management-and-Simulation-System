@@ -527,6 +527,10 @@ public class ParkingDatabase implements AutoCloseable {
             return id;
         }
 
+        public String name() {
+            return name;
+        }
+
         public Instant at() {
             return at;
         }
