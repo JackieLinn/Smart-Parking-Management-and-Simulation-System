@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
@@ -143,6 +144,14 @@ public class TrafficSimulationTest {
                 session.exitGateCode() != null && session.paymentMethod() != null));
         assertTrue(parking.entryQueueRequests().stream().anyMatch(entry ->
                 entry.assignedAt().isAfter(entry.requestedAt())));
+        Instant lastArrivalScan = parking.entryQueueRequests().stream()
+                .map(EntryQueueRequest::requestedAt).max(Instant::compareTo).orElseThrow();
+        assertTrue(parking.parkingSessions().stream().filter(session -> session.plate().startsWith("FULL-SHORT"))
+                        .anyMatch(session -> session.billableDuration().compareTo(Duration.ofHours(1)) < 0),
+                "short-stay occasional users should demonstrate visits shorter than one hour");
+        assertTrue(parking.parkingSessions().stream().filter(session -> session.exitedAt() != null)
+                        .anyMatch(session -> session.exitedAt().isBefore(lastArrivalScan)),
+                "short-stay vehicles should begin exiting before all scheduled arrivals have been scanned");
         var capacities = parking.zoneOccupancy().stream().collect(java.util.stream.Collectors.toMap(
                 zone -> zone.zoneCode(), zone -> zone.capacity()));
         assertTrue(fullRun.peakOccupiedByZone().entrySet().stream().filter(entry ->
