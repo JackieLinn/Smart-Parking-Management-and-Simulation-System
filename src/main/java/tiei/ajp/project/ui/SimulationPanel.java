@@ -193,7 +193,7 @@ public class SimulationPanel extends JPanel {
 
     private void updateActions() {
         var session = selected();
-        boolean manual = !owner.desk.isTrafficRunning() && owner.desk.savedRun() == null;
+        boolean manual = owner.desk.allowsManualActions();
         reserve.setEnabled(manual);
         advance.setEnabled(manual && session != null);
         returnToSpace.setEnabled(manual);
@@ -213,7 +213,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void reserve() {
-        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
+        if (!owner.desk.allowsManualActions()) return;
         if (plate.getText().isBlank()) {
             owner.note("请填写车牌号码。", true);
             plate.requestFocusInWindow();
@@ -250,7 +250,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void advance() {
-        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
+        if (!owner.desk.allowsManualActions()) return;
         var s = selected();
         if (s == null) return;
         if (s.status() == ParkingSession.Status.AT_EXIT) {
@@ -308,7 +308,7 @@ public class SimulationPanel extends JPanel {
     }
 
     private void park(ParkingSession session, long spaceId) {
-        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
+        if (!owner.desk.allowsManualActions()) return;
         try {
             owner.desk.service.confirmParking(session.id(), spaceId, owner.desk.now());
             owner.refresh();

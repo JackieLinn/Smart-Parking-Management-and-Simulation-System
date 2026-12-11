@@ -1,0 +1,213 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
+package tiei.ajp.project.ui;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
+import tiei.ajp.project.simulation.TrafficSettings;
+import tiei.ajp.project.simulation.TrafficSimulation;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.util.List;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfSystemProperty(named = "parking.test.mysql", matches = "true")
+public class MySqlTrafficRecoveryTest {
+    private static final String MYSQL = "jdbc:mysql://127.0.0.1:3306/";
+    private static final String OPTIONS = "?allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=15000";
+    private static final List<String> SEED_SCRIPTS =
+            List.of("schema.sql", "parking_layout_12000.sql", "airlines_flights.sql", "patrol_officers.sql");
+
+    @TempDir
+    Path logs;
+
+    @Test
+    void resumesSameRunAfterJvmIsKilled() throws Exception {
+        boolean full = Boolean.getBoolean("parking.test.full");
+        String scenario = full ? "full-capacity" : "short";
+        int expected = full ? 40_000 : 5;
+        String schema = "spmss_recovery_" + UUID.randomUUID().toString().replace("-", "");
+        String password = mysqlRootPassword();
+
+        try (var admin = DriverManager.getConnection(MYSQL + OPTIONS + "&allowMultiQueries=true", "root", password);
+             var setup = admin.createStatement()) {
+            setup.execute("CREATE DATABASE " + schema);
+            try {
+                seed(setup, schema);
+                String url = MYSQL + schema + OPTIONS;
+                try (var reader = DriverManager.getConnection(url, "root", password);
+                     var query = reader.createStatement()) {
+                    Path interruptedLog = logs.resolve("interrupted.log");
+                    Process interrupted = startWorker(url, password, scenario, 0, interruptedLog);
+                    long run;
+                    try {
+                        run = awaitProgress(query, interrupted, full ? 2_500 : 1, interruptedLog);
+                        interrupted.destroyForcibly();
+                        assertTrue(interrupted.waitFor(15, TimeUnit.SECONDS), "Simulation JVM did not exit");
+                    } finally {
+                        stop(interrupted);
+                    }
+                    var committed = progress(query);
+                    assertEquals(run, committed.runId());
+                    assertEquals("RUNNING", committed.status());
+                    assertTrue(committed.generated() > 0 && committed.generated() < expected);
+                    assertEquals(committed.generated(), count(query, "entry_requests", run, "1=1"));
+                    assertTrue(count(query, "simulation_events", run, "event_status='PENDING'") > 0);
+
+                    Path resumedLog = logs.resolve("resumed.log");
+                    Process resumed = startWorker(url, password, scenario, run, resumedLog);
+                    try {
+                        assertTrue(resumed.waitFor(full ? 600 : 60, TimeUnit.SECONDS),
+                                () -> "Resume timed out: " + readLog(resumedLog));
+                        assertEquals(0, resumed.exitValue(), () -> readLog(resumedLog));
+                    } finally {
+                        stop(resumed);
+                    }
+
+                    assertEquals(new Progress(run, expected, "COMPLETED"), progress(query));
+                    assertEquals(expected, count(query, "entry_requests", run, "1=1"));
+                    assertEquals(expected, scalar(query,
+                            "SELECT COUNT(DISTINCT license_plate) FROM entry_requests WHERE run_id=" + run));
+                    assertEquals(expected, count(query, "parking_sessions", run, "session_status='EXITED'"));
+                    assertEquals(expected, count(query, "parking_charges", run, "1=1"));
+                    assertEquals(0, count(query, "simulation_events", run, "event_status='PENDING'"));
+                }
+            } finally {
+                setup.execute("DROP DATABASE " + schema);
+            }
+        }
+    }
+
+    private static void seed(Statement setup, String schema) throws Exception {
+        for (String filename : SEED_SCRIPTS) {
+            if (filename.equals("parking_layout_12000.sql")) {
+                // The MySQL airport lock uses the airport ID across schemas on the same server.
+                long airport = ThreadLocalRandom.current().nextLong(1_000_000, 1_000_000_000_000L);
+                setup.execute("ALTER TABLE " + schema + ".airports AUTO_INCREMENT=" + airport);
+            }
+            try (var input = MySqlTrafficRecoveryTest.class.getResourceAsStream("/db/" + filename)) {
+                assertNotNull(input, filename);
+                String sql = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("spmss_server", schema);
+                setup.execute(sql);
+                while (setup.getMoreResults() || setup.getUpdateCount() != -1) {
+                    // Drain each script before executing the next.
+                }
+            }
+        }
+    }
+
+    private static String mysqlRootPassword() throws IOException {
+        String prefix = "- 'MYSQL_ROOT_PASSWORD=";
+        for (String line : Files.readAllLines(Path.of("compose.yaml"))) {
+            String value = line.strip();
+            if (value.startsWith(prefix) && value.endsWith("'")) {
+                return value.substring(prefix.length(), value.length() - 1);
+            }
+        }
+        throw new IllegalStateException("Missing MYSQL_ROOT_PASSWORD in compose.yaml");
+    }
+
+    private static Process startWorker(String url, String password, String scenario, long run, Path log) throws IOException {
+        var java = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        var builder = new ProcessBuilder(java.toString(), "-Xmx1000m", "-cp", classpath,
+                SimulationWorker.class.getName(), scenario, Long.toString(run));
+        builder.environment().put("PARKING_JDBC_URL", url);
+        builder.environment().put("PARKING_DB_USER", "root");
+        builder.environment().put("PARKING_DB_PASSWORD", password);
+        builder.environment().put("PARKING_AIRPORT_CODE", "SIM-AIRPORT-01");
+        return builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+    }
+
+    private static long awaitProgress(Statement query, Process worker, int minimum, Path log) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+        while (worker.isAlive() && System.nanoTime() < until) {
+            var progress = progress(query);
+            if (progress != null && progress.generated() >= minimum) return progress.runId();
+            Thread.sleep(25);
+        }
+        return fail("Simulation did not commit expected progress: " + readLog(log));
+    }
+
+    private record Progress(long runId, int generated, String status) {
+    }
+
+    private static Progress progress(Statement query) throws Exception {
+        try (var row = query.executeQuery("SELECT run_id, generated_vehicle_count, run_status FROM simulation_runs")) {
+            if (!row.next()) return null;
+            var progress = new Progress(row.getLong(1), row.getInt(2), row.getString(3));
+            assertFalse(row.next(), "Expected only one simulation run");
+            return progress;
+        }
+    }
+
+    private static int count(Statement query, String table, long run, String filter) throws Exception {
+        return scalar(query, "SELECT COUNT(*) FROM " + table + " WHERE run_id=" + run + " AND " + filter);
+    }
+
+    private static int scalar(Statement query, String sql) throws Exception {
+        try (var row = query.executeQuery(sql)) {
+            assertTrue(row.next());
+            return row.getInt(1);
+        }
+    }
+
+    private static String readLog(Path log) {
+        try {
+            return Files.readString(log);
+        } catch (IOException error) {
+            return error.toString();
+        }
+    }
+
+    private static void stop(Process worker) throws InterruptedException {
+        if (worker.isAlive()) {
+            worker.destroyForcibly();
+            assertTrue(worker.waitFor(15, TimeUnit.SECONDS), "Simulation JVM did not exit");
+        }
+    }
+
+    public static class SimulationWorker {
+        public static void main(String[] args) throws Exception {
+            var desk = ParkingDesk.load();
+            try (var database = desk.service.database()) {
+                long expectedRun = Long.parseLong(args[1]);
+                var saved = desk.savedRun();
+                TrafficSettings settings;
+                if (expectedRun == 0) {
+                    assertNull(saved);
+                    var properties = new Properties();
+                    properties.setProperty("scenario", "traffic/" + args[0] + ".properties");
+                    properties.setProperty("timeScale", args[0].equals("short") ? "10" : "3600");
+                    settings = TrafficSettings.fromScenario(properties, TrafficSettings.class::getResourceAsStream);
+                } else {
+                    assertNotNull(saved);
+                    assertEquals(expectedRun, saved.id());
+                    settings = TrafficSettings.fromSnapshot(saved.config());
+                }
+                desk.prepareTrafficClock(settings);
+                var simulation = new TrafficSimulation(database.layout(), desk.service, database.firstFlightDay(),
+                        settings, desk.simulationClock, desk.devices, saved);
+                if (expectedRun == 0) simulation.runAtConfiguredSpeed();
+                else assertTrue(simulation.runToEnd());
+            }
+        }
+    }
+}

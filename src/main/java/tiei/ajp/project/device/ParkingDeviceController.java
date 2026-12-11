@@ -109,7 +109,7 @@ public class ParkingDeviceController {
             if (entry.sessionId() == null) continue;
             var visit = parking.findSession(entry.sessionId());
             if (visit.status() == ParkingSession.Status.EXITED) continue;
-            if (visit.enteredAt() != null) entryGates.put(visit.id(), entry.gateCode());
+            if (visit.status() == ParkingSession.Status.ENTERED) entryGates.put(visit.id(), entry.gateCode());
             if (visit.status() == ParkingSession.Status.LEFT_SPACE) visitsDrivingToExit.add(visit.id());
             if ((visit.status() == ParkingSession.Status.AT_EXIT || visit.status() == ParkingSession.Status.PAID)
                     && visit.exitGateCode() != null) {
@@ -158,6 +158,7 @@ public class ParkingDeviceController {
         ParkingSession visit = parking.findActiveSessionByPlate(plate);
         parking.confirmParking(visit.id(), spaceId, at);
         checkEntryTravel(visit, at);
+        entryGates.remove(visit.id());
         resolveAlerts(DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT, visit.id(), at);
         visitsDrivingToExit.remove(visit.id());
     }
@@ -276,11 +277,15 @@ public class ParkingDeviceController {
     public synchronized void checkDeadlines(Instant at) {
         parking.checkMoveDeadlines(at);
         parking.checkParkingOverstays(at);
-        for (ParkingSession visit : parking.activeParkingSessions()) {
+        for (long id : entryGates.keySet()) {
+            var visit = parking.findSession(id);
             if (visit.status() == ParkingSession.Status.ENTERED) {
                 checkEntryTravel(visit, at);
             }
-            if (visitsDrivingToExit.contains(visit.id())) {
+        }
+        for (long id : visitsDrivingToExit) {
+            var visit = parking.findSession(id);
+            if (visit.status() != ParkingSession.Status.EXITED) {
                 checkExitTravel(visit, null, at);
             }
         }
@@ -351,8 +356,8 @@ public class ParkingDeviceController {
 
     private void refreshEntryBarriers() {
         Map<String, EntryQueueRequest> nextByGate = new LinkedHashMap<>();
-        for (EntryQueueRequest entry : parking.entryQueueRequests()) {
-            if (entry.waiting() || !entryBarriers.containsKey(entry.gateCode())) {
+        for (EntryQueueRequest entry : parking.reservedEntryRequests()) {
+            if (!entryBarriers.containsKey(entry.gateCode())) {
                 continue;
             }
             ParkingSession visit = parking.findSession(entry.sessionId());

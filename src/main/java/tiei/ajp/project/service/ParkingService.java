@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.Set;
 
 /**
@@ -60,6 +61,11 @@ public class ParkingService {
     private final Map<String, Integer> zoneCapacities;
     private final List<ParkingSpace> spaces;
     private final Map<Long, ParkingSpace> spacesById;
+    private final Map<AllocationOrder, List<RankedSpace>> rankedSpaces = new HashMap<>();
+    private final Map<String, Integer> occupiedByZone = new HashMap<>();
+    private final Map<Long, ParkingSession> wronglyParked = new LinkedHashMap<>();
+    private final PriorityQueue<OverstayCheck> overstayChecks =
+            new PriorityQueue<>(Comparator.comparing(OverstayCheck::limit).thenComparingLong(check -> check.session.id()));
     private final ParkingSessionRepository sessions;
     private final WrongParkingService wrongParking;
     private final List<PatrolOfficer> officers;
@@ -74,6 +80,7 @@ public class ParkingService {
     private final Set<Long> unavailableSpaces = new HashSet<>();
     private final Set<String> waitingPlates = new HashSet<>();
     private final Map<Long, Integer> waitingEntries = new LinkedHashMap<>();
+    private final Map<Long, EntryQueueRequest> reservedEntries = new HashMap<>();
     private long nextEntryRequestId = 1;
     private ParkingDatabase database;
     private boolean automaticRun;
@@ -98,6 +105,9 @@ public class ParkingService {
         entryQueueRequests.clear();
         waitingPlates.clear();
         waitingEntries.clear();
+        reservedEntries.clear();
+        clearOccupancy();
+        billing.clearVisits();
         billing.restore(List.of(), List.of());
         activeZoneAlerts.clear();
         activeZoneAllocationPauses.clear();
@@ -146,12 +156,21 @@ public class ParkingService {
 
     private boolean manualRun;
 
+    private void clearOccupancy() {
+        occupiedByZone.clear();
+        wronglyParked.clear();
+        overstayChecks.clear();
+    }
+
     private synchronized void ensureManualRun(Instant at) {
         if (database.runId() == 0 || !automaticRun && !manualRun) {
             if (database.runId() != 0) {
                 entryQueueRequests.clear();
                 waitingPlates.clear();
                 waitingEntries.clear();
+                reservedEntries.clear();
+                clearOccupancy();
+                billing.clearVisits();
                 billing.restore(List.of(), List.of());
                 activeZoneAlerts.clear();
                 activeZoneAllocationPauses.clear();
@@ -209,11 +228,15 @@ public class ParkingService {
         this.officers = List.copyOf(officers);
         this.pricing = Objects.requireNonNull(pricing, "Pricing is required");
         this.pricingService = new ParkingPricingService(pricing);
-        this.billing = new ParkingBillingService(pricing, sessions, billingZone);
+        var existingSessions = sessions.findAll();
+        this.billing = new ParkingBillingService(pricing, existingSessions, billingZone);
         BigDecimal wrongParkingFine = wrongParkingFineOverride == null
                 ? pricing.fineAmount(ParkingPenalty.Type.WRONG_PARKING) : wrongParkingFineOverride;
         this.wrongParking = new WrongParkingService(incidents, officers, moveGracePeriod, wrongParkingFine);
         this.zoneCapacities = configuredZoneCapacities(layout);
+        for (var session : existingSessions) {
+            if (session.status() == ParkingSession.Status.PARKED) trackOccupancy(session);
+        }
     }
 
     /**
@@ -325,6 +348,11 @@ public class ParkingService {
         return List.copyOf(entryQueueRequests);
     }
 
+    public synchronized List<EntryQueueRequest> reservedEntryRequests() {
+        if (reservedEntries.size() <= 1) return List.copyOf(reservedEntries.values());
+        return reservedEntries.values().stream().sorted(Comparator.comparingLong(EntryQueueRequest::id)).toList();
+    }
+
     private void validateRequest(ParkingRequest request, ParkingUser user) {
         validateDestinationHall(request);
         UserType userType = user == null ? UserType.OCCASIONAL : user.type();
@@ -351,78 +379,105 @@ public class ParkingService {
         if (entry.waiting()) {
             waitingPlates.add(entry.request().licensePlate());
             waitingEntries.put(entry.id(), entryQueueRequests.size());
+        } else if (requireSession(entry.sessionId()).status() == ParkingSession.Status.RESERVED) {
+            reservedEntries.put(entry.sessionId(), entry);
         }
         entryQueueRequests.add(entry);
     }
 
-    private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
-                                            List<ParkingSession> existingSessions, Instant at) {
-        return findAvailableSpace(request, user, existingSessions, at, availableSpaces(existingSessions));
+    private record Requirements(UserType userType, VehicleType vehicleType, boolean charging,
+                                boolean accessible, boolean longStay) {
+        static Requirements from(ParkingRequest request, ParkingUser user) {
+            return new Requirements(user == null ? UserType.OCCASIONAL : user.type(), request.vehicleType(),
+                    request.needsCharging(), request.needsAccessibleSpace(),
+                    request.intendedStay().compareTo(LONG_STAY_THRESHOLD) > 0);
+        }
     }
 
-    private List<ParkingSpace> availableSpaces(List<ParkingSession> existingSessions) {
-        Map<String, ZoneOccupancy> occupancy = layout == null
-                ? Map.of() : occupancyByZone(existingSessions);
+    private record AllocationOrder(Requirements requirements, String hall, boolean farther) {}
+
+    private record RankedSpace(ParkingSpace space, double distance) {}
+
+    private record Availability(Map<String, ZoneOccupancy> occupancy, Set<Long> taken) {}
+
+    private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
+                                            List<ParkingSession> existingSessions, Instant at) {
+        return findAvailableSpace(request, Requirements.from(request, user), existingSessions, at,
+                availability(existingSessions));
+    }
+
+    private Availability availability(List<ParkingSession> existingSessions) {
         Set<Long> taken = new HashSet<>();
         for (ParkingSession session : existingSessions) {
             if (session.holdsSpace()) taken.add(session.spaceId());
             if (session.status() == ParkingSession.Status.PARKED) taken.add(session.lastOccupancy().spaceId());
         }
-        return spaces.stream()
-                .filter(candidate -> acceptsNewAssignment(candidate, occupancy))
-                .filter(candidate -> !unavailableSpaces.contains(candidate.id()))
-                .filter(candidate -> !taken.contains(candidate.id()))
-                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        return new Availability(layout == null ? Map.of() : occupancyByZone(), taken);
     }
 
-    private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
-                                            List<ParkingSession> existingSessions, Instant at,
-                                            List<ParkingSpace> availableSpaces) {
-        UserType userType = user == null ? UserType.OCCASIONAL : user.type();
-        List<ParkingSpace> candidates = availableSpaces.stream()
-                .filter(candidate -> matchesRequest(candidate, request, userType)).toList();
-        if (candidates.isEmpty()) {
-            return null;
+    private List<RankedSpace> rankSpaces(AllocationOrder order) {
+        var matching = new ArrayList<RankedSpace>();
+        for (ParkingSpace space : spaces) {
+            if (matchesRequest(space, order.requirements)) {
+                double distance = order.hall == null ? 0 : layout.walkingDistanceToHallMeters(space.id(), order.hall);
+                matching.add(new RankedSpace(space, distance));
+            }
         }
-        if (request.destinationHallCode() == null) {
-            return candidates.getFirst();
-        }
+        Comparator<RankedSpace> distance = Comparator.comparingDouble(RankedSpace::distance);
+        if (order.hall != null) matching.sort(order.farther ? distance.reversed() : distance);
+        return matching;
+    }
+
+    private ParkingSpace findAvailableSpace(ParkingRequest request, Requirements requirements,
+                                            List<ParkingSession> existingSessions, Instant at, Availability available) {
         String hall = request.destinationHallCode();
-        if (request.prefersFartherSpace(at)) {
-            return candidates.stream().max(Comparator.comparingDouble(
-                            (ParkingSpace space) -> layout.walkingDistanceToHallMeters(space.id(), hall)))
-                    .orElseThrow();
+        boolean farther = request.prefersFartherSpace(at);
+        var order = new AllocationOrder(requirements, hall, farther);
+        var candidates = rankedSpaces.computeIfAbsent(order, this::rankSpaces);
+        ParkingSpace best = null;
+        double distanceLimit = 0;
+        long bestLoad = Long.MAX_VALUE;
+        Map<Long, Long> aisleLoads = Map.of();
+        for (var candidate : candidates) {
+            if (best != null && candidate.distance > distanceLimit) break;
+            var space = candidate.space;
+            if (available.taken.contains(space.id()) || unavailableSpaces.contains(space.id())
+                    || !acceptsNewAssignment(space, available.occupancy)) continue;
+            if (best == null) {
+                if (hall == null || farther || existingSessions.stream().noneMatch(s -> s.reservedAt().equals(at))) {
+                    return space;
+                }
+                distanceLimit = candidate.distance + 25;
+                aisleLoads = aisleLoads(existingSessions);
+            }
+            long load = aisleLoads.getOrDefault(space.aisleId(), 0L);
+            if (load < bestLoad) {
+                best = space;
+                bestLoad = load;
+            }
         }
-        Comparator<ParkingSpace> distance = Comparator.comparingDouble(
-                candidate -> layout.walkingDistanceToHallMeters(candidate.id(), hall));
-        ParkingSpace closest = candidates.stream().min(distance).orElseThrow();
-        boolean simultaneousArrivals = existingSessions.stream()
-                .anyMatch(session -> session.reservedAt().equals(at));
-        if (!simultaneousArrivals) return closest;
-        double nearest = layout.walkingDistanceToHallMeters(closest.id(), hall);
-        Map<Long, Long> aisleLoads = new HashMap<>();
-        for (ParkingSession session : existingSessions) {
+        return best;
+    }
+
+    private Map<Long, Long> aisleLoads(List<ParkingSession> sessions) {
+        Map<Long, Long> loads = new HashMap<>();
+        for (ParkingSession session : sessions) {
             Long assignedAisleId = null;
             if (session.holdsSpace()) {
                 ParkingSpace assigned = spacesById.get(session.spaceId());
                 if (assigned != null) {
                     assignedAisleId = assigned.aisleId();
-                    aisleLoads.merge(assignedAisleId, 1L, Long::sum);
+                    loads.merge(assignedAisleId, 1L, Long::sum);
                 }
             }
             if (session.status() == ParkingSession.Status.PARKED) {
                 ParkingSpace occupied = spacesById.get(session.lastOccupancy().spaceId());
                 if (occupied != null && !Objects.equals(assignedAisleId, occupied.aisleId())) {
-                    aisleLoads.merge(occupied.aisleId(), 1L, Long::sum);
+                    loads.merge(occupied.aisleId(), 1L, Long::sum);
                 }
             }
         }
-        return candidates.stream()
-                .filter(candidate -> layout.walkingDistanceToHallMeters(candidate.id(), hall) <= nearest + 25)
-                .min(Comparator.comparingLong((ParkingSpace candidate) ->
-                                aisleLoads.getOrDefault(candidate.aisleId(), 0L))
-                        .thenComparing(distance))
-                .orElse(closest);
+        return loads;
     }
 
     private long createSession(ParkingRequest request, ParkingUser user, ParkingSpace space, Instant at) {
@@ -523,8 +578,8 @@ public class ParkingService {
             return;
         }
         List<ParkingSession> currentSessions = new ArrayList<>(activeParkingSessions());
-        List<ParkingSpace> availableSpaces = availableSpaces(currentSessions);
-        Set<List<?>> unavailableRequestTypes = new HashSet<>();
+        var available = availability(currentSessions);
+        Set<Requirements> unavailableRequestTypes = new HashSet<>();
         var iterator = waitingEntries.values().iterator();
         while (iterator.hasNext()) {
             int index = iterator.next();
@@ -533,13 +588,11 @@ public class ParkingService {
                 continue;
             }
             ParkingRequest request = entry.request();
-            UserType userType = entry.user() == null ? UserType.OCCASIONAL : entry.user().type();
-            List<?> requirements = List.of(userType, request.vehicleType(), request.needsCharging(),
-                    request.needsAccessibleSpace(), request.intendedStay().compareTo(LONG_STAY_THRESHOLD) > 0);
+            var requirements = Requirements.from(request, entry.user());
             if (unavailableRequestTypes.contains(requirements)) {
                 continue;
             }
-            ParkingSpace space = findAvailableSpace(request, entry.user(), currentSessions, at, availableSpaces);
+            ParkingSpace space = findAvailableSpace(request, requirements, currentSessions, at, available);
             if (space == null) {
                 // Only reservations are added during this pass, so no matching space can become available.
                 unavailableRequestTypes.add(requirements);
@@ -547,8 +600,10 @@ public class ParkingService {
             }
             long sessionId = createSession(entry, space, at);
             currentSessions.add(sessions.findById(sessionId).orElseThrow());
-            availableSpaces.remove(space);
-            entryQueueRequests.set(index, entry.assign(sessionId, at));
+            available.taken.add(space.id());
+            var assigned = entry.assign(sessionId, at);
+            entryQueueRequests.set(index, assigned);
+            reservedEntries.put(sessionId, assigned);
             waitingPlates.remove(entry.request().licensePlate());
             iterator.remove();
         }
@@ -579,7 +634,7 @@ public class ParkingService {
      */
     public synchronized List<ZoneOccupancy> zoneOccupancy() {
         requireConfiguredLayout();
-        return List.copyOf(occupancyByZone(activeParkingSessions()).values());
+        return List.copyOf(occupancyByZone().values());
     }
 
     /**
@@ -651,19 +706,29 @@ public class ParkingService {
         return Collections.unmodifiableMap(new LinkedHashMap<>(capacities));
     }
 
-    private Map<String, ZoneOccupancy> occupancyByZone(List<ParkingSession> currentSessions) {
+    private Map<String, ZoneOccupancy> occupancyByZone() {
         requireConfiguredLayout();
-        Map<String, Integer> occupied = new HashMap<>();
-        for (ParkingSession session : currentSessions) {
-            if (session.status() == ParkingSession.Status.PARKED) {
-                String zoneCode = layout.positionOf(session.lastOccupancy().spaceId()).zoneCode();
-                occupied.merge(zoneCode, 1, Integer::sum);
-            }
-        }
         Map<String, ZoneOccupancy> result = new LinkedHashMap<>();
         zoneCapacities.forEach((zoneCode, capacity) -> result.put(zoneCode,
-                new ZoneOccupancy(zoneCode, occupied.getOrDefault(zoneCode, 0), capacity)));
+                new ZoneOccupancy(zoneCode, occupiedByZone.getOrDefault(zoneCode, 0), capacity)));
         return result;
+    }
+
+    private record OverstayCheck(ParkingSession session, SpaceOccupancy occupancy, Instant limit) {}
+
+    private void trackOccupancy(ParkingSession session) {
+        var occupancy = session.lastOccupancy();
+        changeOccupancy(occupancy.spaceId(), 1);
+        if (!occupancy.correctlyParked()) wronglyParked.put(session.id(), session);
+        if (session.overstayPenalty() == null) {
+            Instant parkedAt = occupancy.parkedAt();
+            Instant limit = parkedAt.plus(session.request().intendedStay().minus(session.occupiedDurationThrough(parkedAt)));
+            overstayChecks.add(new OverstayCheck(session, occupancy, limit));
+        }
+    }
+
+    private void changeOccupancy(long spaceId, int delta) {
+        if (layout != null) occupiedByZone.merge(layout.positionOf(spaceId).zoneCode(), delta, Integer::sum);
     }
 
     private boolean acceptsNewAssignment(ParkingSpace candidate, Map<String, ZoneOccupancy> occupancy) {
@@ -684,7 +749,7 @@ public class ParkingService {
         if (layout == null) {
             return;
         }
-        Map<String, ZoneOccupancy> occupancy = occupancyByZone(activeParkingSessions());
+        Map<String, ZoneOccupancy> occupancy = occupancyByZone();
         occupancy.forEach((zoneCode, status) -> {
             updateThreshold(status, at, status.warningActive(), zoneAlerts, activeZoneAlerts, 80);
             updateThreshold(status, at, status.allocationPaused(), zoneAllocationPauses, activeZoneAllocationPauses, 90);
@@ -710,31 +775,29 @@ public class ParkingService {
      * Checks the space against the requested vehicle, facilities, stay length, and user permissions.
      *
      * @param space    the candidate parking space
-     * @param request  the driver's entry request
-     * @param userType the category used to check parking privileges
+     * @param requirements the vehicle, stay, facilities and parking privileges
      * @return whether the space meets the allocation rules
      */
-    private boolean matchesRequest(ParkingSpace space, ParkingRequest request, UserType userType) {
-        if (space.vehicleType() != request.vehicleType()
-                || (request.needsCharging() && !space.hasCharger())
-                || space.accessible() != request.needsAccessibleSpace()) {
+    private boolean matchesRequest(ParkingSpace space, Requirements requirements) {
+        if (space.vehicleType() != requirements.vehicleType
+                || (requirements.charging && !space.hasCharger())
+                || space.accessible() != requirements.accessible) {
             return false;
         }
 
         // Exactly three days is a short stay. Longer stays use only the long-term section.
-        boolean longStay = request.intendedStay().compareTo(LONG_STAY_THRESHOLD) > 0;
-        if (longStay) {
+        if (requirements.longStay) {
             return space.category() == SpaceCategory.LONG_TERM;
         }
 
         // Large vehicles use commercial spaces for short stays. Staff may also use general-use spaces.
-        if (request.vehicleType() == VehicleType.LARGE_VEHICLE) {
+        if (requirements.vehicleType == VehicleType.LARGE_VEHICLE) {
             return space.category() == SpaceCategory.COMMERCIAL;
         }
         return switch (space.category()) {
             case GENERAL_USE -> true;
-            case AIRPORT_EMPLOYEE -> userType == UserType.AIRPORT_EMPLOYEE;
-            case AIRLINE_STAFF -> userType == UserType.AIRLINE_STAFF;
+            case AIRPORT_EMPLOYEE -> requirements.userType == UserType.AIRPORT_EMPLOYEE;
+            case AIRLINE_STAFF -> requirements.userType == UserType.AIRLINE_STAFF;
             case COMMERCIAL, LONG_TERM -> false;
         };
     }
@@ -756,6 +819,7 @@ public class ParkingService {
         ParkingSession session = requireSession(sessionId);
         session.confirmEntry(at);
         sessions.save(session);
+        reservedEntries.remove(sessionId);
         if (session.userType() == UserType.TRANSPORT_OPERATOR) {
             var pass = billing.activatePass(session, at);
             if (database != null) database.pass(pass);
@@ -779,22 +843,26 @@ public class ParkingService {
         }
         ParkingSession session = requireSession(sessionId);
         requireSpace(observedSpaceId);
-        List<ParkingSession> otherSessions = activeParkingSessions().stream()
-                .filter(other -> other.id() != sessionId).toList();
-        if (otherSessions.stream().anyMatch(other -> other.occupiesSpace(observedSpaceId))) {
-            throw new IllegalStateException("Space already has a confirmed occupant");
+        boolean assignedToAnother = false;
+        boolean assignedSpaceTaken = false;
+        for (var other : activeParkingSessions()) {
+            if (other.id() == sessionId) continue;
+            if (other.occupiesSpace(observedSpaceId)) {
+                throw new IllegalStateException("Space already has a confirmed occupant");
+            }
+            assignedToAnother |= reservesSpace(other, observedSpaceId);
+            if (observedSpaceId != session.spaceId()) {
+                assignedSpaceTaken |= reservesSpace(other, session.spaceId()) || other.occupiesSpace(session.spaceId());
+            }
         }
-
-        boolean assignedToAnother = otherSessions.stream().anyMatch(other -> reservesSpace(other, observedSpaceId));
         boolean correctlyParked = observedSpaceId == session.spaceId() && !assignedToAnother;
         session.confirmParking(observedSpaceId, at, correctlyParked);
+        trackOccupancy(session);
         if (correctlyParked) {
             wrongParking.close(sessionId, true, at);
         } else {
             // If the vehicle parks incorrectly again, its original space may already be reserved for another vehicle.
-            boolean assignedSpaceTaken = otherSessions.stream().anyMatch(other ->
-                    reservesSpace(other, session.spaceId()) || other.occupiesSpace(session.spaceId()));
-            if (!assignedSpaceTaken) {
+            if (!(observedSpaceId == session.spaceId() ? assignedToAnother : assignedSpaceTaken)) {
                 session.retainAssignedSpace();
             }
             wrongParking.observeWrongParking(session, observedSpaceId, at);
@@ -850,6 +918,8 @@ public class ParkingService {
      */
     private void confirmSpaceDeparture(ParkingSession session, Instant at) {
         session.confirmSpaceDeparture(at);
+        changeOccupancy(session.lastOccupancy().spaceId(), -1);
+        wronglyParked.remove(session.id());
         if (!session.lastOccupancy().correctlyParked()) {
             wrongParking.checkDeadline(session.id(), at);
         }
@@ -935,6 +1005,7 @@ public class ParkingService {
         boolean releasesSpace = session.holdsSpace();
         session.confirmExit(at);
         sessions.save(session);
+        billing.recordExit(session);
         if (database != null && session.settledCharge() != null
                 && session.settledCharge().monthlyParkingFee().signum() > 0) {
             database.bill(billing.monthlyBill(session.userId(), YearMonth.from(at.atZone(database.timeZone()))));
@@ -1033,9 +1104,11 @@ public class ParkingService {
             return;
         }
         Objects.requireNonNull(at, "Check time is required");
-        for (ParkingSession session : activeParkingSessions()) {
-            if (session.status() == ParkingSession.Status.PARKED && assessOverstay(session, at)) {
-                sessions.save(session);
+        while (!overstayChecks.isEmpty() && overstayChecks.element().limit.isBefore(at)) {
+            var check = overstayChecks.remove();
+            if (check.session.status() == ParkingSession.Status.PARKED && check.session.lastOccupancy() == check.occupancy
+                    && assessOverstay(check.session, at)) {
+                sessions.save(check.session);
             }
         }
     }
@@ -1123,12 +1196,9 @@ public class ParkingService {
             });
             return;
         }
-        for (ParkingSession session : activeParkingSessions()) {
-            if (session.status() == ParkingSession.Status.PARKED) {
-                SpaceOccupancy occupancy = session.lastOccupancy();
-                if (!occupancy.correctlyParked() && !occupancy.parkedAt().isAfter(at)) {
-                    wrongParking.checkDeadline(session.id(), at);
-                }
+        for (ParkingSession session : wronglyParked.values()) {
+            if (!session.lastOccupancy().parkedAt().isAfter(at)) {
+                wrongParking.checkDeadline(session.id(), at);
             }
         }
     }
@@ -1190,7 +1260,7 @@ public class ParkingService {
     }
 
     private void requireSpace(long spaceId) {
-        if (spaces.stream().noneMatch(space -> space.id() == spaceId)) {
+        if (!spacesById.containsKey(spaceId)) {
             throw new IllegalArgumentException("Unknown parking space: " + spaceId);
         }
     }

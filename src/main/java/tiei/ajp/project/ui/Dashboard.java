@@ -292,7 +292,7 @@ public class Dashboard extends JFrame {
 
     private PageData readPage(int requestedPage) {
         var now = desk.now();
-        if (!desk.isTrafficRunning() && desk.savedRun() == null) desk.devices.checkDeadlines(now);
+        if (desk.allowsManualActions()) desk.devices.checkDeadlines(now);
         synchronized (desk.service) {
             var incidents = desk.service.securityIncidents();
             var warnings = desk.service.zoneOccupancyAlerts();

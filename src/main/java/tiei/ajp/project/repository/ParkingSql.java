@@ -14,6 +14,7 @@ import tiei.ajp.project.utils.Insert;
 import tiei.ajp.project.utils.Select;
 import tiei.ajp.project.utils.Update;
 import tiei.ajp.project.utils.Param;
+import tiei.ajp.project.utils.Jdbc.Key;
 import tiei.ajp.project.utils.Jdbc.RowMapper;
 
 /**
@@ -85,7 +86,7 @@ public interface ParkingSql {
     <T> List<T> waitingPlans(@Param("run") long run, RowMapper<T> mapper);
 
     @Update("UPDATE entry_requests SET scan_data=:payload WHERE entry_request_id=:id")
-    int setWaitingPlan(@Param("id") long id, @Param("payload") String payload);
+    int setWaitingPlan(@Param("id") Object id, @Param("payload") String payload);
 
     @Update("""
             UPDATE simulation_runs SET random_state_json=:state, simulation_time=:at,
@@ -176,7 +177,7 @@ public interface ParkingSql {
             UPDATE parking_alerts SET alert_status='RESOLVED', resolved_at=:at
             WHERE run_id=:run AND session_id=:session AND alert_type='PARKING_OVERSTAY' AND alert_status='ACTIVE'
             """)
-    int resolveOverstay(@Param("run") long run, @Param("session") long session, @Param("at") java.time.Instant at);
+    int resolveOverstay(@Param("run") long run, @Param("session") Object session, @Param("at") java.time.Instant at);
 
     @Update("UPDATE simulation_runs SET run_status='COMPLETED', finished_at=UTC_TIMESTAMP(6) WHERE run_id=:run")
     int finishManualRun(@Param("run") long run);
@@ -225,7 +226,7 @@ public interface ParkingSql {
             :accessible_permit_verified, :departing_flight_at, :is_arrival_flight_trip, :requested_at, :assigned_at
             )
             """, generatedKey = true)
-    long entryRequests(Map<String, Object> values);
+    Key entryRequests(Map<String, Object> values);
 
     @Insert(value = """
             INSERT INTO parking_sessions (
@@ -240,7 +241,7 @@ public interface ParkingSql {
             :accessible_permit_verified, :session_status, :reserved_at, :assigned_at, :entry_gate_id
             )
             """, generatedKey = true)
-    long parkingSessions(Map<String, Object> values);
+    Key parkingSessions(Map<String, Object> values);
 
     @Insert("""
             INSERT INTO space_occupancies (
@@ -258,9 +259,9 @@ public interface ParkingSql {
             airport_id, user_code, display_name, user_type, airline_id, credential_code, credential_type
             ) VALUES (
             :airport_id, :user_code, :display_name, :user_type, :airline_id, :credential_code, :credential_type
-            )
+            ) ON DUPLICATE KEY UPDATE user_id=LAST_INSERT_ID(user_id)
             """, generatedKey = true)
-    long parkingUsers(Map<String, Object> values);
+    Key parkingUsers(Map<String, Object> values);
 
     @Insert(value = """
             INSERT INTO registered_vehicles (
@@ -269,11 +270,11 @@ public interface ParkingSql {
             :user_id, :license_plate, :vehicle_type, :length_m, :width_m, :height_m, :accessible_permit_verified
             )
             ON DUPLICATE KEY UPDATE
-            user_id=VALUES(user_id), vehicle_type=VALUES(vehicle_type), length_m=VALUES(length_m),
+            vehicle_id=LAST_INSERT_ID(vehicle_id), user_id=VALUES(user_id), vehicle_type=VALUES(vehicle_type), length_m=VALUES(length_m),
             width_m=VALUES(width_m), height_m=VALUES(height_m),
             accessible_permit_verified=VALUES(accessible_permit_verified)
             """, generatedKey = true)
-    long registeredVehicles(Map<String, Object> values);
+    Key registeredVehicles(Map<String, Object> values);
 
     @Insert(value = """
             INSERT INTO security_incidents (
@@ -284,7 +285,7 @@ public interface ParkingSql {
             :detected_at
             )
             """, generatedKey = true)
-    long securityIncidents(Map<String, Object> values);
+    Key securityIncidents(Map<String, Object> values);
 
     @Insert("""
             INSERT INTO patrol_messages (
@@ -319,7 +320,7 @@ public interface ParkingSql {
             :threshold_percent, :occupied_spaces, :zone_capacity, :detected_at, :alert_message
             )
             """, generatedKey = true)
-    long parkingAlerts(Map<String, Object> values);
+    Key parkingAlerts(Map<String, Object> values);
 
     @Insert("""
             INSERT INTO parking_space_state (
@@ -354,8 +355,13 @@ public interface ParkingSql {
             transaction_status, amount, currency_code, idempotency_key, initiated_at, completed_at
             ) VALUES (
             :run_id, :session_id, :monthly_bill_id, :transport_pass_payment_id, :transaction_type,
-            :payment_method, :transaction_status, :amount, :currency_code, :idempotency_key, :initiated_at,
-            :completed_at
+            :payment_method, :transaction_status, :amount, :currency_code,
+            CASE :transaction_type
+                WHEN 'EXIT_PAYMENT' THEN CONCAT('exit:', :session_id)
+                WHEN 'SUBSCRIPTION_DEBIT' THEN CONCAT('subscription:', :session_id)
+                WHEN 'EMPLOYEE_MONTHLY_DEBIT' THEN CONCAT('monthly:', :monthly_bill_id)
+                WHEN 'TRANSPORT_PASS_PURCHASE' THEN CONCAT('pass:', :transport_pass_payment_id)
+            END, :initiated_at, :completed_at
             )
             ON DUPLICATE KEY UPDATE
             idempotency_key=VALUES(idempotency_key)
@@ -409,6 +415,13 @@ public interface ParkingSql {
             event_status=VALUES(event_status)
             """)
     int simulationEvents(Map<String, Object> values);
+
+    @Insert("""
+            INSERT INTO simulation_events (run_id, event_sequence, event_type, scheduled_at, event_status, event_payload)
+            VALUES (:run, :sequence, 'PATROL_RESPONSE', :at, 'PENDING',
+                JSON_OBJECT('incident', CAST(:incident AS UNSIGNED)))
+            """)
+    int patrolResponse(Map<String, Object> values);
 
     @Update("""
             UPDATE entry_requests SET request_status='ASSIGNED', assigned_at=:assigned_at WHERE entry_request_id=:id
@@ -523,15 +536,15 @@ public interface ParkingSql {
     @Select("""
             SELECT occupancy_id FROM space_occupancies WHERE session_id=:session AND occupancy_sequence=:sequence
             """)
-    <T> List<T> occupancy(@Param("session") Object session, @Param("sequence") Object sequence, RowMapper<T> mapper);
+    Key occupancy(@Param("session") Object session, @Param("sequence") Object sequence);
 
     @Select("""
             SELECT monthly_bill_id FROM employee_monthly_bills WHERE run_id=:run AND user_id=:user AND billing_month=:month
             """)
-    <T> List<T> bill(@Param("run") Object run, @Param("user") Object user, @Param("month") Object month, RowMapper<T> mapper);
+    Key bill(@Param("run") Object run, @Param("user") Object user, @Param("month") Object month);
 
     @Select("""
             SELECT transport_pass_payment_id FROM transport_pass_payments WHERE run_id=:run AND license_plate=:plate AND billing_month=:month
             """)
-    <T> List<T> pass(@Param("run") Object run, @Param("plate") Object plate, @Param("month") Object month, RowMapper<T> mapper);
+    Key pass(@Param("run") Object run, @Param("plate") Object plate, @Param("month") Object month);
 }

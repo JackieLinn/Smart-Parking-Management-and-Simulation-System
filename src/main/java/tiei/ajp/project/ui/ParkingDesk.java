@@ -48,6 +48,7 @@ public class ParkingDesk {
     private volatile boolean startingTraffic;
     private volatile boolean simulationTime;
     private volatile ParkingDatabase.Run savedRun;
+    private volatile boolean recoveryRequired;
     private Instant initialReportTime;
 
     ParkingDesk(ParkingService service, int timeScale) {
@@ -150,6 +151,18 @@ public class ParkingDesk {
 
     boolean isTrafficRunning() {
         return startingTraffic || runningTraffic != null;
+    }
+
+    boolean allowsManualActions() {
+        return !recoveryRequired && !isTrafficRunning() && savedRun == null;
+    }
+
+    boolean recoveryRequired() {
+        return recoveryRequired;
+    }
+
+    void requireRecovery() {
+        recoveryRequired = true;
     }
 
     void prepareTrafficStart() {

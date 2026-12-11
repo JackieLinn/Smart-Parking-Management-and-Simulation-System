@@ -103,12 +103,16 @@ public class ParkingSimulation {
     }
 
     void transaction(ParkingService parking, Runnable work) {
+        withParkingState(parking, () -> parking.database().transaction(() -> {
+            work.run();
+            return null;
+        }));
+    }
+
+    void withParkingState(ParkingService parking, Runnable work) {
         synchronized (devices) {
             synchronized (parking) {
-                parking.database().transaction(() -> {
-                    work.run();
-                    return null;
-                });
+                work.run();
             }
         }
     }

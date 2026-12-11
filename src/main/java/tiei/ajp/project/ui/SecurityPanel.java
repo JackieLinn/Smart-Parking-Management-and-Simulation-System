@@ -184,7 +184,7 @@ public class SecurityPanel extends JPanel {
         }
         selected = next;
         var incident = selected;
-        boolean manual = !owner.desk.isTrafficRunning() && owner.desk.savedRun() == null;
+        boolean manual = owner.desk.allowsManualActions();
         boolean inReview = incident != null && incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
         boolean onDuty = manual && incident != null && incident.isOpen() && incident.assignment() != null
                 && incident.assignment().completedAt() == null;
@@ -249,7 +249,7 @@ public class SecurityPanel extends JPanel {
     }
 
     private void execute(Runnable command, String confirmation) {
-        if (owner.desk.isTrafficRunning() || owner.desk.savedRun() != null) return;
+        if (!owner.desk.allowsManualActions()) return;
         try {
             command.run();
             owner.refresh();

@@ -857,11 +857,11 @@ public class Overview extends JPanel implements Scrollable {
         text.setOpaque(false);
         text.setBorder(BorderFactory.createEmptyBorder(12, 8, 12, 8));
         String action = space.disabled() ? "恢复车位" : "停用车位";
-        boolean manual = !desk.isTrafficRunning() && desk.savedRun() == null;
+        boolean manual = desk.allowsManualActions();
         Object[] options = manual ? new Object[]{action, "关闭"} : new Object[]{"关闭"};
         int selected = JOptionPane.showOptionDialog(this, text, "车位详情 · " + spot.code(),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
-        if (manual && !desk.isTrafficRunning() && desk.savedRun() == null && selected == 0) {
+        if (manual && desk.allowsManualActions() && selected == 0) {
             try {
                 desk.setSpaceEnabled(spot.id(), space.disabled());
                 refresh();

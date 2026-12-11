@@ -11,33 +11,32 @@ import tiei.ajp.project.model.MonthlyParkingBill;
 import tiei.ajp.project.model.ParkingPricing;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.TransportPassPayment;
-import tiei.ajp.project.repository.ParkingSessionRepository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /**
  * Maintains simulated monthly payments. Calls are coordinated by the parking service.
  */
 class ParkingBillingService {
     private final ParkingPricing pricing;
-    private final ParkingSessionRepository sessions;
     private final ZoneId billingZone;
+    private final Map<YearMonth, Map<Long, Map<Long, ParkingSession>>> employeeVisits = new HashMap<>();
     private final Map<YearMonth, Map<Long, Instant>> employeeDebits = new HashMap<>();
     private final Map<YearMonth, Map<String, TransportPassPayment>> transportPasses = new LinkedHashMap<>();
 
-    ParkingBillingService(ParkingPricing pricing, ParkingSessionRepository sessions, ZoneId billingZone) {
+    ParkingBillingService(ParkingPricing pricing, List<ParkingSession> sessions, ZoneId billingZone) {
         this.pricing = pricing;
-        this.sessions = sessions;
         this.billingZone = Objects.requireNonNull(billingZone, "Billing time zone is required");
+        sessions.forEach(this::recordExit);
     }
 
     /**
@@ -65,17 +64,23 @@ class ParkingBillingService {
         }
     }
 
+    void clearVisits() {
+        employeeVisits.clear();
+    }
+
+    void recordExit(ParkingSession session) {
+        if (session.userId() == null || session.exitedAt() == null || session.settledCharge() == null
+                || !isMonthlyEmployee(session)) return;
+        employeeVisits.computeIfAbsent(monthOf(session.exitedAt()), month -> new HashMap<>())
+                .computeIfAbsent(session.userId(), user -> new TreeMap<>()).put(session.id(), session);
+    }
+
     MonthlyParkingBill monthlyBill(long userId, YearMonth month) {
         Objects.requireNonNull(month, "Billing month is required");
-        List<ParkingSession> visits = sessions.findAll().stream()
-                .filter(session -> Objects.equals(session.userId(), userId) && session.exitedAt() != null)
-                .filter(session -> session.settledCharge() != null && isMonthlyEmployee(session))
-                .filter(session -> month.equals(monthOf(session.exitedAt())))
-                .sorted(Comparator.comparingLong(ParkingSession::id)).toList();
-        BigDecimal total = visits.stream().map(session -> session.settledCharge().monthlyParkingFee())
+        var visits = employeeVisits.getOrDefault(month, Map.of()).getOrDefault(userId, Map.of());
+        BigDecimal total = visits.values().stream().map(session -> session.settledCharge().monthlyParkingFee())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new MonthlyParkingBill(userId, month, visits.stream().map(ParkingSession::id).toList(),
-                total, debitedAt(userId, month));
+        return new MonthlyParkingBill(userId, month, List.copyOf(visits.keySet()), total, debitedAt(userId, month));
     }
 
     MonthlyParkingBill debitMonthlyBill(long userId, YearMonth month, Instant at) {

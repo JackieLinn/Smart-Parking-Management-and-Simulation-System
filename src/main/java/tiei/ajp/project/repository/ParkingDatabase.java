@@ -10,6 +10,7 @@ package tiei.ajp.project.repository;
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.model.*;
 import tiei.ajp.project.utils.Jdbc;
+import tiei.ajp.project.utils.Jdbc.Key;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 import tiei.ajp.project.utils.ParkingPricingLoader;
 
@@ -47,14 +48,17 @@ public class ParkingDatabase implements AutoCloseable {
     private final List<Flight> flights;
     private final Map<LocalDate, List<Flight>> flightsByDay = new HashMap<>();
     private final Map<String, Long> flightIds = new HashMap<>();
-    private final Map<Long, Long> requests = new HashMap<>();
+    private final Map<Long, Object> requests = new HashMap<>();
+    private final Map<Long, Key> requestKeys = new HashMap<>();
+    private final Map<Long, Key> sessionKeys = new HashMap<>();
+    private final Map<Long, Key> accountKeys = new HashMap<>();
     private final Map<Long, ParkingSession> visits = new LinkedHashMap<>();
     private final Map<String, ParkingSession> activePlates = new LinkedHashMap<>();
     private final Map<Long, SecurityIncident> incidents = new LinkedHashMap<>();
-    private final Map<Long, Long> incidentIds = new HashMap<>();
-    private final Map<DeviceAlert, Long> deviceAlerts = new IdentityHashMap<>();
-    private final Map<String, Long> zoneAlerts = new HashMap<>();
-    private final Map<String, Long> registered = new HashMap<>();
+    private final Map<Long, Object> incidentIds = new HashMap<>();
+    private final Map<DeviceAlert, Object> deviceAlerts = new IdentityHashMap<>();
+    private final Map<String, Object> zoneAlerts = new HashMap<>();
+    private final Map<String, Object> registered = new HashMap<>();
     private final Map<String, Long> accounts = new HashMap<>();
     private String currency;
     private List<ParkingSession> visitSnapshot = List.of();
@@ -63,6 +67,8 @@ public class ParkingDatabase implements AutoCloseable {
     private long historyCacheRun;
     private List<ParkingSession> historyCache = List.of();
     private long nextIncident = 1;
+    // Keep live console IDs increasing and separate from IDs loaded on resume.
+    private long nextLiveId = 1L << 62;
 
     private ParkingDatabase(Jdbc jdbc, String airportCode) throws IOException {
         this.jdbc = jdbc;
@@ -134,7 +140,7 @@ public class ParkingDatabase implements AutoCloseable {
                 + "?connectTimeout=3000&socketTimeout=15000&sslMode=PREFERRED&allowPublicKeyRetrieval=true");
         String user = setting("PARKING_DB_USER", config.getProperty("MYSQL_USER", "myuser"));
         String password = setting("PARKING_DB_PASSWORD", config.getProperty("MYSQL_PASSWORD", ""));
-        Jdbc jdbc = new Jdbc(url, user, password);
+        Jdbc jdbc = new Jdbc(url, user, password, true);
         try {
             return new ParkingDatabase(jdbc, setting("PARKING_AIRPORT_CODE", "SIM-AIRPORT-01"));
         } catch (IOException | RuntimeException error) {
@@ -270,6 +276,27 @@ public class ParkingDatabase implements AutoCloseable {
         return jdbc.inTransaction();
     }
 
+    public Jdbc.WriteBatch recordWrites(Runnable action) {
+        return jdbc.recordWrites(action);
+    }
+
+    public void writeBatches(List<Jdbc.WriteBatch> batches) {
+        jdbc.writeBatches(batches);
+    }
+
+    private long liveId(Key key, Map<Long, Key> keys) {
+        if (!jdbc.recordingWrites()) return key.value();
+        long id = nextLiveId++;
+        keys.put(id, key);
+        return id;
+    }
+
+    private static Object databaseId(Long id, Map<Long, Key> keys) {
+        if (id == null) return null;
+        var key = keys.get(id);
+        return key == null ? id : key;
+    }
+
     public void begin(String name, Instant at, int scale, int count, long seed, String config) {
         run = sql.simulationRuns(values("airport_id", airport, "run_name", name, "run_status", "RUNNING",
                 "scenario_name", name, "scenario_config", config, "pricing_config", pricingJson,
@@ -277,6 +304,9 @@ public class ParkingDatabase implements AutoCloseable {
                 "started_at", Instant.now(), "simulation_time", at, "expected_vehicle_count", count,
                 "layout_fingerprint", sha256(layoutJson)));
         requests.clear();
+        requestKeys.clear();
+        sessionKeys.clear();
+        accountKeys.clear();
         registered.clear();
         accounts.clear();
         zoneAlerts.clear();
@@ -640,13 +670,9 @@ public class ParkingDatabase implements AutoCloseable {
         return sql.maxEvent(run, row -> row.getLong("seq")).getFirst() + 1;
     }
 
-    public long incidentDatabaseId(long id) {
-        return incidentIds.getOrDefault(id, id);
-    }
-
-    public long incidentLocalId(long databaseId) {
-        return incidentIds.entrySet().stream().filter(entry -> entry.getValue() == databaseId)
-                .mapToLong(Map.Entry::getKey).findFirst().orElse(databaseId);
+    public void appendPatrolResponse(long sequence, Instant at, long incident) {
+        sql.patrolResponse(values("run", run, "sequence", sequence, "at", at,
+                "incident", incidentIds.getOrDefault(incident, incident)));
     }
 
     public List<Event> pendingEvents() {
@@ -695,7 +721,7 @@ public class ParkingDatabase implements AutoCloseable {
     }
 
     public void waitingPlan(long request, String payload) {
-        sql.setWaitingPlan(request, payload);
+        sql.setWaitingPlan(databaseId(request, requestKeys), payload);
     }
 
     public List<String> waitingPlans() {
@@ -718,24 +744,30 @@ public class ParkingDatabase implements AutoCloseable {
         Long id = accounts.get(code);
         if (id == null) {
             Long airline = prototype.type() == UserType.AIRLINE_STAFF ? airlines.get(request.airlineCode()) : null;
-            var existing = sql.account(airport, code, row -> row.getLong(1));
-            id = existing.isEmpty() ? sql.parkingUsers(values("airport_id", airport, "user_code", code, "display_name",
+            var fields = values("airport_id", airport, "user_code", code, "display_name",
                     prototype.displayName() + " " + request.licensePlate(), "user_type", prototype.type(),
                     "airline_id", airline, "credential_code", code, "credential_type", switch (prototype.type()) {
                         case SUBSCRIBER -> "SUBSCRIPTION_CARD";
                         case TRANSPORT_OPERATOR -> "TRANSPORT_PASS";
                         default -> "BADGE";
-                    })) : existing.getFirst();
+                    });
+            if (jdbc.recordingWrites()) {
+                id = liveId(sql.parkingUsers(fields), accountKeys);
+            } else {
+                var existing = sql.account(airport, code, row -> row.getLong(1));
+                id = existing.isEmpty() ? sql.parkingUsers(fields).value() : existing.getFirst();
+            }
             accounts.put(code, id);
         }
         if (prototype.type() == UserType.TRANSPORT_OPERATOR || request.hasAccessiblePermit()) {
-            long account = id;
+            Object account = databaseId(id, accountKeys);
             registered.computeIfAbsent(request.licensePlate(), plate -> {
-                var existing = sql.vehicle(plate, row -> row.getLong(1));
                 var fields = values("user_id", account, "license_plate", plate, "vehicle_type", request.vehicleType(),
                         "length_m", dimensions[0], "width_m", dimensions[1], "height_m", dimensions[2],
                         "accessible_permit_verified", request.hasAccessiblePermit());
-                return existing.isEmpty() ? sql.registeredVehicles(fields)
+                if (jdbc.recordingWrites()) return sql.registeredVehicles(fields);
+                var existing = sql.vehicle(plate, row -> row.getLong(1));
+                return existing.isEmpty() ? sql.registeredVehicles(fields).value()
                         : updateRegistration(existing.getFirst(), fields);
             });
         }
@@ -755,9 +787,9 @@ public class ParkingDatabase implements AutoCloseable {
     public long addRequest(ParkingRequest request, ParkingUser user, String gate, Instant at, double[] dimensions) {
         Long departure = flightId(request.departingFlightNumber(), "DEPARTURE", at);
         Long arrival = flightId(request.arrivingFlightNumber(), "ARRIVAL", at);
-        long id = sql.entryRequests(values(
+        var key = sql.entryRequests(values(
                 "run_id", run, "gate_id", gates.get(gate), "request_status", "WAITING",
-                "license_plate", request.licensePlate(), "user_id", user == null ? null : user.id(),
+                "license_plate", request.licensePlate(), "user_id", user == null ? null : databaseId(user.id(), accountKeys),
                 "user_type_snapshot", user == null ? UserType.OCCASIONAL : user.type(),
                 "vehicle_id", registered.get(request.licensePlate()), "vehicle_type", request.vehicleType(),
                 "vehicle_length_m", dimensions[0], "vehicle_width_m", dimensions[1], "vehicle_height_m", dimensions[2],
@@ -770,7 +802,7 @@ public class ParkingDatabase implements AutoCloseable {
                 "needs_charging", request.needsCharging(), "needs_accessible_space", request.needsAccessibleSpace(),
                 "accessible_permit_verified", request.hasAccessiblePermit(), "departing_flight_at", request.departingFlightAt(),
                 "is_arrival_flight_trip", request.arrivingFlight(), "requested_at", at, "assigned_at", null));
-        return id;
+        return liveId(key, requestKeys);
     }
 
     private Long flightId(String number, String direction, Instant at) {
@@ -781,9 +813,10 @@ public class ParkingDatabase implements AutoCloseable {
 
     public long addSession(long entry, String gate, ParkingRequest request, ParkingUser user, long space,
                            Instant requestedAt, Instant assignedAt) {
-        long id = sql.parkingSessions(values(
-                "run_id", run, "entry_request_id", entry, "vehicle_id", registered.get(request.licensePlate()),
-                "user_id", user == null ? null : user.id(), "license_plate", request.licensePlate(),
+        Object entryKey = databaseId(entry, requestKeys);
+        var key = sql.parkingSessions(values(
+                "run_id", run, "entry_request_id", entryKey, "vehicle_id", registered.get(request.licensePlate()),
+                "user_id", user == null ? null : databaseId(user.id(), accountKeys), "license_plate", request.licensePlate(),
                 "user_type_snapshot", user == null ? UserType.OCCASIONAL : user.type(),
                 "vehicle_type_snapshot", request.vehicleType(), "assigned_space_id", spaces.get(space),
                 "resolved_hall_id", halls.get(request.destinationHallCode()),
@@ -793,8 +826,9 @@ public class ParkingDatabase implements AutoCloseable {
                 "needs_charging", request.needsCharging(), "needs_accessible_space", request.needsAccessibleSpace(),
                 "accessible_permit_verified", request.hasAccessiblePermit(), "session_status", "RESERVED",
                 "reserved_at", assignedAt, "assigned_at", assignedAt, "entry_gate_id", gates.get(gate)));
-        sql.requestAssigned(values("id", entry, "assigned_at", assignedAt));
-        requests.put(id, entry);
+        long id = liveId(key, sessionKeys);
+        sql.requestAssigned(values("id", entryKey, "assigned_at", assignedAt));
+        requests.put(id, entryKey);
         return id;
     }
 
@@ -838,13 +872,13 @@ public class ParkingDatabase implements AutoCloseable {
     }
 
     private void storeSession(ParkingSession session) {
-        long id = session.id();
+        Object id = databaseId(session.id(), sessionKeys);
         sql.sessionState(values("status", session.status(), "released", !session.holdsSpace(),
                 "entered_at", session.enteredAt(), "arrived_at_exit", session.arrivedAtExit(),
                 "exit_gate_id", gates.get(session.exitGateCode()), "paid_at", session.paidAt(),
                 "payment_method", session.paymentMethod(), "exited_at", session.exitedAt(), "id", id));
         if (session.status() == ParkingSession.Status.ENTERED) {
-            sql.requestEntered(values("id", requests.get(id), "entered_at", session.enteredAt()));
+            sql.requestEntered(values("id", requests.get(session.id()), "entered_at", session.enteredAt()));
         }
         var occupancies = session.occupancies();
         if (!occupancies.isEmpty()) {
@@ -854,7 +888,7 @@ public class ParkingDatabase implements AutoCloseable {
                     "occupancy_sequence", sequence, "correctly_parked", occupancy.correctlyParked(),
                     "parked_at", occupancy.parkedAt(), "left_at", occupancy.leftAt()));
             if (occupancy.accessibleSpacePenalty() != null) {
-                long occupancyId = sql.occupancy(id, sequence, row -> row.getLong(1)).getFirst();
+                var occupancyId = sql.occupancy(id, sequence);
                 storePenalty(id, null, occupancyId, occupancy.accessibleSpacePenalty(), "ACCESSIBILITY_CHECK");
             }
         }
@@ -888,8 +922,8 @@ public class ParkingDatabase implements AutoCloseable {
     }
 
     private void storeIncident(SecurityIncident incident) {
-        long id = incidentIds.computeIfAbsent(incident.id(), ignored -> sql.securityIncidents(values(
-                "run_id", run, "session_id", incident.sessionId(), "incident_type", "WRONG_PARKING",
+        Object id = incidentIds.computeIfAbsent(incident.id(), ignored -> sql.securityIncidents(values(
+                "run_id", run, "session_id", databaseId(incident.sessionId(), sessionKeys), "incident_type", "WRONG_PARKING",
                 "assigned_space_id", spaces.get(incident.assignedSpaceId()), "last_observed_space_id",
                 spaces.get(incident.lastWrongSpaceId()), "incident_status", incident.status(),
                 "detected_at", incident.detectedAt())));
@@ -912,13 +946,13 @@ public class ParkingDatabase implements AutoCloseable {
         if (fine == null) {
             if (incident.reviewed()) sql.waiveIncidentFine(values("id", id));
         } else {
-            storePenalty(incident.sessionId(), id, null, new ParkingPenalty(ParkingPenalty.Type.WRONG_PARKING,
+            storePenalty(databaseId(incident.sessionId(), sessionKeys), id, null, new ParkingPenalty(ParkingPenalty.Type.WRONG_PARKING,
                     fine.amount(), fine.issuedAt(), incident.lastWrongSpaceId(),
                     assignment == null ? null : assignment.officerId()), fine.reason().name());
         }
     }
 
-    private void storePenalty(long session, Long incident, Long occupancy, ParkingPenalty penalty, String reason) {
+    private void storePenalty(Object session, Object incident, Object occupancy, ParkingPenalty penalty, String reason) {
         sql.parkingPenalties(values("run_id", run, "session_id", session, "incident_id", incident, "occupancy_id", occupancy,
                 "space_id", spaces.get(penalty.spaceId()), "officer_id", penalty.officerId(), "penalty_type", penalty.type(),
                 "fine_reason", reason, "amount", penalty.amount(), "currency_code", currency(), "issued_at", penalty.issuedAt()));
@@ -926,13 +960,14 @@ public class ParkingDatabase implements AutoCloseable {
 
     private void storeCharge(ParkingSession session) {
         var charge = session.settledCharge();
+        Object id = databaseId(session.id(), sessionKeys);
         BigDecimal discount = BigDecimal.ZERO;
         if (charge.settlement() != ParkingPricing.Settlement.MONTHLY_PASS && charge.baseParkingFee().signum() > 0) {
             discount = charge.baseParkingFee().subtract(charge.parkingFee()).multiply(BigDecimal.valueOf(100))
                     .divide(charge.baseParkingFee(), 2, RoundingMode.HALF_UP);
         }
         sql.parkingCharges(values(
-                "run_id", run, "session_id", session.id(), "currency_code", charge.currency().getCurrencyCode(),
+                "run_id", run, "session_id", id, "currency_code", charge.currency().getCurrencyCode(),
                 "billable_duration_seconds", charge.duration().toSeconds(), "base_parking_amount", charge.baseParkingFee(),
                 "discount_percent", discount, "parking_amount", charge.parkingFee(), "penalty_amount", charge.penaltyTotal(),
                 "electronic_due_amount", charge.electronicPaymentAtExit(), "automatic_debit_amount", charge.automaticDebitAtExit(),
@@ -942,41 +977,40 @@ public class ParkingDatabase implements AutoCloseable {
             case "BANK_CARD", "MOBILE", "SUBSCRIPTION_CARD" -> session.paymentMethod();
             default -> "BANK_CARD";
         };
-        payment(session.id(), null, null, "EXIT_PAYMENT", method, charge.electronicPaymentAtExit(),
-                "exit:" + session.id(), session.paidAt());
-        payment(session.id(), null, null, "SUBSCRIPTION_DEBIT", "AUTOMATIC_DEBIT", charge.automaticDebitAtExit(),
-                "subscription:" + session.id(), session.paidAt());
-        sql.visitPaid(values("id", session.id()));
+        payment(id, null, null, "EXIT_PAYMENT", method, charge.electronicPaymentAtExit(), session.paidAt());
+        payment(id, null, null, "SUBSCRIPTION_DEBIT", "AUTOMATIC_DEBIT", charge.automaticDebitAtExit(), session.paidAt());
+        sql.visitPaid(values("id", id));
     }
 
     public void bill(MonthlyParkingBill bill) {
         if (bill.total().signum() == 0) return;
         var month = bill.month().atDay(1);
-        sql.employeeMonthlyBills(values("run_id", run, "user_id", bill.userId(), "billing_month", month,
+        Object user = databaseId(bill.userId(), accountKeys);
+        sql.employeeMonthlyBills(values("run_id", run, "user_id", user, "billing_month", month,
                 "currency_code", currency(), "total_amount", bill.total(),
                 "bill_status", bill.debitedAt() == null ? "OPEN" : "DEBITED",
                 "debit_due_at", month.plusMonths(1).atStartOfDay(zone).toInstant(), "debited_at", bill.debitedAt()));
-        long id = sql.bill(run, bill.userId(), month, row -> row.getLong(1)).getFirst();
-        for (Long session : bill.sessionIds()) sql.linkBill(values("bill", id, "session", session));
+        var id = sql.bill(run, user, month);
+        for (Long session : bill.sessionIds()) sql.linkBill(values("bill", id, "session", databaseId(session, sessionKeys)));
         if (bill.debitedAt() != null) payment(null, id, null, "EMPLOYEE_MONTHLY_DEBIT", "AUTOMATIC_DEBIT",
-                bill.total(), "monthly:" + id, bill.debitedAt());
+                bill.total(), bill.debitedAt());
     }
 
     public void pass(TransportPassPayment pass) {
         var month = pass.month().atDay(1);
-        sql.transportPassPayments(values("run_id", run, "user_id", pass.userId(), "vehicle_id",
+        sql.transportPassPayments(values("run_id", run, "user_id", databaseId(pass.userId(), accountKeys), "vehicle_id",
                 registered.get(pass.plate()), "license_plate", pass.plate(), "billing_month", month,
                 "currency_code", currency(), "amount", pass.amount(), "payment_status", "PAID", "paid_at", pass.paidAt()));
-        long id = sql.pass(run, pass.plate(), month, row -> row.getLong(1)).getFirst();
-        payment(null, null, id, "TRANSPORT_PASS_PURCHASE", "MONTHLY_PASS", pass.amount(), "pass:" + id, pass.paidAt());
+        var id = sql.pass(run, pass.plate(), month);
+        payment(null, null, id, "TRANSPORT_PASS_PURCHASE", "MONTHLY_PASS", pass.amount(), pass.paidAt());
     }
 
-    private void payment(Long session, Long bill, Long pass, String type, String method, BigDecimal amount, String key, Instant at) {
+    private void payment(Object session, Object bill, Object pass, String type, String method, BigDecimal amount, Instant at) {
         if (amount.signum() == 0) return;
         sql.paymentTransactions(values("run_id", run, "session_id", session, "monthly_bill_id", bill,
                 "transport_pass_payment_id", pass, "transaction_type", type, "payment_method", method,
                 "transaction_status", "APPROVED", "amount", amount, "currency_code", currency(),
-                "idempotency_key", key, "initiated_at", at, "completed_at", at));
+                "initiated_at", at, "completed_at", at));
     }
 
     public void zoneAlert(ZoneOccupancyAlert alert, int threshold) {
@@ -986,7 +1020,7 @@ public class ParkingDatabase implements AutoCloseable {
                     null, threshold, alert.occupiedSpaces(), alert.capacity(), alert.detectedAt(),
                     alert.zoneCode() + " occupancy reached " + threshold + "%")));
         } else {
-            Long id = zoneAlerts.remove(key);
+            Object id = zoneAlerts.remove(key);
             if (id != null) sql.resolveAlert(values("id", id, "resolved_at", alert.resolvedAt()));
         }
     }
@@ -995,9 +1029,10 @@ public class ParkingDatabase implements AutoCloseable {
         if (run == 0) return;
         if (alert.active()) {
             deviceAlerts.put(alert, sql.parkingAlerts(alert(alert.type().name(), null, spaces.get(alert.spaceId()),
-                    alert.sessionId(), alert.component(), null, null, null, alert.detectedAt(), alert.type().name())));
+                    databaseId(alert.sessionId(), sessionKeys), alert.component(), null, null, null,
+                    alert.detectedAt(), alert.type().name())));
         } else {
-            Long id = deviceAlerts.remove(alert);
+            Object id = deviceAlerts.remove(alert);
             if (id != null) sql.resolveAlert(values("id", id, "resolved_at", alert.resolvedAt()));
         }
     }
@@ -1022,11 +1057,11 @@ public class ParkingDatabase implements AutoCloseable {
     }
 
     public void overstay(long session, ParkingPenalty penalty) {
-        sql.parkingAlerts(alert("PARKING_OVERSTAY", null, spaces.get(penalty.spaceId()), session,
+        sql.parkingAlerts(alert("PARKING_OVERSTAY", null, spaces.get(penalty.spaceId()), databaseId(session, sessionKeys),
                 null, null, null, null, penalty.issuedAt(), "The declared parking duration has expired"));
     }
 
-    private Map<String, Object> alert(String type, Long zone, Long space, Long session, Object component,
+    private Map<String, Object> alert(String type, Long zone, Long space, Object session, Object component,
                                       Integer threshold, Integer occupied, Integer capacity, Instant at, String message) {
         return values("run_id", run, "alert_type", type, "zone_id", zone, "space_id", space, "session_id", session,
                 "incident_id", null, "device_component", component, "threshold_percent", threshold,

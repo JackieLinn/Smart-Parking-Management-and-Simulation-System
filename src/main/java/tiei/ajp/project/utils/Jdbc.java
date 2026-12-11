@@ -20,9 +20,11 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -34,6 +36,7 @@ public class Jdbc implements AutoCloseable {
     private final Connection connection;
     private int depth;
     private final Map<String, PreparedStatement> statementCache = new HashMap<>();
+    private final ThreadLocal<WriteBatch> recording = new ThreadLocal<>();
     private boolean unusable;
 
     @FunctionalInterface
@@ -41,9 +44,33 @@ public class Jdbc implements AutoCloseable {
         T map(ResultSet row) throws SQLException;
     }
 
+    /** A generated or looked-up ID that becomes available while the writer executes the batch. */
+    public static class Key {
+        private Long value;
+
+        public long value() {
+            if (value == null) throw new IllegalStateException("MySQL key has not been written");
+            return value;
+        }
+    }
+
+    public static class WriteBatch {
+        private final List<Command> commands = new ArrayList<>();
+    }
+
+    private record Command(String sql, List<Object> values, Key key, boolean scalar) {}
+
     public Jdbc(String url, String user, String password) {
+        this(url, user, password, false);
+    }
+
+    public Jdbc(String url, String user, String password, boolean multiQueries) {
         try {
-            connection = DriverManager.getConnection(url, user, password);
+            var properties = new Properties();
+            properties.setProperty("user", user);
+            properties.setProperty("password", password);
+            if (multiQueries) properties.setProperty("allowMultiQueries", "true");
+            connection = DriverManager.getConnection(url, properties);
             connection.setAutoCommit(false);
         } catch (SQLException error) {
             throw failure("connect", error);
@@ -79,18 +106,110 @@ public class Jdbc implements AutoCloseable {
         if (unusable) throw new IllegalStateException("Restart the console to reload the last committed MySQL state");
     }
 
-    public synchronized boolean inTransaction() {
-        return depth != 0;
+    public boolean inTransaction() {
+        if (recording.get() != null) return true;
+        synchronized (this) {
+            return depth != 0;
+        }
+    }
+
+    public boolean recordingWrites() {
+        return recording.get() != null;
+    }
+
+    public WriteBatch recordWrites(Runnable work) {
+        var batch = new WriteBatch();
+        recording.set(batch);
+        try {
+            work.run();
+            return batch;
+        } finally {
+            recording.remove();
+        }
+    }
+
+    public void writeBatches(List<WriteBatch> batches) {
+        transaction(() -> {
+            var commands = new ArrayList<Command>();
+            for (var batch : batches) commands.addAll(batch.commands);
+            try {
+                for (int from = 0; from < commands.size(); from += 256) {
+                    writeCommands(commands.subList(from, Math.min(from + 256, commands.size())));
+                }
+            } catch (SQLException error) {
+                throw failure("write simulation batch", error);
+            }
+            return null;
+        });
+    }
+
+    private void writeCommands(List<Command> commands) throws SQLException {
+        // Same-packet commands reference MySQL session variables. Later packets bind the returned IDs.
+        var variables = new IdentityHashMap<Key, String>();
+        var keys = new ArrayList<Key>();
+        var values = new ArrayList<Object>();
+        var sql = new StringBuilder();
+        for (var command : commands) {
+            String variable = command.key == null ? null : "@parking_key_" + keys.size();
+            if (command.scalar) sql.append("SET ").append(variable).append("=(");
+            int index = 0;
+            for (int offset = 0; offset < command.sql.length(); offset++) {
+                char character = command.sql.charAt(offset);
+                if (character != '?') {
+                    sql.append(character);
+                    continue;
+                }
+                Object value = command.values.get(index++);
+                String reference = value instanceof Key key ? variables.get(key) : null;
+                if (reference != null) {
+                    sql.append(reference);
+                } else {
+                    sql.append('?');
+                    values.add(value);
+                }
+            }
+            if (command.scalar) sql.append(')');
+            sql.append(';');
+            if (variable != null) {
+                if (!command.scalar) sql.append("SET ").append(variable).append("=LAST_INSERT_ID();");
+                variables.put(command.key, variable);
+                keys.add(command.key);
+            }
+        }
+        if (!keys.isEmpty()) {
+            sql.append("SELECT ");
+            for (int index = 0; index < keys.size(); index++) {
+                if (index != 0) sql.append(',');
+                sql.append(variables.get(keys.get(index)));
+            }
+        }
+        try (var statement = connection.prepareStatement(sql.toString())) {
+            bind(statement, values);
+            boolean result = statement.execute();
+            for (;;) {
+                if (result) {
+                    try (var rows = statement.getResultSet()) {
+                        if (!rows.next()) throw new SQLException("Missing simulation batch keys");
+                        for (int index = 0; index < keys.size(); index++) {
+                            keys.get(index).value = rows.getLong(index + 1);
+                            if (rows.wasNull()) throw new SQLException("Missing simulation batch key " + index);
+                        }
+                    }
+                } else if (statement.getUpdateCount() == -1) {
+                    break;
+                }
+                result = statement.getMoreResults();
+            }
+        }
     }
 
     public <T> T repository(Class<T> type) {
-        Map<Method, String> queries = new HashMap<>();
+        Map<Method, String> queries = new java.util.concurrent.ConcurrentHashMap<>();
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
                 (proxy, method, arguments) -> execute(method, arguments, queries)));
     }
 
-    private synchronized Object execute(Method method, Object[] arguments, Map<Method, String> queries) {
-        requireUsable();
+    private Object execute(Method method, Object[] arguments, Map<Method, String> queries) {
         var select = method.getAnnotation(Select.class);
         var insert = method.getAnnotation(Insert.class);
         var update = method.getAnnotation(Update.class);
@@ -126,6 +245,22 @@ public class Jdbc implements AutoCloseable {
             return "?";
         });
         boolean generated = insert != null && insert.generatedKey();
+        boolean keyResult = method.getReturnType() == Key.class;
+        var batch = recording.get();
+        if (batch != null) {
+            if (!keyResult && (generated || select != null)) {
+                throw new IllegalStateException("Simulation write batch cannot read " + method.getName());
+            }
+            Key key = keyResult ? new Key() : null;
+            batch.commands.add(new Command(prepared, bound, key, select != null));
+            return keyResult ? key : 0;
+        }
+        return executeNow(method, prepared, bound, select != null, generated, keyResult, mapper);
+    }
+
+    private synchronized Object executeNow(Method method, String prepared, List<Object> bound, boolean select,
+                                           boolean generated, boolean keyResult, RowMapper<?> mapper) {
+        requireUsable();
         try {
             String cacheKey = (generated ? "key:" : "no-key:") + prepared;
             PreparedStatement statement = statementCache.get(cacheKey);
@@ -134,15 +269,15 @@ public class Jdbc implements AutoCloseable {
                         generated ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS);
                 statementCache.put(cacheKey, statement);
             }
-            for (int index = 0; index < bound.size(); index++) {
-                Object value = bound.get(index);
-                if (value instanceof Instant instant) value = LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
-                if (value instanceof Enum<?> choice) value = choice.name();
-                statement.setObject(index + 1, value);
-            }
-            if (select != null) {
-                if (mapper == null) throw new IllegalArgumentException("@Select requires a row mapper");
+            bind(statement, bound);
+            if (select) {
+                if (mapper == null && !keyResult) throw new IllegalArgumentException("@Select requires a row mapper");
                 try (ResultSet rows = statement.executeQuery()) {
+                    if (keyResult) {
+                        var key = readKey(rows);
+                        if (depth == 0) connection.commit();
+                        return key;
+                    }
                     List<Object> result = new ArrayList<>();
                     while (rows.next()) result.add(mapper.map(rows));
                     if (depth == 0) connection.commit();
@@ -153,8 +288,8 @@ public class Jdbc implements AutoCloseable {
             Object result = count;
             if (generated) {
                 try (ResultSet keys = statement.getGeneratedKeys()) {
-                    if (!keys.next()) throw new SQLException("Insert returned no generated key");
-                    result = keys.getLong(1);
+                    var key = readKey(keys);
+                    result = keyResult ? key : key.value();
                 }
             }
             if (depth == 0) connection.commit();
@@ -168,6 +303,24 @@ public class Jdbc implements AutoCloseable {
                 }
             }
             throw failure(method.getName(), error);
+        }
+    }
+
+    private static Key readKey(ResultSet rows) throws SQLException {
+        if (!rows.next()) throw new SQLException("Statement returned no key");
+        var key = new Key();
+        key.value = rows.getLong(1);
+        if (rows.wasNull()) throw new SQLException("Statement returned a null key");
+        return key;
+    }
+
+    private static void bind(PreparedStatement statement, List<Object> bound) throws SQLException {
+        for (int index = 0; index < bound.size(); index++) {
+            Object value = bound.get(index);
+            if (value instanceof Key key) value = key.value();
+            if (value instanceof Instant instant) value = LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+            if (value instanceof Enum<?> choice) value = choice.name();
+            statement.setObject(index + 1, value);
         }
     }
 

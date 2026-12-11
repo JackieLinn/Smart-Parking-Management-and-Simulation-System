@@ -64,6 +64,8 @@ public class TrafficSimulation {
     private final ZoneId billingZone;
     private volatile Playback playback;
     private volatile boolean stopRequested;
+    private volatile boolean saving;
+    private SimulationWriter writer;
     private int arrivalsRemaining;
     private long nextPlate = 1;
     private long nextEventOrder;
@@ -181,11 +183,12 @@ public class TrafficSimulation {
      * @return whether all generated vehicles completed their visits
      */
     public boolean runToEnd() {
-        if (database == null) admitClearedVehicles();
-        while (!events.isEmpty()) {
-            runNextTime(Instant.MAX);
+        try {
+            return runTraffic(false);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Traffic simulation interrupted", error);
         }
-        return finishRun();
     }
 
     /**
@@ -195,33 +198,59 @@ public class TrafficSimulation {
      * @throws InterruptedException if interrupted while waiting for the next event
      */
     public boolean runAtConfiguredSpeed() throws InterruptedException {
+        return runTraffic(true);
+    }
+
+    private boolean runTraffic(boolean paced) throws InterruptedException {
         if (database == null) admitClearedVehicles();
         if (events.isEmpty()) return finishRun();
-        Playback run = new Playback(clock.instant(), clock.timeScale(), events.element().at);
+        Playback run = paced ? new Playback(clock.instant(), clock.timeScale(), events.element().at) : null;
         playback = run;
+        writer = database == null || database.inTransaction() ? null : new SimulationWriter(database);
         try {
-            while (!events.isEmpty()) {
-                if (stopRequested || Thread.currentThread().isInterrupted()) {
-                    throw new InterruptedException("Traffic simulation interrupted");
+            try {
+                while (!events.isEmpty()) {
+                    checkRunning();
+                    runNextTime(run == null ? Instant.MAX : waitForEvent(run));
                 }
-                run.nextEventAt = events.element().at;
-                Duration target = Duration.between(run.start, run.nextEventAt).dividedBy(run.rate);
-                Duration remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
-                while (remaining.isPositive()) {
-                    if (stopRequested) throw new InterruptedException("Traffic simulation stopped");
-                    Duration step = remaining.compareTo(Duration.ofMillis(100)) > 0
-                            ? Duration.ofMillis(100) : remaining;
-                    Thread.sleep(step);
-                    remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
+            } finally {
+                playback = null;
+                if (writer != null) {
+                    saving = true;
+                    writer.close();
+                    writer.checkFailure();
                 }
-                Instant ready = run.start.plus(Duration.ofNanos(System.nanoTime() - run.startedNanos)
-                        .multipliedBy(run.rate));
-                runNextTime(ready);
             }
             return finishRun();
         } finally {
-            playback = null;
+            saving = false;
+            writer = null;
         }
+    }
+
+    private void checkRunning() throws InterruptedException {
+        if (writer != null) writer.checkFailure();
+        if (stopRequested || Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Traffic simulation interrupted");
+        }
+    }
+
+    private Instant waitForEvent(Playback run) throws InterruptedException {
+        run.nextEventAt = events.element().at;
+        Duration target = Duration.between(run.start, run.nextEventAt).dividedBy(run.rate);
+        Duration remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
+        while (remaining.isPositive()) {
+            checkRunning();
+            Duration step = remaining.compareTo(Duration.ofMillis(100)) > 0
+                    ? Duration.ofMillis(100) : remaining;
+            Thread.sleep(step);
+            remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
+        }
+        return run.start.plus(Duration.ofNanos(System.nanoTime() - run.startedNanos).multipliedBy(run.rate));
+    }
+
+    public boolean isSaving() {
+        return saving;
     }
 
     public ParkingSimulation devices() {
@@ -285,23 +314,28 @@ public class TrafficSimulation {
         return Map.copyOf(allocationPauseEpisodesByZone);
     }
 
-    private void runNextTime(Instant ready) {
-        if (database != null) {
-            devices.transaction(parking, () -> {
-                long batchStarted = System.nanoTime();
-                processTime();
-                for (int i = 1; i < 32 && !events.isEmpty() && !events.element().at.isAfter(ready)
-                        && !stopRequested && !Thread.currentThread().isInterrupted()
-                        && (ready.equals(Instant.MAX) || System.nanoTime() - batchStarted < 80_000_000L); i++) {
-                    processTime();
-                }
-                database.completeEvents(eventCompletions.toString());
-                eventCompletions.removeAll();
-                saveProgress();
-            });
+    private void runNextTime(Instant ready) throws InterruptedException {
+        if (database == null) {
+            processTime();
+        } else if (writer == null) {
+            devices.transaction(parking, () -> processBatch(ready));
         } else {
+            // Submit after releasing the locks used to read the live interface.
+            var batch = database.recordWrites(() -> devices.withParkingState(parking, () -> processBatch(ready)));
+            writer.submit(batch);
+        }
+    }
+
+    private void processBatch(Instant ready) {
+        long firstEvent = completedEvents;
+        processTime();
+        while (completedEvents - firstEvent < 48 && !events.isEmpty() && !events.element().at.isAfter(ready)
+                && !stopRequested && !Thread.currentThread().isInterrupted()) {
             processTime();
         }
+        database.completeEvents(eventCompletions.toString());
+        eventCompletions.removeAll();
+        saveProgress();
     }
 
     private void processTime() {
@@ -572,8 +606,7 @@ public class TrafficSimulation {
         var incident = parking.securityIncidents().stream().filter(item -> item.id() == incidentId)
                 .findFirst().orElseThrow();
         if (incident.status() == tiei.ajp.project.model.SecurityIncident.Status.QUEUED) {
-            long savedId = database == null ? incidentId : database.incidentDatabaseId(incidentId);
-            schedule(at.plusSeconds(30), EventType.PATROL_RESPONSE, event("incident", savedId));
+            schedule(at.plusSeconds(30), EventType.PATROL_RESPONSE, event("incident", incidentId));
             return;
         }
         if (incident.assignment() == null || incident.assignment().completedAt() != null) return;
@@ -624,7 +657,10 @@ public class TrafficSimulation {
     private void schedule(Instant at, EventType type, JsonNode payload) {
         long order = nextEventOrder++;
         events.add(new ScheduledEvent(at, order, type, payload));
-        if (database != null) database.appendEvent(order, type.name(), at, payload.toString());
+        if (database != null) {
+            if (type == EventType.PATROL_RESPONSE) database.appendPatrolResponse(order, at, payload.path("incident").asLong());
+            else database.appendEvent(order, type.name(), at, payload.toString());
+        }
     }
 
     private enum EventType {
@@ -665,7 +701,7 @@ public class TrafficSimulation {
             }
             case PATROL_RESPONSE -> {
                 long id = data.path("incident").asLong();
-                schedulePatrolResponse(database == null ? id : database.incidentLocalId(id), clock.instant());
+                schedulePatrolResponse(id, clock.instant());
             }
             case MONTHLY_BILLING ->
                     debitCompletedMonthlyBills(YearMonth.parse(data.path("month").asText()), clock.instant());

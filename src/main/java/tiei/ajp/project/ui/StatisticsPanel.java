@@ -281,13 +281,16 @@ public class StatisticsPanel extends JPanel {
                 if (runs.isEmpty()) return new StatisticsResult(runs, null, null);
                 var chosen = selected == null ? runs.getFirst()
                         : runs.stream().filter(item -> item.id() == selected.id()).findFirst().orElse(runs.getFirst());
-                List<tiei.ajp.project.model.ParkingSession> visits;
-                Instant reportTime;
+                List<tiei.ajp.project.model.ParkingSession> visits = null;
+                Instant reportTime = chosen.at();
                 synchronized (desk.service) {
-                    reportTime = chosen.id() == database.runId() ? desk.now() : chosen.at();
-                    visits = database.history(chosen.id()).stream()
-                            .map(visit -> visit.exitedAt() == null ? visit.snapshot() : visit).toList();
+                    if (chosen.id() == database.runId()) {
+                        reportTime = desk.now();
+                        visits = database.history(chosen.id()).stream()
+                                .map(visit -> visit.exitedAt() == null ? visit.snapshot() : visit).toList();
+                    }
                 }
+                if (visits == null) visits = database.history(chosen.id());
                 return new StatisticsResult(runs, chosen, OccupancyReport.calculate(desk, start, end, area, visits, reportTime));
             }
 

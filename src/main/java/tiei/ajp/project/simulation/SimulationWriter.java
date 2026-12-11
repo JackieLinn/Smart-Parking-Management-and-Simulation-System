@@ -1,0 +1,70 @@
+/*
+ * Group 1 members
+ * 2026248015 Lin Xiaoyi
+ * 2026248027 Ren Zongxuan
+ * 2026248068 Tang Chuanyue
+ */
+
+package tiei.ajp.project.simulation;
+
+import java.util.ArrayList;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import tiei.ajp.project.repository.ParkingDatabase;
+import tiei.ajp.project.utils.Jdbc.WriteBatch;
+
+public class SimulationWriter implements AutoCloseable {
+    private final ArrayBlockingQueue<WriteBatch> pending = new ArrayBlockingQueue<>(128);
+    private final Thread thread;
+    private volatile boolean closing;
+    private volatile Throwable failure;
+
+    SimulationWriter(ParkingDatabase database) {
+        thread = Thread.ofPlatform().name("simulation-mysql-writer").start(() -> write(database));
+    }
+
+    void submit(WriteBatch batch) throws InterruptedException {
+        while (!pending.offer(batch, 50, TimeUnit.MILLISECONDS)) checkFailure();
+        checkFailure();
+    }
+
+    void checkFailure() {
+        if (failure != null)
+            throw new IllegalStateException("MySQL write failed. Reopen the console to resume.", failure);
+    }
+
+    private void write(ParkingDatabase database) {
+        var transaction = new ArrayList<WriteBatch>();
+        try {
+            while (!closing || !pending.isEmpty()) {
+                WriteBatch first = pending.poll(50, TimeUnit.MILLISECONDS);
+                if (first == null) continue;
+                transaction.add(first);
+                WriteBatch next = pending.poll(8, TimeUnit.MILLISECONDS);
+                if (next != null) transaction.add(next);
+                pending.drainTo(transaction, 8 - transaction.size());
+                database.writeBatches(transaction);
+                transaction.clear();
+            }
+        } catch (InterruptedException | RuntimeException | Error error) {
+            failure = error;
+            pending.clear();
+        }
+    }
+
+    @Override
+    public void close() {
+        closing = true;
+        boolean interrupted = false;
+        for (; ; ) {
+            try {
+                thread.join();
+                break;
+            } catch (InterruptedException error) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+    }
+}

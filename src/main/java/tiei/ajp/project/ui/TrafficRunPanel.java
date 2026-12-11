@@ -112,7 +112,7 @@ public class TrafficRunPanel extends JPanel {
     }
 
     void startTraffic(boolean startOver) {
-        if (worker != null || closed) {
+        if (worker != null || closed || desk.recoveryRequired()) {
             return;
         }
         desk.prepareTrafficStart();
@@ -155,7 +155,12 @@ public class TrafficRunPanel extends JPanel {
                         showState("运行中（" + run.timeScale() + " 倍）", TEAL);
                     }
                 });
-                return run.runAtConfiguredSpeed();
+                try {
+                    return run.runAtConfiguredSpeed();
+                } catch (RuntimeException error) {
+                    if (desk.service.database() != null) desk.requireRecovery();
+                    throw error;
+                }
             }
 
             @Override
@@ -174,8 +179,8 @@ public class TrafficRunPanel extends JPanel {
     private void finishTraffic(SwingWorker<Boolean, Void> completed) {
         desk.finishTraffic();
         worker = null;
-        start.setEnabled(true);
-        restart.setEnabled(true);
+        start.setEnabled(!desk.recoveryRequired());
+        restart.setEnabled(!desk.recoveryRequired());
         restart.setVisible(desk.savedRun() != null);
         start.setText(desk.savedRun() != null ? "继续上次仿真" : traffic == null ? "开始仿真" : "开始新一轮");
         try {
@@ -188,7 +193,12 @@ public class TrafficRunPanel extends JPanel {
             Thread.currentThread().interrupt();
             showState("仿真已中断", CORAL);
         } catch (ExecutionException error) {
-            showState("仿真停止：" + error.getCause().getMessage(), CORAL);
+            if (desk.recoveryRequired()) {
+                showState("仿真停止，请重启程序并继续上次仿真", CORAL);
+                state.setToolTipText(error.getCause().getMessage());
+            } else {
+                showState("仿真停止：" + error.getCause().getMessage(), CORAL);
+            }
         }
         refreshConsole.run();
     }
@@ -210,6 +220,7 @@ public class TrafficRunPanel extends JPanel {
     void refreshClock() {
         var run = traffic;
         if (run == null) return;
+        if (run.isSaving()) showState("正在提交剩余仿真数据…", TEAL);
         time.setText(UiText.time(run.playbackTime()));
         Instant nextAt = run.nextEventTime();
         nextEvent.setText(nextAt == null ? "" : "下一事件预计 " + UiText.time(nextAt));
