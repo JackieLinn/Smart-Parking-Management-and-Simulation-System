@@ -40,12 +40,14 @@ public class TrafficScenario {
     private final Map<String, String> airlines;
     private final Map<String, ParkingUser> badges;
     private final Map<String, Long> departureOffsetsSeconds;
+    private final ArrivalPlan arrivalPlan;
     private final int temporaryUnavailableSpacePercent;
     private final int temporaryUnavailableSeconds;
 
     private TrafficScenario(List<TrafficVehicleProfile> profiles, Map<String, String> departures,
                             Map<String, String> arrivals, Map<String, String> airlines,
                             Map<String, ParkingUser> badges, Map<String, Long> departureOffsetsSeconds,
+                            ArrivalPlan arrivalPlan,
                             int temporaryUnavailableSpacePercent,
                             int temporaryUnavailableSeconds) {
         this.profiles = List.copyOf(profiles);
@@ -54,6 +56,7 @@ public class TrafficScenario {
         this.airlines = Map.copyOf(airlines);
         this.badges = Map.copyOf(badges);
         this.departureOffsetsSeconds = Map.copyOf(departureOffsetsSeconds);
+        this.arrivalPlan = arrivalPlan;
         this.temporaryUnavailableSpacePercent = temporaryUnavailableSpacePercent;
         this.temporaryUnavailableSeconds = temporaryUnavailableSeconds;
     }
@@ -62,7 +65,7 @@ public class TrafficScenario {
         return new TrafficScenario(List.of(new TrafficVehicleProfile("ordinary", 100, "SIM",
                 4.4, 1.8, 1.5, "H1", null, null, null, null,
                 minStayMinutes, maxStayMinutes, null, false, false, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
-                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), 0, 0);
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), null, 0, 0);
     }
 
     static TrafficScenario read(InputStream input, String source) throws IOException {
@@ -79,6 +82,7 @@ public class TrafficScenario {
         validateReferences(profiles, departures, arrivals, airlines, badges, source);
         Map<String, Long> departureOffsets = longDirectory(root.get("departureOffsetsSeconds"),
                 "departureOffsetsSeconds", source);
+        ArrivalPlan arrivalPlan = readArrivalPlan(root.get("arrivalPlan"), source);
         int unavailablePercent = optionalInteger(root, "temporaryUnavailableSpacePercent", source, 0);
         int unavailableSeconds = optionalInteger(root, "temporaryUnavailableSeconds", source, 0);
         require(unavailablePercent >= 0 && unavailablePercent <= 100, source,
@@ -86,8 +90,33 @@ public class TrafficScenario {
         require(unavailableSeconds >= 0, source, "temporaryUnavailableSeconds cannot be negative");
         require((unavailablePercent == 0) == (unavailableSeconds == 0), source,
                 "temporary unavailability percent and duration must both be zero or positive");
-        return new TrafficScenario(profiles, departures, arrivals, airlines, badges, departureOffsets,
+        return new TrafficScenario(profiles, departures, arrivals, airlines, badges, departureOffsets, arrivalPlan,
                 unavailablePercent, unavailableSeconds);
+    }
+
+    private static ArrivalPlan readArrivalPlan(JsonNode node, String source) throws IOException {
+        if (node == null || node.isNull()) return null;
+        require(node.isObject(), source, "arrivalPlan must be an object");
+        long windowSeconds = longValue(node, "windowSeconds", source);
+        int drainHours = optionalInteger(node, "drainHours", source, 0);
+        int baselineVehicleCount = integer(node, "baselineVehicleCount", source);
+        JsonNode values = node.get("waves");
+        require(windowSeconds > 0 && baselineVehicleCount >= 0 && drainHours >= 0, source,
+                "arrivalPlan windowSeconds must be positive and baselineVehicleCount and drainHours cannot be negative");
+        require(values != null && values.isArray(), source, "arrivalPlan waves must be an array");
+        List<ArrivalWave> waves = new ArrayList<>();
+        for (JsonNode value : values) {
+            long offsetSeconds = longValue(value, "offsetSeconds", source);
+            long durationSeconds = longValue(value, "durationSeconds", source);
+            int vehicleCount = integer(value, "vehicleCount", source);
+            String hallCode = optionalText(value, "hallCode", source);
+            require(offsetSeconds >= 0 && durationSeconds > 0 && vehicleCount > 0
+                            && offsetSeconds <= windowSeconds - durationSeconds,
+                    source, "arrivalPlan wave must have a positive duration and fit inside its arrival window");
+            waves.add(new ArrivalWave(offsetSeconds, durationSeconds, vehicleCount, hallCode));
+        }
+        require(baselineVehicleCount > 0 || !waves.isEmpty(), source, "arrivalPlan must contain vehicles");
+        return new ArrivalPlan(windowSeconds, drainHours, baselineVehicleCount, waves);
     }
 
     private static void validateReferences(List<TrafficVehicleProfile> profiles, Map<String, String> departures,
@@ -117,6 +146,13 @@ public class TrafficScenario {
 
     void validateFor(ParkingLayout layout) {
         Set<String> halls = Set.copyOf(layout.hallCodes());
+        if (arrivalPlan != null) {
+            for (ArrivalWave wave : arrivalPlan.waves()) {
+                if (wave.hallCode() != null && !halls.contains(wave.hallCode())) {
+                    throw new IllegalArgumentException("Arrival wave refers to an unknown hall: " + wave.hallCode());
+                }
+            }
+        }
         for (TrafficVehicleProfile profile : profiles) {
             String hall = profile.hall();
             if (hall == null && profile.departingFlight() != null)
@@ -291,11 +327,120 @@ public class TrafficScenario {
         return departureOffsetsSeconds;
     }
 
+    ArrivalPlan arrivalPlan() {
+        return arrivalPlan;
+    }
+
     int temporaryUnavailableSpacePercent() {
         return temporaryUnavailableSpacePercent;
     }
 
     int temporaryUnavailableSeconds() {
         return temporaryUnavailableSeconds;
+    }
+
+    static class ArrivalPlan {
+        private final long windowSeconds;
+        private final int drainHours;
+        private final int baselineVehicleCount;
+        private final List<ArrivalWave> waves;
+
+        ArrivalPlan(long windowSeconds, int drainHours, int baselineVehicleCount, List<ArrivalWave> waves) {
+            this.windowSeconds = windowSeconds;
+            this.drainHours = drainHours;
+            this.baselineVehicleCount = baselineVehicleCount;
+            this.waves = List.copyOf(waves);
+        }
+
+        long windowSeconds() {
+            return windowSeconds;
+        }
+
+        int drainHours() {
+            return drainHours;
+        }
+
+        int baselineVehicleCount() {
+            return baselineVehicleCount;
+        }
+
+        List<ArrivalWave> waves() {
+            return waves;
+        }
+
+        ArrivalPlan scaledTo(int vehicleCount) {
+            long configuredTotal = baselineVehicleCount;
+            for (ArrivalWave wave : waves) {
+                configuredTotal += wave.vehicleCount();
+            }
+            if (configuredTotal == vehicleCount) {
+                return this;
+            }
+
+            int[] configuredCounts = new int[waves.size() + 1];
+            long[] remainders = new long[configuredCounts.length];
+            configuredCounts[0] = baselineVehicleCount;
+            for (int index = 0; index < waves.size(); index++) {
+                configuredCounts[index + 1] = waves.get(index).vehicleCount();
+            }
+
+            int[] scaledCounts = new int[configuredCounts.length];
+            int assigned = 0;
+            for (int index = 0; index < configuredCounts.length; index++) {
+                long scaled = (long) configuredCounts[index] * vehicleCount;
+                scaledCounts[index] = (int) (scaled / configuredTotal);
+                remainders[index] = scaled % configuredTotal;
+                assigned += scaledCounts[index];
+            }
+            while (assigned < vehicleCount) {
+                int next = 0;
+                for (int index = 1; index < remainders.length; index++) {
+                    if (remainders[index] > remainders[next]) next = index;
+                }
+                scaledCounts[next]++;
+                remainders[next] = -1;
+                assigned++;
+            }
+
+            List<ArrivalWave> scaledWaves = new ArrayList<>(waves.size());
+            for (int index = 0; index < waves.size(); index++) {
+                ArrivalWave wave = waves.get(index);
+                if (scaledCounts[index + 1] > 0) {
+                    scaledWaves.add(new ArrivalWave(wave.offsetSeconds(), wave.durationSeconds(),
+                            scaledCounts[index + 1], wave.hallCode()));
+                }
+            }
+            return new ArrivalPlan(windowSeconds, drainHours, scaledCounts[0], scaledWaves);
+        }
+    }
+
+    static class ArrivalWave {
+        private final long offsetSeconds;
+        private final long durationSeconds;
+        private final int vehicleCount;
+        private final String hallCode;
+
+        ArrivalWave(long offsetSeconds, long durationSeconds, int vehicleCount, String hallCode) {
+            this.offsetSeconds = offsetSeconds;
+            this.durationSeconds = durationSeconds;
+            this.vehicleCount = vehicleCount;
+            this.hallCode = hallCode == null ? null : hallCode.strip().toUpperCase(java.util.Locale.ROOT);
+        }
+
+        long offsetSeconds() {
+            return offsetSeconds;
+        }
+
+        long durationSeconds() {
+            return durationSeconds;
+        }
+
+        int vehicleCount() {
+            return vehicleCount;
+        }
+
+        String hallCode() {
+            return hallCode;
+        }
     }
 }

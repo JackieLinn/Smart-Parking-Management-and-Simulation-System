@@ -112,15 +112,16 @@ public class TrafficRunPanelTest {
                 new InMemorySecurityIncidentRepository(), officers, java.time.Duration.ofMinutes(3),
                 ParkingPricingLoader.loadDefault());
         AtomicInteger refreshesDuringTraffic = new AtomicInteger();
-        TrafficRunPanel panel = run(new ParkingDesk(service), () -> settings, 30, refreshesDuringTraffic);
+        TrafficRunPanel panel = run(new ParkingDesk(service, settings.timeScale()), () -> settings, 180,
+                refreshesDuringTraffic);
 
         assertTrue(refreshesDuringTraffic.get() >= 2, "Both pages should refresh while traffic is running");
-        assertEquals(1200, service.parkingSessions().size());
+        assertEquals(4000, service.parkingSessions().size());
         assertTrue(service.parkingSessions().stream().allMatch(session ->
                 session.status() == ParkingSession.Status.EXITED));
         SwingUtilities.invokeAndWait(() -> {
             JTable settled = find(panel, "traffic-settled", JTable.class);
-            assertEquals(1200, settled.getRowCount());
+            assertEquals(4000, settled.getRowCount());
             java.util.Set<String> users = new java.util.HashSet<>();
             java.util.Set<String> vehicles = new java.util.HashSet<>();
             for (int row = 0; row < settled.getRowCount(); row++) {
@@ -285,7 +286,7 @@ public class TrafficRunPanelTest {
                 Map.of("A", new ParkingLayout.ZoneGeometry(20, 20, 10, 0)),
                 Map.of("G1", new ParkingLayout.Gate(1, "front", "A", 0)),
                 Map.of(1L, new ParkingLayout.Position("A", "A-01", 1, 10, 10)), 0, 0);
-        return new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()));
+        return new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()), 60);
     }
 
     private static <T extends Component> T find(Container root, String name, Class<T> type) {

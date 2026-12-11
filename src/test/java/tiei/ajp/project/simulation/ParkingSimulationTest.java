@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class ParkingSimulationTest {
     private static final Instant START = Instant.parse("2027-01-31T12:00:00Z");
     private static final EntryTerminalInput HALL = new EntryTerminalInput("H1");
-    private final SimulationClock clock = SimulationClock.configured(START);
+    private final SimulationClock clock = new SimulationClock(START, 60);
 
     @Test
     void entranceSpaceAndExitDevicesCompleteAVisitWithOnlyParkedTimeBilled() throws IOException {

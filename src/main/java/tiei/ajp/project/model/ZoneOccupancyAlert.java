@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * Records one active period during which a zone is at or above the 80 percent warning threshold.
+ * Records one active period at or above a zone occupancy threshold.
  */
 public class ZoneOccupancyAlert {
     private final String zoneCode;
@@ -60,7 +60,7 @@ public class ZoneOccupancyAlert {
     }
 
     /**
-     * Marks this warning period resolved when actual occupancy drops below 80 percent.
+     * Marks this period resolved when actual occupancy drops below its threshold.
      *
      * @param at the time the zone left the warning state
      * @return the resolved alert

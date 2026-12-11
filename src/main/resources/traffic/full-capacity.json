@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "temporaryUnavailableSpacePercent": 0,
   "temporaryUnavailableSeconds": 0,
+  "arrivalPlan": {
+    "windowSeconds": 604800,
+    "drainHours": 24,
+    "baselineVehicleCount": 1100,
+    "waves": [
+      { "offsetSeconds": 28800, "durationSeconds": 2400, "vehicleCount": 1550, "hallCode": "H1" },
+      { "offsetSeconds": 201600, "durationSeconds": 3600, "vehicleCount": 1050, "hallCode": "H3" },
+      { "offsetSeconds": 374400, "durationSeconds": 5400, "vehicleCount": 300, "hallCode": "H5" }
+    ]
+  },
   "profiles": [
     {
       "code": "occasional-general-car",
@@ -51,7 +61,7 @@
     },
     {
       "code": "occasional-medium-stay-car",
-      "sharePercent": 16,
+      "sharePercent": 14,
       "platePrefix": "FULL-MED",
       "lengthMeters": 4.4,
       "widthMeters": 1.8,
@@ -87,7 +97,7 @@
     },
     {
       "code": "subscriber-general-motorcycle",
-      "sharePercent": 12,
+      "sharePercent": 20,
       "platePrefix": "FULL-SUB",
       "lengthMeters": 2.2,
       "widthMeters": 0.8,
@@ -198,7 +208,7 @@
     },
     {
       "code": "subscriber-long-term-car",
-      "sharePercent": 5,
+      "sharePercent": 1,
       "platePrefix": "FULL-LTC",
       "lengthMeters": 4.4,
       "widthMeters": 1.8,
@@ -208,15 +218,15 @@
       "arrivingFlight": "AX202",
       "airline": null,
       "badge": "B-SUB-01",
-      "minStayMinutes": 5760,
-      "maxStayMinutes": 5760,
+      "minStayMinutes": 4440,
+      "maxStayMinutes": 4440,
       "needsCharging": false,
       "needsAccessibleSpace": false,
       "verifiedAccessiblePermit": false
     },
     {
       "code": "subscriber-long-term-motorcycle",
-      "sharePercent": 2,
+      "sharePercent": 1,
       "platePrefix": "FULL-LTM",
       "lengthMeters": 2.2,
       "widthMeters": 0.8,
@@ -226,15 +236,15 @@
       "arrivingFlight": "AX202",
       "airline": null,
       "badge": "B-SUB-01",
-      "minStayMinutes": 5760,
-      "maxStayMinutes": 5760,
+      "minStayMinutes": 4440,
+      "maxStayMinutes": 4440,
       "needsCharging": false,
       "needsAccessibleSpace": false,
       "verifiedAccessiblePermit": false
     },
     {
       "code": "subscriber-long-term-large-vehicle",
-      "sharePercent": 2,
+      "sharePercent": 1,
       "platePrefix": "FULL-LTL",
       "lengthMeters": 6.2,
       "widthMeters": 2.4,
@@ -244,8 +254,8 @@
       "arrivingFlight": "AX202",
       "airline": null,
       "badge": "B-SUB-01",
-      "minStayMinutes": 5760,
-      "maxStayMinutes": 5760,
+      "minStayMinutes": 4440,
+      "maxStayMinutes": 4440,
       "needsCharging": false,
       "needsAccessibleSpace": false,
       "verifiedAccessiblePermit": false

@@ -18,6 +18,7 @@ import tiei.ajp.project.model.SpaceCategory;
 import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 import tiei.ajp.project.service.ParkingService;
+import tiei.ajp.project.simulation.TrafficSettings;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,13 +29,14 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ParkingDeskTest {
     @Test
     void bundledLayoutMatchesTheInventoryUsedForHallBasedAllocation() {
-        var desk = ParkingDesk.load();
+        var desk = ParkingDesk.load(settings("data/parking-layout.json"), null);
         var layout = desk.service.parkingLayout();
         assertEquals(List.of("A", "B", "C"), List.copyOf(desk.zoneHalls.keySet()));
         assertEquals(List.of("H1", "H2", "H3", "H4", "H5", "H6"), desk.hallCodes);
@@ -72,19 +74,24 @@ public class ParkingDeskTest {
             String json = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             Files.writeString(file, json.replace("\"H1\"", "\"NEW-HALL\""));
         }
-        String previous = System.setProperty("parking.layout", file.toString());
-        try {
-            var desk = ParkingDesk.load();
-            assertEquals("NEW-HALL", desk.hallCodes.getFirst());
-            assertEquals(List.of("NEW-HALL", "H2"), desk.zoneHalls.get("A"));
-            assertEquals(desk.hallCodes, desk.service.parkingLayout().hallCodes());
-        } finally {
-            if (previous == null) {
-                System.clearProperty("parking.layout");
-            } else {
-                System.setProperty("parking.layout", previous);
-            }
-        }
+        var desk = ParkingDesk.load(settings("data/parking-layout-12000.json"), file.toString());
+        assertEquals("NEW-HALL", desk.hallCodes.getFirst());
+        assertEquals(List.of("NEW-HALL", "H2"), desk.zoneHalls.get("A"));
+        assertEquals(desk.hallCodes, desk.service.parkingLayout().hallCodes());
+    }
+
+    @Test
+    void loadsTheSelectedTwelveThousandSpaceLayout() {
+        var desk = ParkingDesk.load(settings("data/parking-layout-12000.json"), null);
+        assertEquals(12000, desk.spaces.size());
+    }
+
+    private static TrafficSettings settings(String layout) {
+        Properties properties = new Properties();
+        properties.setProperty("layout", layout);
+        properties.setProperty("scenario", "traffic/short.properties");
+        properties.setProperty("timeScale", "60");
+        return TrafficSettings.fromScenario(properties, TrafficSettings.class::getResourceAsStream);
     }
 
     @Test
@@ -96,7 +103,7 @@ public class ParkingDeskTest {
         ParkingLayout layout = new ParkingLayout("TEST", "Airport", Map.of("NEW-HALL", 1L), List.of(zone),
                 List.of(aisle), List.of(space), Map.of("North", new ParkingLayout.ZoneGeometry(20, 20, 10, 0)),
                 Map.of(), Map.of(42L, new ParkingLayout.Position("North", "North-02", 7, 10, 10)), 0, 0);
-        ParkingDesk desk = new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()));
+        ParkingDesk desk = new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()), 60);
 
         assertEquals(List.of("NEW-HALL"), desk.hallCodes);
         assertEquals("North", desk.zone(42));
@@ -134,6 +141,6 @@ public class ParkingDeskTest {
         }
         ParkingLayout layout = new ParkingLayout("TEST", "Airport", halls, zones, aisles, spaces, geometry,
                 Map.of(), positions, 0, 0);
-        return new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()));
+        return new ParkingDesk(new ParkingService(layout, new InMemoryParkingSessionRepository()), 60);
     }
 }

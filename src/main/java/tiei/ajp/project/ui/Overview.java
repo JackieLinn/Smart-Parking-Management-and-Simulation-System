@@ -70,6 +70,8 @@ public class Overview extends JPanel implements Scrollable {
     private final JLabel range = label("—", 12, MUTED, false), summary = label("—", 12, INK, true);
     private final FeedLine[] alerts = {new FeedLine(), new FeedLine()},
             movements = {new FeedLine(), new FeedLine(), new FeedLine()};
+    private final FeedLine latestOccupancyWarning = new FeedLine();
+    private final FeedLine latestAllocationPause = new FeedLine();
     private final JButton previous = button("上一页", false), next = button("下一页", false);
     private final JCheckBox active = new JCheckBox("仅活动车位");
     private final SlotMap map = new SlotMap();
@@ -234,7 +236,8 @@ public class Overview extends JPanel implements Scrollable {
         more.addActionListener(e -> showSecurity.run());
         JPanel action = clear(new FlowLayout(FlowLayout.LEADING, 0, 0));
         action.add(more);
-        p.add(stack(line(label("安全告警", 16, INK, true), pending), gap(7), alerts[0], alerts[1], action),
+        p.add(stack(line(label("安全告警", 16, INK, true), pending), gap(7), latestOccupancyWarning,
+                latestAllocationPause, alerts[0], alerts[1], action),
                 BorderLayout.NORTH);
         return p;
     }
@@ -641,6 +644,8 @@ public class Overview extends JPanel implements Scrollable {
     }
 
     private void updateAlerts(OverviewData data) {
+        showLatestThreshold(latestOccupancyWarning, data.zoneAlerts(), "80% 占用告警");
+        showLatestThreshold(latestAllocationPause, desk.service.zoneAllocationPauses(), "90% 分配限流");
         var incidents = data.incidents();
         long open = incidents.stream().filter(Overview::requiresAttention).count()
                 + data.zoneAlerts().stream().filter(alert -> alert.active()).count()
@@ -654,11 +659,6 @@ public class Overview extends JPanel implements Scrollable {
                         requiresAttention(incident) ? CORAL : MUTED,
                         "错停 " + desk.space(incident.lastWrongSpaceId()).code() + "，分配车位 "
                                 + desk.space(incident.assignedSpaceId()).code()))
-                .forEach(recent::add);
-        data.zoneAlerts().stream().map(alert -> new AlertLine(alert.active(), alert.detectedAt(),
-                        "分区占用告警 · " + alert.zoneCode(), alert.occupiedSpaces() + "/" + alert.capacity(),
-                        alert.active() ? AMBER : MUTED,
-                        alert.zoneCode() + " 分区占用达到 " + alert.occupiedSpaces() + "/" + alert.capacity()))
                 .forEach(recent::add);
         data.deviceAlerts().stream().map(alert -> new AlertLine(alert.active(), alert.detectedAt(),
                         deviceAlertTitle(alert), desk.space(alert.spaceId()).code(),
@@ -676,6 +676,19 @@ public class Overview extends JPanel implements Scrollable {
             AlertLine alert = recent.get(i);
             alerts[i].display(alert.title(), shortTime(alert.at()), alert.info(), alert.color(), alert.detail());
         }
+    }
+
+    private static void showLatestThreshold(FeedLine line,
+                                            List<tiei.ajp.project.model.ZoneOccupancyAlert> history, String title) {
+        if (history.isEmpty()) {
+            line.display("", "", "", MUTED, "");
+            return;
+        }
+        var alert = history.getLast();
+        String status = alert.active() ? "进行中" : "已解除";
+        String detail = alert.occupiedSpaces() + "/" + alert.capacity() + " · " + status;
+        line.display(title + " · " + alert.zoneCode() + " 区", shortTime(alert.detectedAt()),
+                detail, AMBER, UiText.time(alert.detectedAt()) + " · " + detail);
     }
 
     private static String deviceAlertTitle(tiei.ajp.project.device.DeviceAlert alert) {

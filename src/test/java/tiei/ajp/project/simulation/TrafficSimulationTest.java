@@ -136,28 +136,49 @@ public class TrafficSimulationTest {
         var fullRun = new TrafficSimulation(layout, parking, START, settings);
         assertTrue(fullRun.runToEnd());
 
-        assertEquals(1200, parking.entryQueueRequests().size());
-        assertEquals(1200, parking.parkingSessions().size());
+        assertEquals(4000, parking.entryQueueRequests().size());
+        assertEquals(4000, parking.parkingSessions().size());
         assertTrue(parking.parkingSessions().stream().allMatch(session ->
                 session.status() == ParkingSession.Status.EXITED));
         assertTrue(parking.parkingSessions().stream().allMatch(session ->
                 session.exitGateCode() != null && session.paymentMethod() != null));
         assertTrue(parking.entryQueueRequests().stream().anyMatch(entry ->
                 entry.assignedAt().isAfter(entry.requestedAt())));
-        Instant lastArrivalScan = parking.entryQueueRequests().stream()
-                .map(EntryQueueRequest::requestedAt).max(Instant::compareTo).orElseThrow();
+        Instant cutoff = START.plus(Duration.ofDays(7));
+        List<EntryQueueRequest> requests = parking.entryQueueRequests();
+        assertTrue(requests.stream().allMatch(entry -> !entry.requestedAt().isBefore(START)
+                && entry.requestedAt().isBefore(cutoff)));
+        assertTrue(requests.stream().noneMatch(EntryQueueRequest::waiting));
+        assertEquals(7, parking.entryQueueRequests().stream()
+                .map(entry -> Duration.between(START, entry.requestedAt()).toDays())
+                .distinct().count(), "arrivals should continue throughout all seven days");
+        List<ParkingSession> visits = parking.parkingSessions();
+        assertEquals(7, visits.stream().map(ParkingSession::exitedAt).filter(at -> at.isBefore(cutoff))
+                .map(at -> Duration.between(START, at).toDays()).distinct().count(),
+                "vehicles should exit on each of the seven days");
+        assertTrue(visits.stream().anyMatch(visit -> visit.exitedAt().isAfter(cutoff)),
+                "some vehicles should still be completing their visits at the end of the arrival window");
+        assertTrue(visits.stream().noneMatch(visit -> visit.exitedAt().isAfter(cutoff.plus(Duration.ofHours(24)))),
+                "all vehicles should finish their visits within 24 hours of the cutoff");
+        assertTrue(parking.zoneOccupancy().stream().allMatch(zone -> zone.occupiedSpaces() == 0));
+        assertTrue(requests.stream().filter(entry -> entry.request().departingFlightNumber() != null)
+                .allMatch(entry -> !entry.request().departingFlightAt().isBefore(entry.requestedAt())),
+                "departure times should refer to the next flight at the entrance scan");
+        assertTrue(parking.parkingSessions().stream()
+                        .filter(session -> session.plate().startsWith("FULL-MED"))
+                        .map(session -> session.request().destinationHallCode())
+                        .collect(java.util.stream.Collectors.toSet()).containsAll(List.of("H1", "H3", "H5")),
+                "the three arrival waves should direct general trips to their configured halls");
         assertTrue(parking.parkingSessions().stream().filter(session -> session.plate().startsWith("FULL-SHORT"))
                         .anyMatch(session -> session.billableDuration().compareTo(Duration.ofHours(1)) < 0),
                 "short-stay occasional users should demonstrate visits shorter than one hour");
-        assertTrue(parking.parkingSessions().stream().filter(session -> session.exitedAt() != null)
-                        .anyMatch(session -> session.exitedAt().isBefore(lastArrivalScan)),
-                "short-stay vehicles should begin exiting before all scheduled arrivals have been scanned");
-        var capacities = parking.zoneOccupancy().stream().collect(java.util.stream.Collectors.toMap(
-                zone -> zone.zoneCode(), zone -> zone.capacity()));
-        assertTrue(fullRun.peakOccupiedByZone().entrySet().stream().filter(entry ->
-                        entry.getValue() * 100 >= capacities.get(entry.getKey()) * 90).count() >= 1,
-                "the traffic must reach the 90 percent access limit in a zone: "
-                        + fullRun.peakOccupiedByZone() + " of " + capacities);
+        int allocationPauseEpisodes = fullRun.allocationPauseEpisodesByZone().values().stream()
+                .mapToInt(Integer::intValue).sum();
+        assertTrue(allocationPauseEpisodes >= 1,
+                "the seven-day traffic should trigger allocation pauses: "
+                        + fullRun.allocationPauseEpisodesByZone());
+        assertTrue(parking.zoneAllocationPauses().stream().anyMatch(alert -> !alert.active()),
+                "the 90 percent pause should remain in the history after it clears");
         assertTrue(parking.entryQueueRequests().stream()
                         .filter(entry -> "H6".equals(entry.request().destinationHallCode()))
                         .map(entry -> layout.positionOf(parking.findSession(entry.sessionId()).spaceId()).zoneCode())
@@ -180,6 +201,20 @@ public class TrafficSimulationTest {
             assertTrue(months.stream().allMatch(month -> parking.monthlyBill(userId, month).debitedAt() != null));
         }
         assertTrue(parking.transportPassPayments().size() > 0);
+    }
+
+    @Test
+    void sevenDayArrivalPlanScalesWithTheConfiguredVehicleCount() {
+        TrafficSettings settings = settingsForScenario("traffic/full-capacity.properties", 60);
+        assertEquals(4000, settings.vehicleCountFor(1200));
+        assertEquals(40000, settings.vehicleCountFor(12000));
+        TrafficScenario.ArrivalPlan scaled = settings.scenario.arrivalPlan().scaledTo(settings.vehicleCountFor(12000));
+
+        assertEquals(11000, scaled.baselineVehicleCount());
+        assertEquals(List.of(15500, 10500, 3000), scaled.waves().stream()
+                .map(TrafficScenario.ArrivalWave::vehicleCount).toList());
+        assertEquals(List.of("H1", "H3", "H5"), scaled.waves().stream()
+                .map(TrafficScenario.ArrivalWave::hallCode).toList());
     }
 
     private static void assertSettlementByUserType(ParkingSession session) {

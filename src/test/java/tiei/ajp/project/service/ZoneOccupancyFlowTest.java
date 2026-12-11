@@ -115,6 +115,8 @@ public class ZoneOccupancyFlowTest {
         assertEquals(90.0, fullForAllocation.occupancyPercent());
         assertTrue(fullForAllocation.warningActive());
         assertTrue(fullForAllocation.allocationPaused());
+        assertEquals(1, lot.parking.zoneAllocationPauses().size());
+        assertTrue(lot.parking.zoneAllocationPauses().getFirst().active());
 
         Instant divertedAt = START.plusSeconds(20);
         long diverted = lot.parking.reserveSpaceForRequest(request("DIVERTED", "H1"), null, divertedAt);
@@ -129,6 +131,7 @@ public class ZoneOccupancyFlowTest {
         assertEquals(80.0, belowPauseThreshold.occupancyPercent());
         assertFalse(belowPauseThreshold.allocationPaused());
         assertTrue(belowPauseThreshold.warningActive());
+        assertEquals(START.plusSeconds(22), lot.parking.zoneAllocationPauses().getFirst().resolvedAt());
         assertEquals("A", lot.layout.positionOf(lot.session(lot.park("RESUMED", "H1")).spaceId()).zoneCode());
     }
 

@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 1,
+  "airport": {
+    "code": "SIM-AIRPORT-01",
+    "name": "Simulation Airport 1"
+  },
+  "spaceCategoryPercentagesPerZone": {
+    "GENERAL_USE": 60,
+    "AIRPORT_EMPLOYEE": 15,
+    "AIRLINE_STAFF": 10,
+    "COMMERCIAL": 5,
+    "LONG_TERM": 10
+  },
+  "vehicleTypePercentagesByCategory": {
+    "GENERAL_USE": {
+      "CAR": 80,
+      "MOTORCYCLE": 20
+    },
+    "LONG_TERM": {
+      "CAR": 50,
+      "MOTORCYCLE": 25,
+      "LARGE_VEHICLE": 25
+    }
+  },
+  "chargingSpaces": {
+    "percentagePerZone": 20,
+    "allocationOrder": ["category", "vehicleType"],
+    "rounding": "largest-remainder",
+    "placementPreferences": {
+      "generalUseCars": "distribute-across-blocks",
+      "largeVehicles": "near-aisle-entrances",
+      "allowBetweenBackToBackRows": true
+    }
+  },
+  "accessibleSpaces": {
+    "percentagePerZone": 5,
+    "vehicleType": "CAR",
+    "categoryPercentages": {
+      "GENERAL_USE": 80,
+      "AIRPORT_EMPLOYEE": 20
+    },
+    "chargingOverlapPercentage": 25,
+    "rounding": "largest-remainder",
+    "placementPreference": "near-hall-walking-entrances"
+  },
+  "map": {
+    "orientation": "north-up",
+    "hallOrder": ["H1", "H2", "H3", "H4", "H5", "H6"],
+    "zoneOrder": ["A", "B", "C"],
+    "hallRow": "north",
+    "zoneRow": "south",
+    "geometry": {
+      "blockWidthMeters": 40,
+      "blockDepthMeters": 100,
+      "parkingAisleWidthMeters": 6,
+      "internalRoadWidthMeters": 6,
+      "zoneSideRoads": ["west", "east"],
+      "zoneGapMeters": 0,
+      "parkingSpacePlacement": "evenly-spaced-along-row",
+      "parkingAislePlacement": "centered-in-equal-depth-bands"
+    },
+    "mainRoad": {
+      "orientation": "east-west",
+      "side": "south-of-zones",
+      "connectsZones": ["A", "B", "C"],
+      "zoneJunctionAlignment": "zone-center",
+      "zoneVehicleEntrancePosition": "front-center",
+      "junctionToZoneEntranceMeters": 15,
+      "bidirectional": true
+    },
+    "walkingPaths": {
+      "zoneExitPosition": "rear-center",
+      "interZoneConnection": "straight-between-adjacent-zone-exits",
+      "zoneExitToServedHallElevatorMeters": 50,
+      "northernmostAisleEntranceToBlockWalkingExitMeters": 10
+    }
+  },
+  "halls": [
+    { "id": 1, "code": "H1", "order": 1 },
+    { "id": 2, "code": "H2", "order": 2 },
+    { "id": 3, "code": "H3", "order": 3 },
+    { "id": 4, "code": "H4", "order": 4 },
+    { "id": 5, "code": "H5", "order": 5 },
+    { "id": 6, "code": "H6", "order": 6 }
+  ],
+  "zones": [
+    {
+      "id": 1,
+      "code": "A",
+      "order": 1,
+      "hallIds": [1, 2],
+      "blockLayout": {
+        "aisleCount": 5,
+        "rowsPerAisle": 2,
+        "spacesPerRow": 10,
+        "aisleOrientation": "east-west",
+        "outerParkingRowsAgainstWalls": true,
+        "adjacentAisleRowsBackToBack": true,
+        "aisleEndsConnectedToInternalRoad": true
+      },
+      "walls": {
+        "back": true,
+        "front": true,
+        "frontRoadOpenings": true
+      },
+      "internalRoads": {
+        "betweenBlockRows": true,
+        "betweenBlockColumns": true
+      },
+      "blocks": [
+        { "code": "A-01", "row": 1, "column": 1 },
+        { "code": "A-02", "row": 1, "column": 2 },
+        { "code": "A-03", "row": 1, "column": 3 },
+        { "code": "A-04", "row": 1, "column": 4 },
+        { "code": "A-05", "row": 1, "column": 5 },
+        { "code": "A-06", "row": 2, "column": 1 },
+        { "code": "A-07", "row": 2, "column": 2 },
+        { "code": "A-08", "row": 2, "column": 3 },
+        { "code": "A-09", "row": 2, "column": 4 },
+        { "code": "A-10", "row": 2, "column": 5 },
+        { "code": "A-11", "row": 3, "column": 1 },
+        { "code": "A-12", "row": 3, "column": 2 },
+        { "code": "A-13", "row": 3, "column": 3 },
+        { "code": "A-14", "row": 3, "column": 4 },
+        { "code": "A-15", "row": 3, "column": 5 },
+        { "code": "A-16", "row": 4, "column": 1 },
+        { "code": "A-17", "row": 4, "column": 2 },
+        { "code": "A-18", "row": 4, "column": 3 },
+        { "code": "A-19", "row": 4, "column": 4 },
+        { "code": "A-20", "row": 4, "column": 5 },
+        { "code": "A-21", "row": 5, "column": 1 },
+        { "code": "A-22", "row": 5, "column": 2 },
+        { "code": "A-23", "row": 5, "column": 3 },
+        { "code": "A-24", "row": 5, "column": 4 },
+        { "code": "A-25", "row": 5, "column": 5 },
+        { "code": "A-26", "row": 6, "column": 1 },
+        { "code": "A-27", "row": 6, "column": 2 },
+        { "code": "A-28", "row": 6, "column": 3 },
+        { "code": "A-29", "row": 6, "column": 4 },
+        { "code": "A-30", "row": 6, "column": 5 },
+        { "code": "A-31", "row": 7, "column": 1 },
+        { "code": "A-32", "row": 7, "column": 2 },
+        { "code": "A-33", "row": 7, "column": 3 },
+        { "code": "A-34", "row": 7, "column": 4 },
+        { "code": "A-35", "row": 7, "column": 5 },
+        { "code": "A-36", "row": 8, "column": 1 },
+        { "code": "A-37", "row": 8, "column": 2 },
+        { "code": "A-38", "row": 8, "column": 3 },
+        { "code": "A-39", "row": 8, "column": 4 },
+        { "code": "A-40", "row": 8, "column": 5 }
+      ]
+    },
+    {
+      "id": 2,
+      "code": "B",
+      "order": 2,
+      "hallIds": [3, 4],
+      "blockLayout": {
+        "aisleCount": 5,
+        "rowsPerAisle": 2,
+        "spacesPerRow": 10,
+        "aisleOrientation": "east-west",
+        "outerParkingRowsAgainstWalls": true,
+        "adjacentAisleRowsBackToBack": true,
+        "aisleEndsConnectedToInternalRoad": true
+      },
+      "walls": {
+        "back": true,
+        "front": true,
+        "frontRoadOpenings": true
+      },
+      "internalRoads": {
+        "betweenBlockRows": true,
+        "betweenBlockColumns": true
+      },
+      "blocks": [
+        { "code": "B-01", "row": 1, "column": 1 },
+        { "code": "B-02", "row": 1, "column": 2 },
+        { "code": "B-03", "row": 1, "column": 3 },
+        { "code": "B-04", "row": 1, "column": 4 },
+        { "code": "B-05", "row": 1, "column": 5 },
+        { "code": "B-06", "row": 2, "column": 1 },
+        { "code": "B-07", "row": 2, "column": 2 },
+        { "code": "B-08", "row": 2, "column": 3 },
+        { "code": "B-09", "row": 2, "column": 4 },
+        { "code": "B-10", "row": 2, "column": 5 },
+        { "code": "B-11", "row": 3, "column": 1 },
+        { "code": "B-12", "row": 3, "column": 2 },
+        { "code": "B-13", "row": 3, "column": 3 },
+        { "code": "B-14", "row": 3, "column": 4 },
+        { "code": "B-15", "row": 3, "column": 5 },
+        { "code": "B-16", "row": 4, "column": 1 },
+        { "code": "B-17", "row": 4, "column": 2 },
+        { "code": "B-18", "row": 4, "column": 3 },
+        { "code": "B-19", "row": 4, "column": 4 },
+        { "code": "B-20", "row": 4, "column": 5 },
+        { "code": "B-21", "row": 5, "column": 1 },
+        { "code": "B-22", "row": 5, "column": 2 },
+        { "code": "B-23", "row": 5, "column": 3 },
+        { "code": "B-24", "row": 5, "column": 4 },
+        { "code": "B-25", "row": 5, "column": 5 },
+        { "code": "B-26", "row": 6, "column": 1 },
+        { "code": "B-27", "row": 6, "column": 2 },
+        { "code": "B-28", "row": 6, "column": 3 },
+        { "code": "B-29", "row": 6, "column": 4 },
+        { "code": "B-30", "row": 6, "column": 5 },
+        { "code": "B-31", "row": 7, "column": 1 },
+        { "code": "B-32", "row": 7, "column": 2 },
+        { "code": "B-33", "row": 7, "column": 3 },
+        { "code": "B-34", "row": 7, "column": 4 },
+        { "code": "B-35", "row": 7, "column": 5 },
+        { "code": "B-36", "row": 8, "column": 1 },
+        { "code": "B-37", "row": 8, "column": 2 },
+        { "code": "B-38", "row": 8, "column": 3 },
+        { "code": "B-39", "row": 8, "column": 4 },
+        { "code": "B-40", "row": 8, "column": 5 }
+      ]
+    },
+    {
+      "id": 3,
+      "code": "C",
+      "order": 3,
+      "hallIds": [5, 6],
+      "blockLayout": {
+        "aisleCount": 5,
+        "rowsPerAisle": 2,
+        "spacesPerRow": 10,
+        "aisleOrientation": "east-west",
+        "outerParkingRowsAgainstWalls": true,
+        "adjacentAisleRowsBackToBack": true,
+        "aisleEndsConnectedToInternalRoad": true
+      },
+      "walls": {
+        "back": true,
+        "front": true,
+        "frontRoadOpenings": true
+      },
+      "internalRoads": {
+        "betweenBlockRows": true,
+        "betweenBlockColumns": true
+      },
+      "blocks": [
+        { "code": "C-01", "row": 1, "column": 1 },
+        { "code": "C-02", "row": 1, "column": 2 },
+        { "code": "C-03", "row": 1, "column": 3 },
+        { "code": "C-04", "row": 1, "column": 4 },
+        { "code": "C-05", "row": 1, "column": 5 },
+        { "code": "C-06", "row": 2, "column": 1 },
+        { "code": "C-07", "row": 2, "column": 2 },
+        { "code": "C-08", "row": 2, "column": 3 },
+        { "code": "C-09", "row": 2, "column": 4 },
+        { "code": "C-10", "row": 2, "column": 5 },
+        { "code": "C-11", "row": 3, "column": 1 },
+        { "code": "C-12", "row": 3, "column": 2 },
+        { "code": "C-13", "row": 3, "column": 3 },
+        { "code": "C-14", "row": 3, "column": 4 },
+        { "code": "C-15", "row": 3, "column": 5 },
+        { "code": "C-16", "row": 4, "column": 1 },
+        { "code": "C-17", "row": 4, "column": 2 },
+        { "code": "C-18", "row": 4, "column": 3 },
+        { "code": "C-19", "row": 4, "column": 4 },
+        { "code": "C-20", "row": 4, "column": 5 },
+        { "code": "C-21", "row": 5, "column": 1 },
+        { "code": "C-22", "row": 5, "column": 2 },
+        { "code": "C-23", "row": 5, "column": 3 },
+        { "code": "C-24", "row": 5, "column": 4 },
+        { "code": "C-25", "row": 5, "column": 5 },
+        { "code": "C-26", "row": 6, "column": 1 },
+        { "code": "C-27", "row": 6, "column": 2 },
+        { "code": "C-28", "row": 6, "column": 3 },
+        { "code": "C-29", "row": 6, "column": 4 },
+        { "code": "C-30", "row": 6, "column": 5 },
+        { "code": "C-31", "row": 7, "column": 1 },
+        { "code": "C-32", "row": 7, "column": 2 },
+        { "code": "C-33", "row": 7, "column": 3 },
+        { "code": "C-34", "row": 7, "column": 4 },
+        { "code": "C-35", "row": 7, "column": 5 },
+        { "code": "C-36", "row": 8, "column": 1 },
+        { "code": "C-37", "row": 8, "column": 2 },
+        { "code": "C-38", "row": 8, "column": 3 },
+        { "code": "C-39", "row": 8, "column": 4 },
+        { "code": "C-40", "row": 8, "column": 5 }
+      ]
+    }
+  ],
+  "gates": [
+    { "id": 1, "code": "G1", "relativePosition": { "side": "west", "nearZone": "A" }, "distanceToZoneMainRoadJunctionMeters": 60 },
+    { "id": 2, "code": "G2", "relativePosition": { "side": "front", "nearZone": "A" }, "distanceToZoneMainRoadJunctionMeters": 25 },
+    { "id": 3, "code": "G3", "relativePosition": { "side": "front", "nearZone": "B" }, "distanceToZoneMainRoadJunctionMeters": 25 },
+    { "id": 4, "code": "G4", "relativePosition": { "side": "front", "nearZone": "C" }, "distanceToZoneMainRoadJunctionMeters": 25 },
+    { "id": 5, "code": "G5", "relativePosition": { "side": "east", "nearZone": "C" }, "distanceToZoneMainRoadJunctionMeters": 60 }
+  ]
+}

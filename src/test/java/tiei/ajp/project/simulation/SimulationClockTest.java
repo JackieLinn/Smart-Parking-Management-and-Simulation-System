@@ -20,9 +20,9 @@ public class SimulationClockTest {
     private static final Instant START = Instant.parse("2027-01-28T00:00:00Z");
 
     @Test
-    void defaultClockStartsPausedAtSixtySimulatedSecondsPerRealSecond() {
-        SimulationClock clock = SimulationClock.configured(START);
-        assertEquals(60, clock.timeScale());
+    void clockStartsPausedAtOneSimulatedHourPerRealSecond() {
+        SimulationClock clock = new SimulationClock(START, 3600);
+        assertEquals(3600, clock.timeScale());
         assertEquals(START, clock.instant());
         assertEquals(START.plusSeconds(4200), clock.advanceBy(Duration.ofMinutes(70)));
     }

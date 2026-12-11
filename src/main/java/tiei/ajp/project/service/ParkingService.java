@@ -67,6 +67,8 @@ public class ParkingService {
     private final ParkingBillingService billing;
     private final List<ZoneOccupancyAlert> zoneAlerts = new ArrayList<>();
     private final Map<String, Integer> activeZoneAlerts = new HashMap<>();
+    private final List<ZoneOccupancyAlert> zoneAllocationPauses = new ArrayList<>();
+    private final Map<String, Integer> activeZoneAllocationPauses = new HashMap<>();
     private final List<EntryQueueRequest> entryQueueRequests = new ArrayList<>();
     private final Set<Long> unavailableSpaces = new HashSet<>();
     private long nextEntryRequestId = 1;
@@ -242,21 +244,30 @@ public class ParkingService {
 
     private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
                                             List<ParkingSession> existingSessions, Instant at) {
-        UserType userType = user == null ? UserType.OCCASIONAL : user.type();
+        return findAvailableSpace(request, user, existingSessions, at, availableSpaces(existingSessions));
+    }
+
+    private List<ParkingSpace> availableSpaces(List<ParkingSession> existingSessions) {
         Map<String, ZoneOccupancy> occupancy = layout == null
                 ? Map.of() : occupancyByZone(existingSessions);
         Set<Long> taken = new HashSet<>();
-        Set<Long> busyAisles = new HashSet<>();
         for (ParkingSession session : existingSessions) {
             if (session.holdsSpace()) taken.add(session.spaceId());
             if (session.status() == ParkingSession.Status.PARKED) taken.add(session.lastOccupancy().spaceId());
         }
-        List<ParkingSpace> candidates = spaces.stream()
-                .filter(candidate -> matchesRequest(candidate, request, userType))
+        return spaces.stream()
                 .filter(candidate -> acceptsNewAssignment(candidate, occupancy))
                 .filter(candidate -> !unavailableSpaces.contains(candidate.id()))
                 .filter(candidate -> !taken.contains(candidate.id()))
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+    }
+
+    private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
+                                            List<ParkingSession> existingSessions, Instant at,
+                                            List<ParkingSpace> availableSpaces) {
+        UserType userType = user == null ? UserType.OCCASIONAL : user.type();
+        List<ParkingSpace> candidates = availableSpaces.stream()
+                .filter(candidate -> matchesRequest(candidate, request, userType)).toList();
         if (candidates.isEmpty()) {
             return null;
         }
@@ -339,21 +350,33 @@ public class ParkingService {
     }
 
     private void processWaitingEntryRequests(Instant at) {
-        if (layout == null || entryQueueRequests.isEmpty()) {
+        if (layout == null || entryQueueRequests.stream().noneMatch(EntryQueueRequest::waiting)) {
             return;
         }
         List<ParkingSession> currentSessions = new ArrayList<>(sessions.findAll());
+        List<ParkingSpace> availableSpaces = availableSpaces(currentSessions);
+        Set<List<?>> unavailableRequestTypes = new HashSet<>();
         for (int index = 0; index < entryQueueRequests.size(); index++) {
             EntryQueueRequest entry = entryQueueRequests.get(index);
             if (!entry.waiting() || entry.requestedAt().isAfter(at)) {
                 continue;
             }
-            ParkingSpace space = findAvailableSpace(entry.request(), entry.user(), currentSessions, at);
+            ParkingRequest request = entry.request();
+            UserType userType = entry.user() == null ? UserType.OCCASIONAL : entry.user().type();
+            List<?> requirements = List.of(userType, request.vehicleType(), request.needsCharging(),
+                    request.needsAccessibleSpace(), request.intendedStay().compareTo(LONG_STAY_THRESHOLD) > 0);
+            if (unavailableRequestTypes.contains(requirements)) {
+                continue;
+            }
+            ParkingSpace space = findAvailableSpace(request, entry.user(), currentSessions, at, availableSpaces);
             if (space == null) {
+                // Only reservations are added during this pass, so no matching space can become available.
+                unavailableRequestTypes.add(requirements);
                 continue;
             }
             long sessionId = createSession(entry.request(), entry.user(), space, at);
             currentSessions.add(sessions.findById(sessionId).orElseThrow());
+            availableSpaces.remove(space);
             entryQueueRequests.set(index, entry.assign(sessionId, at));
         }
     }
@@ -393,6 +416,11 @@ public class ParkingService {
      */
     public synchronized List<ZoneOccupancyAlert> zoneOccupancyAlerts() {
         return List.copyOf(zoneAlerts);
+    }
+
+    /** Returns current and resolved 90 percent allocation pauses in detection order. */
+    public synchronized List<ZoneOccupancyAlert> zoneAllocationPauses() {
+        return List.copyOf(zoneAllocationPauses);
     }
 
     /**
@@ -477,15 +505,22 @@ public class ParkingService {
         }
         Map<String, ZoneOccupancy> occupancy = occupancyByZone(sessions.findAll());
         occupancy.forEach((zoneCode, status) -> {
-            Integer alertIndex = activeZoneAlerts.get(zoneCode);
-            if (status.warningActive() && alertIndex == null) {
-                activeZoneAlerts.put(zoneCode, zoneAlerts.size());
-                zoneAlerts.add(new ZoneOccupancyAlert(zoneCode, status.occupiedSpaces(), status.capacity(), at, null));
-            } else if (!status.warningActive() && alertIndex != null) {
-                zoneAlerts.set(alertIndex, zoneAlerts.get(alertIndex).resolve(at));
-                activeZoneAlerts.remove(zoneCode);
-            }
+            updateThreshold(status, at, status.warningActive(), zoneAlerts, activeZoneAlerts);
+            updateThreshold(status, at, status.allocationPaused(), zoneAllocationPauses, activeZoneAllocationPauses);
         });
+    }
+
+    private static void updateThreshold(ZoneOccupancy zone, Instant at, boolean active,
+                                        List<ZoneOccupancyAlert> history, Map<String, Integer> activeAlerts) {
+        String zoneCode = zone.zoneCode();
+        Integer index = activeAlerts.get(zoneCode);
+        if (active && index == null) {
+            activeAlerts.put(zoneCode, history.size());
+            history.add(new ZoneOccupancyAlert(zoneCode, zone.occupiedSpaces(), zone.capacity(), at, null));
+        } else if (!active && index != null) {
+            history.set(index, history.get(index).resolve(at));
+            activeAlerts.remove(zoneCode);
+        }
     }
 
     /**

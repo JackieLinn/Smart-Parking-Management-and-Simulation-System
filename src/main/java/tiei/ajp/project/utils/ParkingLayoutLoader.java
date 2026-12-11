@@ -43,11 +43,17 @@ public class ParkingLayoutLoader {
      * @throws IOException if the bundled configuration is missing, unreadable, or invalid
      */
     public static ParkingLayout loadDefault() throws IOException {
-        try (InputStream input = ParkingLayoutLoader.class.getResourceAsStream(DEFAULT_RESOURCE)) {
+        return loadResource(DEFAULT_RESOURCE);
+    }
+
+    /** Loads a JSON layout from the root of the application resources. */
+    public static ParkingLayout loadResource(String resource) throws IOException {
+        String path = resource.startsWith("/") ? resource : "/" + resource;
+        try (InputStream input = ParkingLayoutLoader.class.getResourceAsStream(path)) {
             if (input == null) {
-                throw new IOException("Missing layout resource: " + DEFAULT_RESOURCE);
+                throw new IOException("Missing layout resource: " + path);
             }
-            return read(input, DEFAULT_RESOURCE);
+            return read(input, path);
         }
     }
 

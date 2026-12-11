@@ -236,8 +236,15 @@ public class TrafficVehicleProfile {
 
     public EntryTerminalInput terminalInput(Duration stay, java.time.Instant departingFlightAt,
                                             boolean arrivalTrip) {
+        return terminalInput(stay, departingFlightAt, arrivalTrip, null);
+    }
+
+    EntryTerminalInput terminalInput(Duration stay, java.time.Instant departingFlightAt,
+                                     boolean arrivalTrip, String hallOverride) {
         Duration declared = declaredStayMinutes == null ? stay : Duration.ofMinutes(declaredStayMinutes);
-        return new EntryTerminalInput(hall, departingFlight, arrivingFlight, airline, badge, declared,
+        String destination = hallOverride != null && departingFlight == null && arrivingFlight == null && airline == null
+                ? hallOverride : hall;
+        return new EntryTerminalInput(destination, departingFlight, arrivingFlight, airline, badge, declared,
                 needsCharging, needsAccessibleSpace, verifiedAccessiblePermit, departingFlightAt, arrivalTrip);
     }
 }

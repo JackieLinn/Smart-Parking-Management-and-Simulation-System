@@ -20,6 +20,8 @@ import java.util.function.Function;
 public class TrafficSettings {
     final int timeScale;
     final int vehicleCount;
+    private final String layoutResource;
+    private final int referenceSpaces;
     final long randomSeed;
     final int minArrivalGapSeconds;
     final int maxArrivalGapSeconds;
@@ -28,10 +30,13 @@ public class TrafficSettings {
     final boolean automaticMonthlyBilling;
     final int patrolOfficerCount;
 
-    private TrafficSettings(Properties properties, TrafficScenario scenario) {
+    private TrafficSettings(Properties properties, TrafficScenario scenario, String layoutResource) {
         this.scenario = scenario;
+        this.layoutResource = layoutResource;
         timeScale = positiveInt(properties, "timeScale");
         vehicleCount = positiveInt(properties, "traffic.vehicleCount");
+        referenceSpaces = properties.containsKey("traffic.referenceSpaces")
+                ? positiveInt(properties, "traffic.referenceSpaces") : 0;
         randomSeed = longValue(properties, "traffic.randomSeed");
         minArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.minSeconds");
         maxArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.maxSeconds");
@@ -55,11 +60,23 @@ public class TrafficSettings {
     }
 
     public static TrafficSettings from(Properties properties) {
-        return new TrafficSettings(properties, ordinaryTraffic(properties));
+        return new TrafficSettings(properties, ordinaryTraffic(properties), "");
     }
 
     public int timeScale() {
         return timeScale;
+    }
+
+    public String layoutResource() {
+        return layoutResource;
+    }
+
+    int vehicleCountFor(int spaces) {
+        if (referenceSpaces == 0) {
+            return vehicleCount;
+        }
+        long scaled = Math.round((double) vehicleCount * spaces / referenceSpaces);
+        return Math.toIntExact(Math.max(scenario.profiles().size(), scaled));
     }
 
     public int patrolOfficerCount() {
@@ -82,7 +99,7 @@ public class TrafficSettings {
         String profileFile = settings.getProperty("traffic.profileFile", "").strip();
         TrafficScenario trafficScenario = profileFile.isEmpty() ? ordinaryTraffic(settings)
                 : readScenario(profileFile, openResource);
-        return new TrafficSettings(settings, trafficScenario);
+        return new TrafficSettings(settings, trafficScenario, main.getProperty("layout", "").strip());
     }
 
     private static TrafficScenario ordinaryTraffic(Properties properties) {

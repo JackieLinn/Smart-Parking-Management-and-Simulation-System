@@ -52,7 +52,7 @@ public class ParkingDesk {
     private TrafficSimulation runningTraffic;
     private boolean simulationTime;
 
-    ParkingDesk(ParkingService service) {
+    ParkingDesk(ParkingService service, int timeScale) {
         this.service = Objects.requireNonNull(service);
         layout = service.parkingLayout();
         spaces = layout.spaces();
@@ -63,30 +63,37 @@ public class ParkingDesk {
         spacesById = spaces.stream().collect(Collectors.toUnmodifiableMap(ParkingSpace::id, Function.identity()));
         aislesById = layout.aisles().stream()
                 .collect(Collectors.toUnmodifiableMap(ParkingAisle::id, Function.identity()));
-        TrafficSettings settings = TrafficSettings.loadDefault();
-        simulationClock = new SimulationClock(Instant.now(), settings.timeScale());
+        simulationClock = new SimulationClock(Instant.now(), timeScale);
         devices = new ParkingSimulation(layout, service, simulationClock);
     }
 
     /**
-     * Starts the service with the bundled JSON layout or the JSON file selected by the system property.
+     * Starts the service with the configured layout resource or the external file override.
      *
      * @return the console's view of the configured parking service
      * @throws UncheckedIOException if the layout cannot be loaded
      */
     static ParkingDesk load() {
-        String override = System.getProperty("parking.layout");
+        return load(TrafficSettings.loadDefault(), System.getProperty("parking.layout"));
+    }
+
+    static ParkingDesk load(TrafficSettings trafficSettings, String override) {
         try {
-            ParkingLayout layout = override == null ? ParkingLayoutLoader.loadDefault()
-                    : ParkingLayoutLoader.load(Path.of(override));
-            TrafficSettings trafficSettings = TrafficSettings.loadDefault();
+            ParkingLayout layout;
+            if (override != null) {
+                layout = ParkingLayoutLoader.load(Path.of(override));
+            } else if (trafficSettings.layoutResource().isEmpty()) {
+                layout = ParkingLayoutLoader.loadDefault();
+            } else {
+                layout = ParkingLayoutLoader.loadResource(trafficSettings.layoutResource());
+            }
             List<PatrolOfficer> officers = java.util.stream.LongStream.rangeClosed(1, trafficSettings.patrolOfficerCount())
                     .mapToObj(id -> new PatrolOfficer(id, "P%02d".formatted(id), "Patrol officer " + id))
                     .toList();
             ParkingService service = new ParkingService(layout, new InMemoryParkingSessionRepository(),
                     new InMemorySecurityIncidentRepository(), officers,
                     Duration.ofMinutes(3), ParkingPricingLoader.loadDefault());
-            return new ParkingDesk(service);
+            return new ParkingDesk(service, trafficSettings.timeScale());
         } catch (IOException error) {
             throw new UncheckedIOException("无法加载停车布局：" + error.getMessage(), error);
         }

@@ -18,10 +18,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Random;
@@ -43,6 +45,8 @@ public class TrafficSimulation {
     private final Set<String> usedPlates = new HashSet<>();
     private final Set<YearMonth> scheduledBillingMonths = new HashSet<>();
     private final Map<String, Integer> peakOccupiedByZone = new HashMap<>();
+    private final Map<String, Integer> allocationPauseEpisodesByZone = new HashMap<>();
+    private final Map<String, Boolean> allocationWasPausedByZone = new HashMap<>();
     private final Map<String, VehicleVisit> waitingAtEntrance = new HashMap<>();
     private final PriorityQueue<ScheduledEvent> events = new PriorityQueue<>(
             Comparator.comparing((ScheduledEvent event) -> event.at).thenComparingLong(event -> event.order));
@@ -81,12 +85,21 @@ public class TrafficSimulation {
                     temporarilyUnavailable.forEach(spaceId -> devices.setSpaceEnabled(spaceId, true, clock.instant())));
         }
         random = new Random(settings.randomSeed);
-        vehicleProfiles = allocateProfiles(settings.scenario.profiles(), settings.vehicleCount, random);
-        arrivalsRemaining = settings.vehicleCount;
+        int vehicleCount = settings.vehicleCountFor(layout.spaces().size());
+        vehicleProfiles = allocateProfiles(settings.scenario.profiles(), vehicleCount, random);
+        arrivalsRemaining = vehicleCount;
         parking.parkingSessions().forEach(session -> usedPlates.add(session.plate()));
         parking.entryQueueRequests().forEach(entry -> usedPlates.add(entry.request().licensePlate()));
-        schedule(start, this::generateArrival);
-        layout.zones().forEach(zone -> peakOccupiedByZone.put(zone.code(), 0));
+        layout.zones().forEach(zone -> {
+            peakOccupiedByZone.put(zone.code(), 0);
+            allocationPauseEpisodesByZone.put(zone.code(), 0);
+            allocationWasPausedByZone.put(zone.code(), false);
+        });
+        if (settings.scenario.arrivalPlan() == null) {
+            schedule(start, this::generateArrival);
+        } else {
+            scheduleArrivalPlan(settings.scenario.arrivalPlan().scaledTo(vehicleCount));
+        }
     }
 
     private List<Long> applyTemporaryCapacityReduction(List<ParkingSpace> spaces, Instant at) {
@@ -186,20 +199,38 @@ public class TrafficSimulation {
         return Map.copyOf(peakOccupiedByZone);
     }
 
+    public Map<String, Integer> allocationPauseEpisodesByZone() {
+        return Map.copyOf(allocationPauseEpisodesByZone);
+    }
+
     private void runNextTime() {
         Instant at = events.element().at;
         clock.advanceBy(Duration.between(clock.instant(), at));
         do {
             events.remove().action.run();
             admitClearedVehicles();
+            recordZoneOccupancy();
         } while (!events.isEmpty() && events.element().at.equals(at));
         devices.checkDeadlines();
-        parking.zoneOccupancy().forEach(zone -> peakOccupiedByZone.merge(
-                zone.zoneCode(), zone.occupiedSpaces(), Math::max));
+    }
+
+    private void recordZoneOccupancy() {
+        parking.zoneOccupancy().forEach(zone -> {
+            peakOccupiedByZone.merge(zone.zoneCode(), zone.occupiedSpaces(), Math::max);
+            boolean paused = zone.allocationPaused();
+            if (paused && !allocationWasPausedByZone.get(zone.zoneCode())) {
+                allocationPauseEpisodesByZone.merge(zone.zoneCode(), 1, Integer::sum);
+            }
+            allocationWasPausedByZone.put(zone.zoneCode(), paused);
+        });
     }
 
     private void generateArrival() {
-        TrafficVehicleProfile profile = vehicleProfiles.get(settings.vehicleCount - arrivalsRemaining);
+        TrafficVehicleProfile profile = vehicleProfiles.get(vehicleProfiles.size() - arrivalsRemaining);
+        generateArrival(profile, null, true);
+    }
+
+    private void generateArrival(TrafficVehicleProfile profile, String hallOverride, boolean continueGapSchedule) {
         String plate;
         do {
             plate = profile.platePrefix() + "-" + nextPlate++;
@@ -208,19 +239,80 @@ public class TrafficSimulation {
         String gate = gates.get(random.nextInt(gates.size()));
         String exit = gates.get(random.nextInt(gates.size()));
         Duration stay = profile.randomStay(random);
-        Instant departureAt = profile.departingFlight() != null
-                && settings.scenario.departures().containsKey(profile.departingFlight())
-                ? start.plusSeconds(settings.scenario.departureOffsetsSeconds()
-                .getOrDefault(profile.departingFlight(), 0L)) : null;
-        EntryTerminalInput input = profile.terminalInput(stay, departureAt, profile.arrivingFlight() != null);
+        TrafficScenario.ArrivalPlan plan = settings.scenario.arrivalPlan();
+        if (plan != null && plan.drainHours() > 0) {
+            Instant arrivalCutoff = start.plusSeconds(plan.windowSeconds());
+            Duration finalStay = Duration.ofHours(plan.drainHours()).dividedBy(2);
+            // Leave half of the drain window for entrance queues and driving.
+            Instant targetDeparture = arrivalCutoff.plus(finalStay);
+            if (clock.instant().plus(stay).isAfter(targetDeparture) && stay.compareTo(finalStay) > 0) {
+                stay = finalStay;
+            }
+        }
+        Instant departureAt = scheduledDepartureAt(profile);
+        EntryTerminalInput input = profile.terminalInput(stay, departureAt, profile.arrivingFlight() != null,
+                hallOverride);
         devices.entrance(gate).scan(plate, profile.lengthMeters(), profile.widthMeters(), profile.heightMeters(), input);
         VehicleVisit visit = new VehicleVisit(plate, exit, stay, profile, random,
                 settings.travelTime.toSeconds());
         waitingAtEntrance.put(plate, visit);
 
-        if (--arrivalsRemaining > 0) {
+        if (--arrivalsRemaining > 0 && continueGapSchedule) {
             long gap = random.nextLong(settings.minArrivalGapSeconds, (long) settings.maxArrivalGapSeconds + 1);
             schedule(clock.instant().plusSeconds(gap), this::generateArrival);
+        }
+    }
+
+    private Instant scheduledDepartureAt(TrafficVehicleProfile profile) {
+        if (profile.departingFlight() == null) {
+            return null;
+        }
+        Instant firstDeparture = start.plusSeconds(settings.scenario.departureOffsetsSeconds()
+                .getOrDefault(profile.departingFlight().toUpperCase(Locale.ROOT), 0L));
+        if (settings.scenario.arrivalPlan() == null || !firstDeparture.isBefore(clock.instant())) {
+            return firstDeparture;
+        }
+        long elapsedDays = Duration.between(firstDeparture, clock.instant()).toDays();
+        Instant nextDeparture = firstDeparture.plus(Duration.ofDays(elapsedDays));
+        return nextDeparture.isBefore(clock.instant()) ? nextDeparture.plus(Duration.ofDays(1)) : nextDeparture;
+    }
+
+    private void scheduleArrivalPlan(TrafficScenario.ArrivalPlan plan) {
+        List<PlannedArrival> arrivals = new ArrayList<>(vehicleProfiles.size());
+        for (int index = 0; index < plan.baselineVehicleCount(); index++) {
+            long offset = Math.multiplyExact(plan.windowSeconds(), index + 1L)
+                    / (plan.baselineVehicleCount() + 1L);
+            arrivals.add(new PlannedArrival(start.plusSeconds(offset), null));
+        }
+        for (TrafficScenario.ArrivalWave wave : plan.waves()) {
+            for (int index = 0; index < wave.vehicleCount(); index++) {
+                long offset = wave.offsetSeconds() + random.nextLong(wave.durationSeconds());
+                arrivals.add(new PlannedArrival(start.plusSeconds(offset), wave.hallCode()));
+            }
+        }
+        arrivals.sort(Comparator.comparing(PlannedArrival::at));
+        for (int index = 0; index < arrivals.size(); index++) {
+            PlannedArrival arrival = arrivals.get(index);
+            TrafficVehicleProfile profile = vehicleProfiles.get(index);
+            schedule(arrival.at(), () -> generateArrival(profile, arrival.hallCode(), false));
+        }
+    }
+
+    private static class PlannedArrival {
+        private final Instant at;
+        private final String hallCode;
+
+        PlannedArrival(Instant at, String hallCode) {
+            this.at = at;
+            this.hallCode = hallCode;
+        }
+
+        Instant at() {
+            return at;
+        }
+
+        String hallCode() {
+            return hallCode;
         }
     }
 

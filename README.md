@@ -15,11 +15,15 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 | Page | What to do |
 | --- | --- |
 | 智能停车管理仿真系统 | Follow actual occupancy and reservations on the ring chart. Select a zone on the airport map, then a lane to inspect its spaces. Drag the airport map to rotate it. |
-| 现场仿真 | Enter a plate, allocate a space and advance the vehicle through entry, parking, departure, settlement and exit. Choose another actual space to trigger a wrong-parking incident. |
+| 现场仿真 | Click 开始仿真 to start automatic traffic. For a manual visit, enter a plate, allocate a space, and advance the vehicle through parking and settlement. |
 | 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
 | 历史统计 | Select a day or month and query parking starts, occupancy by hour, and average travel times for this run. A vehicle that moves between spaces contributes a parking start at each actual space. |
 
-The console and its parking service use the bundled [parking-layout.json](src/main/resources/data/parking-layout.json). To use a different layout, add `"-Dparking.layout=/path/to/parking-layout.json"` to the Maven launch command. Allocation follows the service's eligibility rules. Zone colors show the 80% and 90% occupancy thresholds. Lane pressure is estimated from session activity. Automatic vehicle arrivals and device shutdowns are not exposed in the console.
+The `layout` entry in [simulation.properties](src/main/resources/simulation.properties) selects a bundled parking layout. The optional JVM property `-Dparking.layout=/path/to/parking-layout.json` takes precedence and loads an external file. Allocation follows the service's eligibility rules. Zone colors show the 80% and 90% occupancy thresholds. Lane pressure is estimated from session activity.
+
+The default automatic run schedules 4,000 vehicles across seven simulated days. The [arrival plan](src/main/resources/traffic/full-capacity.json) sets the regular traffic and the three destination waves. The [scenario settings](src/main/resources/traffic/full-capacity.properties) scale those counts to the selected layout capacity. To run 40,000 vehicles with 12,000 spaces, set `layout=data/parking-layout-12000.json` in `simulation.properties` and relaunch. The default playback speed advances one simulated hour per real second. The overview keeps the latest 80% warning and 90% allocation pause visible after they clear.
+
+After the arrival window closes, queued vehicles and parked vehicles finish their visits. The scenario shortens planned stays near the end of the week to help clear the lot within 24 simulated hours of the cutoff. Employee debit events still follow the simulated calendar and can run after the last vehicle exits. Select `traffic/short.properties` in the main simulation settings for the five-vehicle demonstration.
 A Java 25 prototype for an airport parking facility. The current implementation uses in-memory repositories, and JUnit tests simulate vehicle and patrol events.
 
 ## Current features
