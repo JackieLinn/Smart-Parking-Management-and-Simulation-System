@@ -1,65 +1,188 @@
 # Smart Parking Management and Simulation System
 
-The Swing desktop console reads the imported airport, flights and patrol roster from MySQL. It stores visits, charges, payments, alerts and simulation events in that database.
+**English** · [简体中文](README_zh.md)
 
-## Run the desktop console
+**Group 1** · Lin Xiaoyi (2026248015) · Ren Zongxuan (2026248027) · Tang Chuanyue (2026248068)
 
-On a graphical desktop with JDK 25 and Maven, run the following from the repository root.
+A Java Swing operations console and discrete-event simulator for an airport car park. It models the full visit from the entrance scan and space assignment through parking, settlement and exit. The console shows live occupancy and alerts, and MySQL stores the airport layout, flight schedule, visits, payments and simulation progress.
 
-Start MySQL with `compose.yaml` and import `schema.sql`, `parking_layout_12000.sql`, `airlines_flights.sql` and `patrol_officers.sql` in that order. The app reads the local Compose connection settings. Set `PARKING_JDBC_URL`, `PARKING_DB_USER`, `PARKING_DB_PASSWORD` and `PARKING_AIRPORT_CODE` to override them.
+[Quick start](#quick-start) · [Console guide](#console-guide) · [Simulation settings](#simulation-settings) · [Architecture](#architecture) · [Recovery](#recovery) · [Testing](#testing)
 
-```sh
+## Highlights
+
+- **Flight-aware space allocation.** Assigns individual spaces using the destination hall, vehicle size, declared stay, user category, charging needs and accessibility permits. A zone issues a warning at 80% occupancy and automatically pauses new allocations at 90%.
+- **Simulated hardware and traffic.** Entrance and exit barriers, cameras and space sensors feed the system through device interfaces. The event scheduler models arrivals, parking, departures, wrong parking, travel delays and equipment failures.
+- **Operations dashboard.** Explore the airport map and parking blocks, inspect individual spaces, and view a vehicle’s route from the entrance to its assigned space. The console supports English, Simplified Chinese and French, with dark, light and system themes.
+- **Security and settlement.** Track patrol assignments and reports, verify accessible-space violations and resolve wrong-parking incidents. Finance reports show payments, employee monthly bills and transport passes. Repeat visits demonstrate a combined employee bill and reuse of the same vehicle’s monthly pass.
+- **Annotated JDBC and crash recovery.** Repository annotations reduce JDBC boilerplate, while a background writer saves operational changes and simulation progress together in MySQL transactions.
+
+## Quick start
+
+From the repository root, use a graphical desktop with **JDK 25** and **Maven**. Verify that `mvn -version` reports Java 25. Maven downloads the project dependencies and plugins on first use. Choose Docker Compose or a local MySQL installation. [JDK 25 downloads](https://jdk.java.net/archive/) · [Maven installation](https://maven.apache.org/install.html)
+
+### Option A · MySQL with Docker Compose
+
+1. Install Docker Desktop on Windows or macOS, or install Docker Engine with the Compose plugin on Linux.
+2. Open [compose.yaml](compose.yaml). Set `MYSQL_PASSWORD` for the application account and `MYSQL_ROOT_PASSWORD` for the MySQL administrator before starting a fresh instance. The default schema and account are `spmss_server` and `myuser`. The application reads the quoted `MYSQL_…=…` list entries from the Compose file in its working directory, so keep that syntax if you want it to pick up the settings automatically.
+3. Start MySQL, create the import directory and copy the SQL scripts into the container.
+
+~~~sh
+docker compose up -d mysql
+docker compose exec mysql mkdir -p /tmp/spmss-sql
+docker compose cp src/main/resources/db/. mysql:/tmp/spmss-sql
+~~~
+
+Once MySQL is accepting connections, open the client in the container.
+
+~~~sh
+docker compose exec mysql mysql -u root -p
+~~~
+
+When prompted, enter `MYSQL_ROOT_PASSWORD`. At the MySQL prompt, run these commands in order.
+
+~~~sql
+SOURCE /tmp/spmss-sql/schema.sql;
+SOURCE /tmp/spmss-sql/parking_layout_12000.sql;
+SOURCE /tmp/spmss-sql/airlines_flights.sql;
+SOURCE /tmp/spmss-sql/patrol_officers.sql;
+EXIT;
+~~~
+
+The Compose service publishes port `3306` and stores its database files in `docker-data/mysql`. An initialized data directory retains its accounts and passwords across restarts. To change credentials on an existing instance, update the accounts in MySQL and then update the application’s connection settings.
+
+### Option B · Local or existing MySQL
+
+Install MySQL 8.4 or use an existing compatible MySQL server. Run the initialization scripts with an administrator account in the following order. In a GUI client such as MySQL Workbench or IntelliJ IDEA’s Database tool, execute each entire script.
+
+| Order | Script | What it loads |
+| --- | --- | --- |
+| 1 | [schema.sql](src/main/resources/db/schema.sql) | Creates the `spmss_server` schema and its tables. |
+| 2 | [parking_layout_12000.sql](src/main/resources/db/parking_layout_12000.sql) | Loads airport `SIM-AIRPORT-01`, its halls, zones, gates and 12,000 spaces. |
+| 3 | [airlines_flights.sql](src/main/resources/db/airlines_flights.sql) | Loads the airlines and flight schedule. |
+| 4 | [patrol_officers.sql](src/main/resources/db/patrol_officers.sql) | Loads the patrol roster. |
+
+For a local TCP connection, you can create a dedicated account after running the schema script. Change the example password before running this SQL.
+
+~~~sql
+CREATE USER 'spmss_app'@'127.0.0.1' IDENTIFIED BY 'replace-with-your-password';
+GRANT ALL PRIVILEGES ON spmss_server.* TO 'spmss_app'@'127.0.0.1';
+~~~
+
+Set the connection variables in the terminal you will use to launch the app. These examples use the local account above. Set `PARKING_JDBC_URL` to the server and port you actually use, including when you change the published Docker port. `PARKING_AIRPORT_CODE` is optional and defaults to `SIM-AIRPORT-01`.
+
+**Windows PowerShell**
+
+~~~powershell
+$env:PARKING_JDBC_URL = 'jdbc:mysql://127.0.0.1:3306/spmss_server?sslMode=PREFERRED&allowPublicKeyRetrieval=true'
+$env:PARKING_DB_USER = 'spmss_app'
+$env:PARKING_DB_PASSWORD = 'replace-with-your-password'
+~~~
+
+**Bash or Zsh**
+
+~~~sh
+export PARKING_JDBC_URL='jdbc:mysql://127.0.0.1:3306/spmss_server?sslMode=PREFERRED&allowPublicKeyRetrieval=true'
+export PARKING_DB_USER='spmss_app'
+export PARKING_DB_PASSWORD='replace-with-your-password'
+~~~
+
+### Launch the desktop console
+
+Run this from the repository root after initialization. Existing MySQL data can be used on subsequent launches.
+
+~~~sh
 mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
-```
+~~~
 
-## Use the console
+In IntelliJ IDEA, set the project SDK to JDK 25 and run `tiei.ajp.project.Main` with the repository root as its working directory. The current Maven package is a standard JAR. A standalone `java -jar` distribution requires a main-class manifest and bundled runtime dependencies, and still connects to the initialized MySQL database.
+
+## Console guide
 
 | Page | What to do |
 | --- | --- |
-| 智能停车管理仿真系统 | Follow actual occupancy and reservations on the ring chart. Select a zone on the airport map, then a lane to inspect its spaces. Drag the airport map to rotate it. |
-| Simulation | Start, resume, or restart automatic traffic. Follow active visits, the entry queue, and settlements. Select an active visit and click **View route** to see its assigned entrance-to-space route. |
-| 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
-| History | The selected run opens at its simulated start date. Query by hour, day, week, month, or whole run. The chart shows minute, hour, or day buckets. |
-| Finance | Filter approved payments by simulation run, time range, and payment type. The amounts owed by employees are shown separately for the entire selected run. |
+| **Smart Parking Simulation** | Monitor overall and per-zone occupancy. Drag to rotate the map, Shift-drag to pan, scroll to zoom and click a zone to inspect its parking spaces. |
+| **Security** | Review alerts, submit patrol reports and verify unauthorized use of accessible spaces. |
+| **History** | Select a run and review occupancy, terminal traffic and travel times by hour, day, week, month or whole run. |
+| **Finance** | Review payments by run, period and type. Open **Vehicle history** to select a repeat plate or enter a plate and query its visits, monthly bills and passes. The repeat-plate list refreshes during the selected run. |
+| **Simulation** | Configure, start or resume a run. Follow active visits, the entry queue and settlements. Select an active visit and click **View route** for entrance-to-space guidance. |
 
-The layout comes from the airport imported into MySQL. The flight calendar sets the simulation start date, and the imported timetable supplies the Hall and time for flight-related visits. Configure the traffic scenario and playback speed in [simulation.properties](src/main/resources/simulation.properties).
+The toolbar defaults to English and dark mode. System theme mode follows the Windows application theme when available and falls back to dark. Appearance preferences are saved to `~/.smart-parking/appearance.properties`.
 
-The console starts in English with the dark theme by default. The toolbar also offers Simplified Chinese, French, light mode, and system mode. System mode follows the Windows application theme and uses dark colors when the setting is unavailable. The console saves your choices in `~/.smart-parking/appearance.properties`.
+## Simulation settings
 
-The [scenario settings](src/main/resources/traffic/full-capacity.properties) scale the [arrival plan](src/main/resources/traffic/full-capacity.json) to the imported capacity. The 12,000-space layout schedules 40,000 vehicles across seven simulated days. Set `timeScale=3600` to target one simulated hour per real second. Database throughput can affect playback during busy periods. The overview keeps the latest 80% warning and 90% allocation pause visible after they clear.
+| File | What it configures |
+| --- | --- |
+| [simulation.properties](src/main/resources/simulation.properties) | Scenario resource and playback rate. At `timeScale=3600`, one real second targets one simulated hour. |
+| [traffic/full-capacity.properties](src/main/resources/traffic/full-capacity.properties) and [traffic/full-capacity.json](src/main/resources/traffic/full-capacity.json) | Seven-day scenario with seed `42`, vehicle profiles, arrival waves, repeat visits and traffic scaled to the installed layout. |
+| [traffic/short.properties](src/main/resources/traffic/short.properties) | Five-visit scenario for a shorter demonstration. |
+| [data/parking-pricing.json](src/main/resources/data/parking-pricing.json) | Duration-based rates, user discounts, monthly settlement rules and fines. |
 
-Use **Simulation settings** next to **Start simulation** to adjust the next new run. A scheduled scenario changes its arrival rate by stretching or compressing the existing arrival window. A gap-based scenario lets you edit the minimum and maximum gaps directly. An optional on-site limit holds vehicles at the entrance, and optional zone percentages guide arrivals without a flight or airline. Use **Restore file defaults** and **Apply** to switch back. Resuming always uses the settings saved with that run.
+The default workload schedules **40,000 visits over seven simulated days** for the 12,000-space layout. The arrival window closes before the remaining queued and parked vehicles finish their visits. Database throughput can affect playback during peak periods.
 
-After the arrival window closes, queued vehicles and parked vehicles finish their visits. The scenario shortens planned stays near the end of the week to help clear the lot within 24 simulated hours of the cutoff. Employee debit events still follow the simulated calendar and can run after the last vehicle exits. Select `traffic/short.properties` in the main simulation settings for the five-vehicle demonstration.
+Use **Simulation settings** next to **Start simulation** to change the next run’s speed, volume, arrival timing, on-site limit, zone targets, stay durations and anomaly rates. **Restore file defaults** restores the bundled settings. A resumed run uses its saved configuration.
 
-During an automatic run, the console shows the live simulation state while a background writer saves batches to MySQL. Each transaction includes the parking records, completed events and the resume position. After a JVM interruption, resume from the last committed batch. The console reports completion after the final write commits.
+## Architecture
 
-## Current features
+The project uses **Java 25**, **Swing/AWT and Java2D**, **MySQL and JDBC**, **Jackson** for JSON, **Maven** for builds, **JUnit 5 and Surefire** for tests, and **Docker Compose** for local database provisioning.
 
-- **Space allocation** matches vehicle type, user category, expected stay, charging needs, and accessibility requirements.
-- **Parking lifecycle** tracks reservation, entry, actual occupancy, departure from the space, simulated payment, and exit. Billable duration counts time spent in a space.
-- **Wrong-space parking** records actual occupancy, assigns available patrol officers, and handles move deadlines, fines, and manual review.
+The project applies single responsibility by separating presentation, event scheduling, hardware simulation, business rules and database access. Allocation, occupancy monitoring, billing and wrong-parking handling each have a dedicated service. Dependency inversion keeps simulated equipment behind interfaces such as `GateBarrier` and `SpaceDevice`, and allows the same parking rules to use in-memory storage in tests and MySQL in the desktop application.
 
-## Run the tests
+[ParkingSql.java](src/main/java/tiei/ajp/project/repository/ParkingSql.java) declares SQL using custom `@Select`, `@Insert`, `@Update` and `@Param` annotations. The JDBC utility creates repository proxies, binds parameters to prepared statements and maps results. Transaction and ordered batch-write logic stay in [Jdbc.java](src/main/java/tiei/ajp/project/utils/Jdbc.java).
 
-With JDK 25 and Maven installed and the Compose MySQL service running, run this command from the project root:
+### Java packages
 
-```sh
+All packages are under `src/main/java/tiei/ajp/project`.
+
+| Package | Responsibility |
+| --- | --- |
+| `tiei.ajp.project` | Desktop application entry point in `Main.java`. |
+| `application` | Application use cases, run lifecycle, report queries and DTO mapping. |
+| `device` | Barrier and parking-space device interfaces, observations, alerts and device controller. |
+| `dto` | Input and output objects for the application layer. |
+| `model` | Parking layout, requests, visits, users, charges, patrol incidents and other domain objects. |
+| `repository` | Storage contracts, annotated SQL and MySQL implementations for parking, simulation and reporting. |
+| `service` | Parking allocation, admissions, occupancy thresholds, security, pricing and billing. |
+| `simulation` | Simulation clock, scenario parsing, event scheduler, virtual equipment and asynchronous database writer. |
+| `ui` | Swing dashboard, interactive maps, dialogs, history, finance, appearance and language settings. |
+| `utils` | JDBC annotations and proxy, layout and pricing loaders, and allocation configuration helpers. |
+
+The [resources directory](src/main/resources) contains SQL scripts, layouts, tariffs, simulation scenarios, translations and theme palettes.
+
+## Recovery
+
+During simulation, each MySQL transaction saves business changes, completed-event markers and the latest replay position. The application also writes periodic progress snapshots to `simulation_checkpoints` when the completed-event count crosses a 100-event boundary.
+
+After an unexpected JVM stop, relaunch the console and choose **Simulation → Resume last run**. The application rebuilds open visits, space and device states, queued arrivals, alerts and billing state from MySQL. It then resumes the same run from the last committed batch and processes the remaining events. The [recovery integration tests](src/test/java/tiei/ajp/project/ui/MySqlTrafficRecoveryTest.java) kill a JVM and verify that the original run completes after restart.
+
+## Testing
+
+Run the full suite from the repository root with the Compose MySQL service running on `127.0.0.1:3306`. The integration tests use the `MYSQL_ROOT_PASSWORD` from `compose.yaml` to create, seed and drop temporary test schemas.
+
+~~~sh
 mvn test
-```
+~~~
 
-The suite includes the five-vehicle JVM interruption and recovery test. To run that test on its own, use:
+Run selected simulator, parking and overview tests with in-memory fixtures.
 
-```sh
+~~~sh
+mvn "-Dtest=TrafficSimulationTest,ParkingFlowTest,ParkingSettlementFlowTest,OverviewTest" test
+~~~
+
+Run only the MySQL integration tests, or explicitly select the full 40,000-visit crash-recovery scenario.
+
+~~~sh
 mvn "-Dtest=MySqlTrafficRecoveryTest" test
-```
+mvn "-Dtest=MySqlTrafficRecoveryTest#resumesSameRunAfterJvmIsKilled" "-Dparking.test.full=true" test
+~~~
 
-Add `"-Dparking.test.full=true"` to run the 40,000-vehicle scenario. The test seeds a temporary MySQL schema and removes it after verification.
+## License
 
-The tests run with in-memory data and require only the Java and Maven setup.
+[MIT](LICENSE)
 
-## Group 1
+## Group 1 · Members
 
-- 2026248015 Lin Xiaoyi
-- 2026248027 Ren Zongxuan
-- 2026248068 Tang Chuanyue
+| Name | Student ID |
+| --- | --- |
+| Lin Xiaoyi | 2026248015 |
+| Ren Zongxuan | 2026248027 |
+| Tang Chuanyue | 2026248068 |
