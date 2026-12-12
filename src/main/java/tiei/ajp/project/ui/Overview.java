@@ -25,8 +25,8 @@ import javax.swing.*;
 
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
-import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.SpaceOccupancy;
+import tiei.ajp.project.ui.ConsoleAlerts.Type;
 
 import static tiei.ajp.project.ui.OverviewData.Space;
 import static tiei.ajp.project.ui.OverviewData.Status;
@@ -70,8 +70,14 @@ public class Overview extends JPanel implements Scrollable {
     private final JPanel zoneRows = clear(new GridLayout(0, 1, 0, 2));
     private final List<String> zones;
     private final Map<String, ZoneGuide> guides = new HashMap<>();
-    private final JLabel pending = label(t("overview.0Pending"), 11, MUTED, false),
-            mapTitle = label(t("overview.zoneParkingMap"), 17, INK, true);
+    private final JLabel currentAlerts = label("0", 13, MUTED, true);
+    private final JLabel wrongParkingCount = label("0", 11, INK, true);
+    private final JLabel occupancyWarningCount = label("0", 11, INK, true);
+    private final JLabel allocationPauseCount = label("0", 11, INK, true);
+    private final JLabel deviceFaultCount = label("0", 11, INK, true);
+    private final JLabel entryTimeoutCount = label("0", 11, INK, true);
+    private final JLabel exitTimeoutCount = label("0", 11, INK, true);
+    private final JLabel mapTitle = label(t("overview.zoneParkingMap"), 17, INK, true);
     private final JLabel range = label("—", 12, MUTED, false), summary = label("—", 12, INK, true);
     private final FeedLine[] alerts = {new FeedLine(), new FeedLine()},
             movements = {new FeedLine(), new FeedLine(), new FeedLine()};
@@ -270,10 +276,21 @@ public class Overview extends JPanel implements Scrollable {
         more.addActionListener(e -> showSecurity.run());
         JPanel action = clear(new FlowLayout(FlowLayout.LEADING, 0, 0));
         action.add(more);
-        p.add(stack(line(label(t("overview.securityAlerts"), 16, INK, true), pending), gap(7), latestOccupancyWarning,
-                latestAllocationPause, alerts[0], alerts[1], action),
-                BorderLayout.NORTH);
+        currentAlerts.setName("overview-active-alerts");
+        p.add(stack(line(label(t("overview.currentAlerts"), 16, INK, true), currentAlerts), gap(7),
+                alertCountLine("wrongParking", wrongParkingCount), alertCountLine("occupancyWarning", occupancyWarningCount),
+                alertCountLine("allocationPause", allocationPauseCount), alertCountLine("deviceFault", deviceFaultCount),
+                alertCountLine("entryTimeout", entryTimeoutCount), alertCountLine("exitTimeout", exitTimeoutCount),
+                gap(7), latestOccupancyWarning, latestAllocationPause, alerts[0], alerts[1], action), BorderLayout.NORTH);
         return p;
+    }
+
+    private static JPanel alertCountLine(String type, JLabel count) {
+        String heading = t("overview.alertCount." + type);
+        count.setName("overview-alert-count-" + type);
+        JLabel caption = label(heading, 11, MUTED, false);
+        caption.setLabelFor(count);
+        return line(caption, count);
     }
 
     private JPanel trafficPanel() {
@@ -309,7 +326,8 @@ public class Overview extends JPanel implements Scrollable {
             int mapHeight = level == Level.AIRPORT ? airport.getPreferredSize().height + 48 : 368;
             if (level != Level.AIRPORT && Overview.this.getParent() instanceof JViewport viewport)
                 mapHeight = Math.max(mapHeight, viewport.getExtentSize().height - secondaryHeight());
-            return Math.max(330, Math.max(left.getPreferredSize().height, mapHeight));
+            int rightHeight = wide() ? security.getPreferredSize().height + traffic.getPreferredSize().height + 9 : 0;
+            return Math.max(Math.max(330, rightHeight), Math.max(left.getPreferredSize().height, mapHeight));
         }
 
         private int secondaryHeight() {
@@ -553,6 +571,7 @@ public class Overview extends JPanel implements Scrollable {
     }
 
     void update(OverviewData data) {
+        boolean newSnapshot = snapshot != data;
         snapshot = data;
         changing = true;
         Map<String, List<Space>> groups = new LinkedHashMap<>();
@@ -625,7 +644,7 @@ public class Overview extends JPanel implements Scrollable {
         mapTitle.setText(blockFocus && spacesPerRow > 0
                 ? t("overview.blockLayoutTitle", selectedBlock, physicalRows, spacesPerRow)
                 : selectedZone == null ? t("overview.spaceList") : t("overview.zoneSpaceList", selectedZone));
-        updateAlerts(data);
+        if (newSnapshot) updateAlerts(data.alerts());
         updateTraffic(data);
     }
 
@@ -708,106 +727,51 @@ public class Overview extends JPanel implements Scrollable {
         revalidate();
     }
 
-    private void updateAlerts(OverviewData data) {
-        showLatestThreshold(latestOccupancyWarning, data.zoneAlerts(), t("overview.80OccupancyWarning"));
-        showLatestThreshold(latestAllocationPause, data.allocationPauses(), t("overview.90AllocationPause"));
-        var incidents = data.incidents();
-        long open = incidents.stream().filter(Overview::requiresAttention).count()
-                + data.zoneAlerts().stream().filter(alert -> alert.active()).count()
-                + data.deviceAlerts().stream().filter(alert -> alert.active()).count();
-        pending.setText(open + t("dashboard.pending"));
-        pending.setForeground(open > 0 ? CORAL : MUTED);
-        List<AlertLine> recent = new ArrayList<>();
-        incidents.stream().map(incident -> new AlertLine(requiresAttention(incident), incident.detectedAt(),
-                        t("overview.wrongSpace") + UiText.incident(incident.status()),
-                        t("overview.space") + desk.space(incident.lastWrongSpaceId()).code(),
-                        requiresAttention(incident) ? CORAL : MUTED,
-                        t("overview.wrongSpace2") + desk.space(incident.lastWrongSpaceId()).code() + t("overview.assignedSpace")
-                                + desk.space(incident.assignedSpaceId()).code()))
-                .forEach(recent::add);
-        data.deviceAlerts().stream().map(alert -> new AlertLine(alert.active(), alert.detectedAt(),
-                        deviceAlertTitle(alert), desk.space(alert.spaceId()).code(),
-                        alert.active() ? CORAL : MUTED,
-                        t("overview.deviceAlertDetail", deviceAlertTitle(alert), desk.space(alert.spaceId()).code())
-                                + (alert.resolvedAt() == null ? "" : t("overview.deviceAlertCleared", UiText.time(alert.resolvedAt())))))
-                .forEach(recent::add);
-        recent.sort(Comparator.comparing(AlertLine::active).reversed()
-                .thenComparing(AlertLine::at, Comparator.reverseOrder()));
+    void updateAlerts(ConsoleAlerts snapshot) {
+        showLatestThreshold(latestOccupancyWarning, snapshot, Type.OCCUPANCY_WARNING);
+        showLatestThreshold(latestAllocationPause, snapshot, Type.ALLOCATION_PAUSE);
+        currentAlerts.setText(Integer.toString(snapshot.pending()));
+        currentAlerts.setForeground(snapshot.pending() > 0 ? CORAL : MUTED);
+        wrongParkingCount.setText(Integer.toString(snapshot.count(Type.WRONG_PARKING)));
+        occupancyWarningCount.setText(Integer.toString(snapshot.count(Type.OCCUPANCY_WARNING)));
+        allocationPauseCount.setText(Integer.toString(snapshot.count(Type.ALLOCATION_PAUSE)));
+        deviceFaultCount.setText(Integer.toString(snapshot.count(Type.DEVICE_FAULT)));
+        entryTimeoutCount.setText(Integer.toString(snapshot.count(Type.ENTRY_TIMEOUT)));
+        exitTimeoutCount.setText(Integer.toString(snapshot.count(Type.EXIT_TIMEOUT)));
+        var recent = snapshot.rows().stream().filter(alert -> alert.threshold() == null)
+                .sorted(Comparator.comparing(ConsoleAlerts.Row::active).reversed()).limit(alerts.length).toList();
         for (int i = 0; i < alerts.length; i++) {
             if (i >= recent.size()) {
                 alerts[i].display(i == 0 ? t("overview.noAlerts") : "", "", "", MUTED, "");
                 continue;
             }
-            AlertLine alert = recent.get(i);
-            alerts[i].display(alert.title(), shortTime(alert.at()), alert.info(), alert.color(), alert.detail());
+            var alert = recent.get(i);
+            String title = alert.type().label();
+            String info = t("overview.space") + alert.location();
+            String detail;
+            if (alert.incident() != null) {
+                title = t("overview.wrongSpace") + alert.status();
+                detail = t("overview.wrongSpace2") + alert.location() + t("overview.assignedSpace")
+                        + desk.space(alert.incident().assignedSpaceId()).code();
+            } else {
+                if (alert.component() != null) title = t("overview.deviceFault") + UiText.value("device", alert.component());
+                detail = t("overview.deviceAlertDetail", title, alert.location());
+                if (alert.resolvedAt() != null) detail += t("overview.deviceAlertCleared", UiText.time(alert.resolvedAt()));
+            }
+            alerts[i].display(title, shortTime(alert.detectedAt()), info, alert.active() ? CORAL : MUTED, detail);
         }
     }
 
-    private static void showLatestThreshold(FeedLine line,
-                                            List<tiei.ajp.project.model.ZoneOccupancyAlert> history, String title) {
-        if (history.isEmpty()) {
+    private static void showLatestThreshold(FeedLine line, ConsoleAlerts snapshot, Type type) {
+        var row = snapshot.rows().stream().filter(alert -> alert.type() == type).findFirst().orElse(null);
+        if (row == null) {
             line.display("", "", "", MUTED, "");
             return;
         }
-        var alert = history.getLast();
-        String status = alert.active() ? t("overview.active") : t("overview.cleared");
-        String detail = alert.occupiedSpaces() + "/" + alert.capacity() + " · " + status;
-        line.display(title + " · " + alert.zoneCode() + t("airportMap.zone"), shortTime(alert.detectedAt()),
-                detail, AMBER, UiText.time(alert.detectedAt()) + " · " + detail);
-    }
-
-    private static String deviceAlertTitle(tiei.ajp.project.device.DeviceAlert alert) {
-        return switch (alert.type()) {
-            case DEVICE_FAULT -> t("overview.deviceFault") + UiText.value("device", alert.component());
-            case ENTRY_TRAVEL_TIMEOUT -> t("overview.entryTravelTimeout");
-            case EXIT_TRAVEL_TIMEOUT -> t("overview.exitTravelTimeout");
-        };
-    }
-
-    private static class AlertLine {
-        private final boolean active;
-        private final Instant at;
-        private final String title;
-        private final String info;
-        private final Color color;
-        private final String detail;
-
-        private AlertLine(boolean active, Instant at, String title, String info, Color color, String detail) {
-            this.active = active;
-            this.at = at;
-            this.title = title;
-            this.info = info;
-            this.color = color;
-            this.detail = detail;
-        }
-
-        private boolean active() {
-            return active;
-        }
-
-        private Instant at() {
-            return at;
-        }
-
-        private String title() {
-            return title;
-        }
-
-        private String info() {
-            return info;
-        }
-
-        private Color color() {
-            return color;
-        }
-
-        private String detail() {
-            return detail;
-        }
-    }
-
-    private static boolean requiresAttention(SecurityIncident incident) {
-        return incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
+        var alert = row.threshold();
+        String detail = alert.occupiedSpaces() + "/" + alert.capacity() + " · " + row.status();
+        line.display(type.label() + " · " + row.location() + t("airportMap.zone"),
+                shortTime(row.detectedAt()), detail, AMBER, UiText.time(row.detectedAt()) + " · " + detail);
     }
 
     /**

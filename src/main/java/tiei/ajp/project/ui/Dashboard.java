@@ -13,14 +13,11 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Path2D;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
-import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.ParkingSession;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
@@ -199,10 +196,11 @@ public class Dashboard extends JFrame {
                     Dimension size = super.getPreferredSize();
                     int width = size.width;
                     if (target == 1) {
-                        // Keep room for the widest badge, including its gap from the label.
+                        // Reserve the usual three digits, then grow with larger counts.
                         Icon icon = getIcon();
-                        width += icon == null ? AlertBadge.MAX_WIDTH + getIconTextGap()
-                                : Math.max(0, AlertBadge.MAX_WIDTH - icon.getIconWidth());
+                        int reserved = AlertBadge.width(getFontMetrics(AlertBadge.FONT), "000");
+                        width += icon == null ? reserved + getIconTextGap()
+                                : Math.max(0, reserved - icon.getIconWidth());
                     }
                     return new Dimension(width, Math.max(40, size.height));
                 }
@@ -326,6 +324,7 @@ public class Dashboard extends JFrame {
             links[i].setSelected(i == index);
             links[i].setForeground(i == index ? TEAL : MUTED);
         }
+        if (index == 1) security.selectPending();
         pages.show(workspace, PAGE_KEYS[index]);
         if (index == 2) statistics.load();
         if (index == 4) finance.load();
@@ -363,10 +362,12 @@ public class Dashboard extends JFrame {
                         refresh();
                         return;
                     }
-                    showAlertCount(data.alertCount);
+                    security.updateSnapshot(data.alerts);
+                    showAlertCount(data.alerts.pending());
+                    if (requestedPage != 0) overview.updateAlerts(data.alerts);
                     switch (requestedPage) {
                         case 0 -> overview.update(data.overview);
-                        case 1 -> security.showIncidents(data.incidents, data.plates);
+                        case 1 -> security.refresh();
                         case 3 -> simulation.showSnapshot(data.traffic, data.active);
                     }
                 } catch (InterruptedException error) {
@@ -383,28 +384,14 @@ public class Dashboard extends JFrame {
         var now = desk.now();
         if (desk.allowsManualActions()) desk.devices.checkDeadlines(now);
         synchronized (desk.service) {
-            var incidents = desk.service.securityIncidents();
-            var warnings = desk.service.zoneOccupancyAlerts();
-            var pauses = desk.service.zoneAllocationPauses();
-            var deviceAlerts = desk.devices.alerts();
             var data = new PageData();
             data.runId = desk.service.runId();
-            data.alertCount = (int) (incidents.stream()
-                    .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
-                    .count() + warnings.stream().filter(alert -> alert.active()).count()
-                    + deviceAlerts.stream().filter(alert -> alert.active()).count());
+            data.alerts = ConsoleAlerts.read(desk);
             if (requestedPage == 0) {
                 var sessions = desk.service.parkingSessions().stream()
                         .map(visit -> visit.status() == ParkingSession.Status.EXITED ? visit : visit.snapshot()).toList();
                 data.overview = OverviewData.from(desk, sessions, desk.service.unavailableSpaceIds(),
-                        incidents.stream().map(SecurityIncident::snapshot).toList(),
-                        desk.service.zoneOccupancy(), warnings, pauses, deviceAlerts, now);
-            } else if (requestedPage == 1) {
-                data.incidents = incidents.stream().map(SecurityIncident::snapshot).toList();
-                data.plates = new HashMap<>();
-                for (var incident : data.incidents) {
-                    data.plates.put(incident.sessionId(), desk.service.findSession(incident.sessionId()).plate());
-                }
+                        desk.service.zoneOccupancy(), data.alerts, now);
             } else if (requestedPage == 3) {
                 data.active = desk.service.activeParkingSessions().stream()
                         .sorted(Comparator.comparingLong(ParkingSession::id).reversed())
@@ -418,16 +405,15 @@ public class Dashboard extends JFrame {
     private void showAlertCount(int count) {
         if (count == pending) return;
         pending = count;
-        links[1].setIcon(count == 0 ? null : new AlertBadge(count));
-        links[1].getAccessibleContext().setAccessibleName(t("dashboard.security2") + count + t("dashboard.pending"));
+        var securityLink = links[1];
+        securityLink.setIcon(count == 0 ? null : new AlertBadge(count, securityLink.getFontMetrics(AlertBadge.FONT)));
+        securityLink.getAccessibleContext().setAccessibleName(t("dashboard.security2") + count + t("dashboard.pending"));
     }
 
     private static class PageData {
         private long runId;
-        private int alertCount;
+        private ConsoleAlerts alerts;
         private OverviewData overview;
-        private List<SecurityIncident> incidents;
-        private Map<Long, String> plates;
         private TrafficRunPanel.Rows traffic;
         private List<ParkingSession> active;
     }
@@ -440,18 +426,24 @@ public class Dashboard extends JFrame {
     }
 
     /**
-     * Draws the navigation alert count, capped visually at {@code 99+}.
+     * Draws the exact pending incident count.
      */
     public static class AlertBadge implements Icon {
-        private static final int MAX_WIDTH = 27;
-        private final int count;
+        private static final Font FONT = MONO.deriveFont(11f);
+        private final String text;
+        private final int width;
 
-        private AlertBadge(int count) {
-            this.count = count;
+        private AlertBadge(int count, FontMetrics metrics) {
+            text = Integer.toString(count);
+            width = width(metrics, text);
+        }
+
+        private static int width(FontMetrics metrics, String text) {
+            return Math.max(16, metrics.stringWidth(text) + 6);
         }
 
         public int getIconWidth() {
-            return count > 99 ? MAX_WIDTH : count > 9 ? 21 : 16;
+            return width;
         }
 
         public int getIconHeight() {
@@ -463,9 +455,8 @@ public class Dashboard extends JFrame {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setColor(color("badge.background"));
             g.fillRoundRect(x, y, getIconWidth(), 16, 4, 4);
-            g.setFont(MONO.deriveFont(11f));
+            g.setFont(FONT);
             g.setColor(color("badge.text"));
-            String text = count > 99 ? "99+" : String.valueOf(count);
             g.drawString(text, x + (getIconWidth() - g.getFontMetrics().stringWidth(text)) / 2, y + 12);
             g.dispose();
         }

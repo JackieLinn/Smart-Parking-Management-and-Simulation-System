@@ -11,11 +11,8 @@ import static tiei.ajp.project.ui.UiText.t;
 
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
-import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.model.ZoneOccupancy;
-import tiei.ajp.project.model.ZoneOccupancyAlert;
-import tiei.ajp.project.device.DeviceAlert;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -30,23 +27,16 @@ import java.util.Set;
 public class OverviewData {
     private final List<Space> spaces;
     private final List<Overview.Movement> movements;
-    private final List<SecurityIncident> incidents;
     private final List<ZoneOccupancy> zoneOccupancy;
-    private final List<ZoneOccupancyAlert> zoneAlerts;
-    private final List<ZoneOccupancyAlert> allocationPauses;
-    private final List<DeviceAlert> deviceAlerts;
+    private final ConsoleAlerts alerts;
     private final Instant at;
 
-    OverviewData(List<Space> spaces, List<Overview.Movement> movements, List<SecurityIncident> incidents,
-                 List<ZoneOccupancy> zoneOccupancy, List<ZoneOccupancyAlert> zoneAlerts,
-                 List<ZoneOccupancyAlert> allocationPauses, List<DeviceAlert> deviceAlerts, Instant at) {
+    OverviewData(List<Space> spaces, List<Overview.Movement> movements, List<ZoneOccupancy> zoneOccupancy,
+                 ConsoleAlerts alerts, Instant at) {
         this.spaces = spaces;
         this.movements = movements;
-        this.incidents = incidents;
         this.zoneOccupancy = zoneOccupancy;
-        this.zoneAlerts = zoneAlerts;
-        this.allocationPauses = allocationPauses;
-        this.deviceAlerts = deviceAlerts;
+        this.alerts = alerts;
         this.at = at;
     }
 
@@ -58,24 +48,12 @@ public class OverviewData {
         return movements;
     }
 
-    List<SecurityIncident> incidents() {
-        return incidents;
-    }
-
     List<ZoneOccupancy> zoneOccupancy() {
         return zoneOccupancy;
     }
 
-    List<ZoneOccupancyAlert> zoneAlerts() {
-        return zoneAlerts;
-    }
-
-    List<ZoneOccupancyAlert> allocationPauses() {
-        return allocationPauses;
-    }
-
-    List<DeviceAlert> deviceAlerts() {
-        return deviceAlerts;
+    ConsoleAlerts alerts() {
+        return alerts;
     }
 
     Instant at() {
@@ -179,15 +157,12 @@ public class OverviewData {
 
     static OverviewData read(ParkingDesk desk) {
         List<ParkingSession> sessions = desk.service.parkingSessions();
-        return from(desk, sessions, desk.service.unavailableSpaceIds(), desk.service.securityIncidents(),
-                desk.service.zoneOccupancy(), desk.service.zoneOccupancyAlerts(), desk.service.zoneAllocationPauses(),
-                desk.devices.alerts(), desk.now());
+        return from(desk, sessions, desk.service.unavailableSpaceIds(), desk.service.zoneOccupancy(),
+                ConsoleAlerts.read(desk), desk.now());
     }
 
     static OverviewData from(ParkingDesk desk, List<ParkingSession> sessions, Set<Long> unavailable,
-                             List<SecurityIncident> incidents, List<ZoneOccupancy> occupancy,
-                             List<ZoneOccupancyAlert> warnings, List<ZoneOccupancyAlert> pauses,
-                             List<DeviceAlert> deviceAlerts, Instant at) {
+                             List<ZoneOccupancy> occupancy, ConsoleAlerts alerts, Instant at) {
         Map<Long, ParkingSession> reservations = new HashMap<>();
         Map<Long, ParkingSession> occupants = new HashMap<>();
         for (ParkingSession session : sessions) {
@@ -198,8 +173,7 @@ public class OverviewData {
         List<Space> spaces = desk.spaces.stream().map(spot -> new Space(spot, desk.zone(spot.id()),
                 desk.lane(spot.id()), reservations.get(spot.id()), occupants.get(spot.id()),
                 unavailable.contains(spot.id()))).toList();
-        return new OverviewData(spaces, Overview.recentMovements(desk, sessions), incidents, occupancy,
-                warnings, pauses, deviceAlerts, at);
+        return new OverviewData(spaces, Overview.recentMovements(desk, sessions), occupancy, alerts, at);
     }
 
     static String category(ParkingSpace space) {
@@ -217,21 +191,18 @@ public class OverviewData {
         if (this == other) return true;
         if (!(other instanceof OverviewData that)) return false;
         return Objects.equals(spaces, that.spaces) && Objects.equals(movements, that.movements)
-                && Objects.equals(incidents, that.incidents) && Objects.equals(zoneOccupancy, that.zoneOccupancy)
-                && Objects.equals(zoneAlerts, that.zoneAlerts) && Objects.equals(allocationPauses, that.allocationPauses)
-                && Objects.equals(deviceAlerts, that.deviceAlerts)
+                && Objects.equals(zoneOccupancy, that.zoneOccupancy) && alerts.rows().equals(that.alerts.rows())
                 && Objects.equals(at, that.at);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(spaces, movements, incidents, zoneOccupancy, zoneAlerts, allocationPauses, deviceAlerts, at);
+        return Objects.hash(spaces, movements, zoneOccupancy, alerts.rows(), at);
     }
 
     @Override
     public String toString() {
-        return "OverviewData[spaces=" + spaces + ", movements=" + movements + ", incidents=" + incidents
-                + ", zoneOccupancy=" + zoneOccupancy + ", zoneAlerts=" + zoneAlerts
-                + ", deviceAlerts=" + deviceAlerts + ", at=" + at + "]";
+        return "OverviewData[spaces=" + spaces + ", movements=" + movements + ", zoneOccupancy=" + zoneOccupancy
+                + ", alerts=" + alerts.rows() + ", at=" + at + "]";
     }
 }

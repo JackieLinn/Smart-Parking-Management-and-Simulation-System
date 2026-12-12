@@ -25,6 +25,9 @@ import java.util.concurrent.TimeUnit;
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.device.ParkingDeviceController;
 import tiei.ajp.project.device.SpaceDevice;
+import tiei.ajp.project.model.SecurityIncident;
+import tiei.ajp.project.model.ZoneOccupancyAlert;
+import tiei.ajp.project.ui.ConsoleAlerts.Type;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 
@@ -76,15 +79,44 @@ public class OverviewTest {
 
         OverviewData disabled = OverviewData.read(desk);
         assertEquals(OverviewData.Status.DISABLED, disabled.spaces().getFirst().status());
-        assertTrue(disabled.deviceAlerts().getFirst().active());
+        assertTrue(disabled.alerts().rows().getFirst().active());
 
         desk.devices.reportSpaceSelfTest(1, Set.of(), at.plusSeconds(1));
         OverviewData restored = OverviewData.read(desk);
-        assertTrue(restored.deviceAlerts().getFirst().resolvedAt().equals(at.plusSeconds(1)));
+        assertEquals(at.plusSeconds(1), restored.alerts().rows().getFirst().resolvedAt());
         assertEquals(OverviewData.Status.DISABLED, restored.spaces().getFirst().status());
 
         desk.setSpaceEnabled(1, true);
         assertEquals(OverviewData.Status.FREE, OverviewData.read(desk).spaces().getFirst().status());
+    }
+
+    @Test
+    void currentAlertTotalsIncludePendingReviewsAndExcludeResolvedAlerts() throws Exception {
+        ParkingDesk desk = ParkingDeskTest.smallLayout(1, 1);
+        Instant at = desk.now();
+        var review = new SecurityIncident(1, 1, 1, 2, at);
+        review.requestReview();
+        review.close(false, at);
+        var closed = new SecurityIncident(2, 2, 1, 2, at);
+        closed.close(true, at);
+        var warning = new ZoneOccupancyAlert("A", 9, 10, at, null);
+        var fault = new DeviceAlert(DeviceAlert.Type.DEVICE_FAULT, 1, null, SpaceDevice.Component.CAMERA, at);
+        var entry = new DeviceAlert(DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT, 1, 1L, null, at);
+        var exit = new DeviceAlert(DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT, 1, 1L, null, at);
+        entry.resolve(at);
+
+        SwingUtilities.invokeAndWait(() -> {
+            var overview = new Overview(desk, () -> {});
+            var initial = OverviewData.read(desk);
+            var snapshot = ConsoleAlerts.capture(List.of(review, closed), List.of(warning, warning.resolve(at)),
+                    List.of(warning), List.of(fault, entry, exit), space -> desk.space(space).code(), session -> "TEST");
+            overview.update(new OverviewData(initial.spaces(), List.of(), initial.zoneOccupancy(), snapshot, at));
+            assertEquals("5", ((JLabel) component(overview, "overview-active-alerts")).getText());
+            for (String type : List.of("wrongParking", "occupancyWarning", "allocationPause", "deviceFault", "exitTimeout")) {
+                assertEquals("1", ((JLabel) component(overview, "overview-alert-count-" + type)).getText(), type);
+            }
+            assertEquals("0", ((JLabel) component(overview, "overview-alert-count-entryTimeout")).getText());
+        });
     }
 
     @Test
@@ -104,7 +136,7 @@ public class OverviewTest {
         assertEquals("SECOND", occupied.assigned().plate());
         assertEquals(1, data.spaces().stream().filter(s -> s.status() == OverviewData.Status.RESERVED).count());
         assertEquals(10, data.spaces().stream().filter(s -> s.status() == OverviewData.Status.FREE).count());
-        assertEquals(1, data.incidents().size());
+        assertEquals(1, data.alerts().count(Type.WRONG_PARKING));
         desk.service.confirmSpaceDeparture(first, at);
         var released = OverviewData.read(desk).spaces().stream().filter(s -> s.spot().id() == wrongSpace)
                 .findFirst().orElseThrow();

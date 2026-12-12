@@ -15,7 +15,6 @@ import tiei.ajp.project.model.SecurityIncident;
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import java.awt.*;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,12 +22,10 @@ import java.util.Map;
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
 /**
- * Shows wrong-parking incidents, patrol reports, and review results. Actions are submitted through the
- * parking service.
+ * Shows the shared alert queue. Wrong-parking rows also expose patrol and review actions.
  */
 public class SecurityPanel extends JPanel {
-    private List<SecurityIncident> incidents = List.of();
-    private java.util.Map<Long, String> plates = java.util.Map.of();
+    private List<ConsoleAlerts.Row> alerts = List.of();
     private final Dashboard owner;
     private final Incidents model = new Incidents();
     private final JTable table = new JTable(model);
@@ -38,6 +35,7 @@ public class SecurityPanel extends JPanel {
     private final JLabel title = label(t("securityPanel.incidentDetails"), 19, INK, true);
     private final JTextArea summary = new JTextArea(6, 20);
     private final JTextArea report = new JTextArea(2, 20);
+    private final JPanel controls = clear(new GridBagLayout());
     private final JButton arrived = button(t("securityPanel.patrolArrived"), false);
     private final JButton notified = button(t("securityPanel.driverAskedToMove"), true);
     private final JButton review = button(t("securityPanel.requestOccupancyReview"), false);
@@ -73,7 +71,7 @@ public class SecurityPanel extends JPanel {
         JPanel panel = card(new BorderLayout(0, 12), 14);
         JPanel head = clear(new BorderLayout());
         JPanel heading = row(4);
-        heading.add(label(t("securityPanel.wrongspaceAlerts"), 18, INK, true));
+        heading.add(label(t("securityPanel.alertQueue"), 18, INK, true));
         heading.add(count);
         head.add(heading, BorderLayout.WEST);
         filter.setName("security-filter");
@@ -82,7 +80,7 @@ public class SecurityPanel extends JPanel {
         panel.add(head, BorderLayout.NORTH);
         styleTable(table);
         table.setName("security-events");
-        table.getAccessibleContext().setAccessibleName(t("securityPanel.wrongspaceAlertQueue"));
+        table.getAccessibleContext().setAccessibleName(t("securityPanel.alertQueue"));
         table.setPreferredScrollableViewportSize(new Dimension(390, 245));
         panel.add(scroll(table));
         empty.setHorizontalAlignment(SwingConstants.CENTER);
@@ -101,7 +99,6 @@ public class SecurityPanel extends JPanel {
         summary.setWrapStyleWord(true);
         summary.getAccessibleContext().setAccessibleName(t("securityPanel.incidentAndPatrolDetails"));
         panel.add(scroll(summary));
-        JPanel controls = clear(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0;
         c.gridy = 0;
@@ -128,16 +125,9 @@ public class SecurityPanel extends JPanel {
     }
 
     void refresh() {
-        showIncidents(incidents, plates);
-    }
-
-    void showIncidents(List<SecurityIncident> incidents, java.util.Map<Long, String> plates) {
-        this.incidents = incidents;
-        this.plates = plates;
         int mode = filter.getSelectedIndex();
-        List<SecurityIncident> visible = incidents.stream()
-                .filter(i -> mode == 2 || pending(i) == (mode == 0))
-                .sorted(Comparator.comparingLong(SecurityIncident::id).reversed()).toList();
+        List<ConsoleAlerts.Row> visible = alerts.stream().filter(alert -> mode == 2 || alert.active() == (mode == 0)).toList();
+        var previous = selectedRow();
         rebinding = true;
         try {
             if (!visible.equals(model.rows)) {
@@ -145,9 +135,9 @@ public class SecurityPanel extends JPanel {
                 model.fireTableDataChanged();
                 if (!visible.isEmpty()) {
                     int index = 0;
-                    if (selected != null) {
+                    if (previous != null) {
                         for (int i = 0; i < visible.size(); i++) {
-                            if (visible.get(i).id() == selected.id()) {
+                            if (visible.get(i).key().equals(previous.key())) {
                                 index = i;
                                 break;
                             }
@@ -166,14 +156,23 @@ public class SecurityPanel extends JPanel {
         updateInspector();
     }
 
-    private static boolean pending(SecurityIncident incident) {
-        // A vehicle may already have exited. Once a review is requested, settlement must wait for the outcome.
-        return incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
+    void selectPending() {
+        if (filter.getSelectedIndex() == 0) refresh();
+        else filter.setSelectedIndex(0);
+    }
+
+    void updateSnapshot(ConsoleAlerts snapshot) {
+        alerts = snapshot.rows();
+    }
+
+    private ConsoleAlerts.Row selectedRow() {
+        int row = table.getSelectedRow();
+        return row >= 0 && row < model.rows.size() ? model.rows.get(row) : null;
     }
 
     private void updateInspector() {
-        int row = table.getSelectedRow();
-        var next = row >= 0 && row < model.rows.size() ? model.rows.get(row) : null;
+        var alert = selectedRow();
+        var next = alert == null ? null : alert.incident();
         if (selected == null || next == null || selected.id() != next.id()) {
             if (selected != null && !report.getText().isBlank()) drafts.put(selected.id(), report.getText());
             else if (selected != null) drafts.remove(selected.id());
@@ -181,6 +180,7 @@ public class SecurityPanel extends JPanel {
         }
         selected = next;
         var incident = selected;
+        controls.setVisible(incident != null);
         boolean manual = owner.desk.allowsManualActions();
         boolean inReview = incident != null && incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
         boolean onDuty = manual && incident != null && incident.isOpen() && incident.assignment() != null
@@ -194,17 +194,21 @@ public class SecurityPanel extends JPanel {
         uphold.setEnabled(manual);
         dismiss.setVisible(inReview);
         dismiss.setEnabled(manual);
-        title.setText(incident == null ? t("securityPanel.incidentDetails") : t("securityPanel.wrongspaceIncident") + incident.id() + "   ·   " + UiText.incident(incident.status()));
-        String details = incident == null ? t("securityPanel.aWrongspaceIncidentAppearsHereWhenA") : details(incident);
+        title.setText(alert == null ? t("securityPanel.incidentDetails")
+                : (incident == null ? alert.type().label() : t("securityPanel.wrongspaceIncident") + incident.id())
+                + "   ·   " + alert.status());
+        String details = alert == null ? t("securityPanel.selectAlert")
+                : incident == null ? alertDetails(alert) : incidentDetails(alert);
         if (!summary.getText().equals(details)) {
             summary.setText(details);
             summary.setCaretPosition(0);
         }
     }
 
-    private String details(SecurityIncident incident) {
+    private String incidentDetails(ConsoleAlerts.Row alert) {
+        var incident = alert.incident();
         var assignment = incident.assignment();
-        StringBuilder result = new StringBuilder(t("securityPanel.plate")).append(plate(incident))
+        StringBuilder result = new StringBuilder(t("securityPanel.plate")).append(alert.plate())
                 .append(t("securityPanel.assignedSpace")).append(owner.desk.space(incident.assignedSpaceId()).code())
                 .append(t("securityPanel.actualSpace")).append(owner.desk.space(incident.lastWrongSpaceId()).code())
                 .append(t("securityPanel.detectedAt")).append(UiText.time(incident.detectedAt()))
@@ -227,8 +231,21 @@ public class SecurityPanel extends JPanel {
         return result.toString();
     }
 
-    private String plate(SecurityIncident i) {
-        return plates.getOrDefault(i.sessionId(), "—");
+    private static String alertDetails(ConsoleAlerts.Row alert) {
+        StringBuilder details = new StringBuilder(t("securityPanel.alertLocation", alert.location()));
+        details.append(t("securityPanel.detectedAt")).append(UiText.time(alert.detectedAt()));
+        if (alert.plate() != null) details.append("\n").append(t("securityPanel.plate")).append(alert.plate());
+        if (alert.component() != null) {
+            details.append("\n").append(t("securityPanel.alertComponent", UiText.value("device", alert.component())));
+        }
+        if (alert.threshold() != null) {
+            details.append("\n").append(t("securityPanel.alertOccupancy",
+                    alert.threshold().occupiedSpaces(), alert.threshold().capacity()));
+        }
+        if (alert.resolvedAt() != null) {
+            details.append("\n").append(t("securityPanel.alertResolvedAt", UiText.time(alert.resolvedAt())));
+        }
+        return details.toString();
     }
 
     private void submitPatrol(PatrolMessage.Type type) {
@@ -264,12 +281,12 @@ public class SecurityPanel extends JPanel {
     }
 
     /**
-     * Presents visible incidents in a read-only table and resolves plate and space details from the current
-     * repository and layout.
+     * Displays the current filter?s alert rows.
      */
     public class Incidents extends AbstractTableModel {
-        private final String[] HEADERS = {t("securityPanel.id"), t("securityPanel.plate2"), t("securityPanel.actualSpace2"), t("securityPanel.status")};
-        private List<SecurityIncident> rows = List.of();
+        private final String[] HEADERS = {t("securityPanel.id"), t("securityPanel.alertType"), t("securityPanel.plate2"),
+                t("securityPanel.locationColumn"), t("securityPanel.status")};
+        private List<ConsoleAlerts.Row> rows = List.of();
 
         public int getRowCount() {
             return rows.size();
@@ -284,12 +301,13 @@ public class SecurityPanel extends JPanel {
         }
 
         public Object getValueAt(int row, int col) {
-            var incident = rows.get(row);
+            var alert = rows.get(row);
             return switch (col) {
-                case 0 -> "#" + incident.id();
-                case 1 -> plate(incident);
-                case 2 -> owner.desk.space(incident.lastWrongSpaceId()).code();
-                default -> UiText.incident(incident.status());
+                case 0 -> alert.incident() == null ? "—" : "#" + alert.incident().id();
+                case 1 -> alert.type().label();
+                case 2 -> alert.plate() == null ? "—" : alert.plate();
+                case 3 -> alert.location();
+                default -> alert.status();
             };
         }
     }

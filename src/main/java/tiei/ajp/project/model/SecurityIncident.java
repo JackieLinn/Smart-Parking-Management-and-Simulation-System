@@ -185,6 +185,11 @@ public class SecurityIncident {
         return closedAt == null;
     }
 
+    /** A review can still need attention after the vehicle leaves. */
+    public boolean requiresAttention() {
+        return isOpen() || reviewRequired;
+    }
+
     /**
      * Identifies the incident.
      *
