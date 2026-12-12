@@ -78,7 +78,7 @@ public class MapGestures extends MouseAdapter {
         int dx = point.x - previous.x, dy = point.y - previous.y;
         if (dx == 0 && dy == 0) return;
         if (panning) camera.pan(dx, dy, map.getWidth(), map.getHeight());
-        else camera.orbit(previous, point, map.getWidth(), map.getHeight());
+        else camera.orbit(dx, dy, map.getWidth(), map.getHeight());
         previous = point;
         viewChanged.run();
         e.consume();

@@ -264,7 +264,8 @@ public class Dashboard extends JFrame {
         settings.add(runMode);
         settings.add(languageOptions);
         settings.add(themeOptions);
-        strip.add(wrappingRowWithTrailing(settings, links), BorderLayout.CENTER);
+        strip.add(wrappingRowWithTrailing(settings, links[0], links[1], links[2], links[4], links[3]),
+                BorderLayout.CENTER);
         return strip;
     }
 

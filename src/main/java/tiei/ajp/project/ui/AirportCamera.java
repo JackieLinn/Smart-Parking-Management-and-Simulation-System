@@ -7,7 +7,6 @@
 
 package tiei.ajp.project.ui;
 
-import java.awt.Point;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 
@@ -18,10 +17,11 @@ import java.awt.geom.Point2D;
 public class AirportCamera {
     static final double MIN_Z = -8;
     private static final double DEFAULT_PITCH = Math.toRadians(34);
-    private static final double TRACKBALL_GAIN = 4;
+    private static final double MIN_PITCH = Math.toRadians(15);
+    private static final double MAX_PITCH = Math.PI / 2;
     private final double centerX, centerY, centerZ, spanX, spanY, spanZ, defaultYaw;
-    private Rotation orientation;
     private Axis right, down, toward;
+    private double yaw, pitch;
     private double zoom, offsetX, offsetY;
 
     /**
@@ -45,30 +45,6 @@ public class AirportCamera {
         }
     }
 
-    /**
-     * Stores the view orientation as a unit quaternion. Compositions are normalized to keep the view axes
-     * orthogonal.
-     */
-    public static class Rotation {
-        private final double w, x, y, z;
-
-        private Rotation(double w, double x, double y, double z) {
-            this.w = w;
-            this.x = x;
-            this.y = y;
-            this.z = z;
-        }
-
-        Rotation times(Rotation b) {
-            double nw = w * b.w - x * b.x - y * b.y - z * b.z;
-            double nx = w * b.x + x * b.w + y * b.z - z * b.y;
-            double ny = w * b.y - x * b.z + y * b.w + z * b.x;
-            double nz = w * b.z + x * b.y - y * b.x + z * b.w;
-            double norm = Math.sqrt(nw * nw + nx * nx + ny * ny + nz * nz);
-            return new Rotation(nw / norm, nx / norm, ny / norm, nz / norm);
-        }
-    }
-
     AirportCamera(double minX, double minY, double maxX, double maxY, double maxZ) {
         centerX = (minX + maxX) / 2;
         centerY = (minY + maxY) / 2;
@@ -81,42 +57,33 @@ public class AirportCamera {
     }
 
     void reset() {
-        double a = (Math.PI / 2 - DEFAULT_PITCH) / 2, b = -defaultYaw / 2;
-        Rotation tilt = new Rotation(Math.cos(a), Math.sin(a), 0, 0);
-        Rotation heading = new Rotation(Math.cos(b), 0, 0, Math.sin(b));
-        setOrientation(tilt.times(heading));
+        yaw = defaultYaw;
+        pitch = DEFAULT_PITCH;
+        updateAxes();
         zoom = 1;
         offsetX = offsetY = 0;
     }
 
-    private void setOrientation(Rotation q) {
-        orientation = q;
-        double w = q.w, x = q.x, y = q.y, z = q.z;
-        right = new Axis(1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y));
-        down = new Axis(2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x));
-        toward = new Axis(2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y));
+    private void updateAxes() {
+        double sinYaw = Math.sin(yaw), cosYaw = Math.cos(yaw);
+        double sinPitch = Math.sin(pitch), cosPitch = Math.cos(pitch);
+        right = new Axis(cosYaw, sinYaw, 0);
+        down = new Axis(-sinYaw * sinPitch, cosYaw * sinPitch, -cosPitch);
+        toward = new Axis(-sinYaw * cosPitch, cosYaw * cosPitch, sinPitch);
     }
 
     /**
-     * Rotates the view using the angle and cross product between two virtual trackball rays. Dragging along the
-     * edge can roll the view.
+     * Rotates around the map's vertical axis and limits pitch to an above-ground view.
      *
-     * @param from   the initial pointer position
-     * @param to     the final pointer position
+     * @param dx     the horizontal drag distance in pixels
+     * @param dy     the vertical drag distance in pixels
      * @param width  the viewport width in pixels
      * @param height the viewport height in pixels
      */
-    void orbit(Point from, Point to, int width, int height) {
-        double rx = Math.max(1, width - 1) / 2d, ry = Math.max(1, height - 1) / 2d;
-        double ax = from.x / rx - 1, ay = from.y / ry - 1;
-        double bx = to.x / rx - 1, by = to.y / ry - 1;
-        // The vectors (ax, ay, -1) and (bx, by, -1) are pointer rays that extend beyond the trackball rim.
-        double x = by - ay, y = ax - bx, z = ax * by - ay * bx;
-        double cross = Math.sqrt(x * x + y * y + z * z);
-        if (cross == 0) return;
-        double half = .5 * TRACKBALL_GAIN * Math.atan2(cross, 1 + ax * bx + ay * by);
-        double k = Math.sin(half) / cross;
-        setOrientation(new Rotation(Math.cos(half), x * k, y * k, z * k).times(orientation));
+    void orbit(int dx, int dy, int width, int height) {
+        yaw = Math.IEEEremainder(yaw + Math.PI * dx / Math.max(1, width), Math.TAU);
+        pitch = clamp(pitch - MAX_PITCH * dy / Math.max(1, height), MIN_PITCH, MAX_PITCH);
+        updateAxes();
         limitPan(width, height);
     }
 
@@ -164,8 +131,7 @@ public class AirportCamera {
     }
 
     /**
-     * Projects the ground using the same orthogonal basis as the three-dimensional points. An edge-on view
-     * reduces the ground to a line.
+     * Projects the ground using the same orthogonal basis as the three-dimensional points.
      *
      * @param width  the viewport width in pixels
      * @param height the viewport height in pixels
@@ -210,7 +176,7 @@ public class AirportCamera {
     /**
      * Measures how much the world's upward direction faces the viewer.
      *
-     * @return the upward component of the viewing axis, negative when viewed from below
+     * @return the upward component of the viewing axis
      */
     double upFacing() {
         return toward.z;

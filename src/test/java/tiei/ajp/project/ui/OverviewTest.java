@@ -14,13 +14,16 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Rectangle;
+import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.device.ParkingDeviceController;
@@ -36,6 +39,42 @@ import static org.junit.jupiter.api.Assertions.*;
 import static tiei.ajp.project.repository.ParkingFixtures.parking;
 
 public class OverviewTest {
+    @Test
+    void mapOrbitStaysAboveGroundAndZonesRemainClickable() throws Exception {
+        var camera = new AirportCamera(-30, -30, 640, 372, 60);
+        var initialView = camera.ground(700, 330);
+        camera.orbit(200, 1_000, 700, 330);
+        assertEquals(Math.sin(Math.toRadians(15)), camera.upFacing(), 1e-9);
+        assertTrue(camera.ground(700, 330).getDeterminant() > 0);
+        var ground = camera.point(100, 100, 0, 700, 330);
+        var roof = camera.point(100, 100, 60, 700, 330);
+        assertEquals(ground.getX(), roof.getX(), 1e-9);
+        assertTrue(roof.getY() < ground.getY());
+        camera.orbit(200, -1_000, 700, 330);
+        assertEquals(1, camera.upFacing(), 1e-9);
+        camera.reset();
+        assertEquals(initialView, camera.ground(700, 330));
+
+        SwingUtilities.invokeAndWait(() -> {
+            var selected = new AtomicReference<String>();
+            var map = new AirportMap(List.of("H1"), Map.of("A", List.of("H1")), selected::set);
+            map.setSize(700, 330);
+            map.doLayout();
+            var zone = button(map, "airport-zone-A");
+            var initialBounds = zone.getBounds();
+            map.dispatchEvent(new MouseEvent(map, MouseEvent.MOUSE_PRESSED, 0, InputEvent.BUTTON1_DOWN_MASK,
+                    250, 180, 1, false, MouseEvent.BUTTON1));
+            map.dispatchEvent(new MouseEvent(map, MouseEvent.MOUSE_DRAGGED, 0, InputEvent.BUTTON1_DOWN_MASK,
+                    450, -500, 0, false, MouseEvent.NOBUTTON));
+            map.dispatchEvent(new MouseEvent(map, MouseEvent.MOUSE_RELEASED, 0, 0,
+                    450, -500, 1, false, MouseEvent.BUTTON1));
+            assertNotEquals(initialBounds, zone.getBounds());
+            assertFalse(zone.getBounds().isEmpty());
+            zone.doClick(0);
+            assertEquals("A", selected.get());
+        });
+    }
+
     @Test
     void readingDeviceAlertsOnTheSwingThreadDoesNotWaitForTheControllerLock() throws Exception {
         ParkingDesk desk = ParkingDeskTest.smallLayout(1, 1);
