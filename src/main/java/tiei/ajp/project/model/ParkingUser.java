@@ -16,14 +16,20 @@ public class ParkingUser {
     private final long id;
     private final String displayName;
     private final UserType type;
+    private final String credential;
 
     public ParkingUser(long id, String displayName, UserType type) {
+        this(id, displayName, type, null);
+    }
+
+    public ParkingUser(long id, String displayName, UserType type, String credential) {
         this.id = id;
         this.displayName = Objects.requireNonNull(displayName, "Display name is required").strip();
         if (this.displayName.isEmpty()) {
             throw new IllegalArgumentException("Display name is required");
         }
         this.type = Objects.requireNonNull(type, "User type is required");
+        this.credential = credential;
     }
 
     /**
@@ -51,5 +57,9 @@ public class ParkingUser {
      */
     public UserType type() {
         return type;
+    }
+
+    public String credential() {
+        return credential;
     }
 }

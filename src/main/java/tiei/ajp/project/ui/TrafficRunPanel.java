@@ -9,6 +9,7 @@ package tiei.ajp.project.ui;
 
 import static tiei.ajp.project.ui.UiText.t;
 
+import tiei.ajp.project.application.TrafficRunService;
 import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingSession;
@@ -124,35 +125,18 @@ public class TrafficRunPanel extends JPanel {
         if (controls.worker != null || controls.closed || desk.recoveryRequired()) {
             return;
         }
-        desk.prepareTrafficStart();
+        desk.trafficRuns.startPreparing();
         start.setEnabled(false);
         restart.setEnabled(false);
         showState("trafficRunPanel.preparingSimulation", "accent");
         controls.worker = new SwingWorker<>() {
             @Override
             protected Boolean doInBackground() throws InterruptedException {
-                var saved = desk.savedRun();
-                if (startOver && saved == null) {
-                    throw new IllegalStateException(t("trafficRunPanel.thereIsNoUnfinishedSimulationToRestart"));
-                }
-                List<EntryQueueRequest> priorEntries;
-                synchronized (desk.service) {
-                    priorEntries = desk.service.entryQueueRequests();
-                    if (saved == null && (desk.service.parkingSessions().stream()
-                            .anyMatch(session -> session.status() != ParkingSession.Status.EXITED)
-                            || priorEntries.stream().anyMatch(EntryQueueRequest::waiting))) {
-                        throw new IllegalStateException(t("trafficRunPanel.completeTheActiveVisitsBeforeStartingAutomatic"));
-                    }
-                }
-                TrafficSettings settings = saved == null || startOver ? loadSettings.get()
-                        : TrafficSettings.fromSnapshot(saved.config());
-                desk.prepareTrafficClock(settings);
-                var run = new TrafficSimulation(desk.service.parkingLayout(), desk.service, desk.nextTrafficStart(),
-                        settings, desk.simulationClock, desk.devices, startOver ? null : saved, startOver ? saved : null);
-                controls.firstEntryId = desk.service.database() != null || priorEntries.isEmpty() ? 1 : priorEntries.getLast().id() + 1;
+                var prepared = desk.trafficRuns.prepare(startOver, loadSettings);
+                var run = prepared.simulation();
+                controls.firstEntryId = prepared.firstEntryId();
                 controls.traffic = run;
-                desk.startTraffic(run);
-                desk.clearSavedRun();
+                desk.trafficRuns.start(prepared);
                 if (controls.closed) {
                     run.requestStop();
                     return false;
@@ -165,12 +149,7 @@ public class TrafficRunPanel extends JPanel {
                         view.showState("trafficRunPanel.running", "accent", Integer.toString(run.timeScale()));
                     }
                 });
-                try {
-                    return run.runAtConfiguredSpeed();
-                } catch (RuntimeException error) {
-                    if (desk.service.database() != null) desk.requireRecovery();
-                    throw error;
-                }
+                return desk.trafficRuns.play(prepared);
             }
 
             @Override
@@ -187,7 +166,7 @@ public class TrafficRunPanel extends JPanel {
     }
 
     private void finishTraffic(SwingWorker<Boolean, Void> completed) {
-        desk.finishTraffic();
+        desk.trafficRuns.finish();
         controls.worker = null;
         updateStartButtons();
         try {
@@ -200,7 +179,13 @@ public class TrafficRunPanel extends JPanel {
             Thread.currentThread().interrupt();
             showState("trafficRunPanel.simulationInterrupted", "danger");
         } catch (ExecutionException error) {
-            if (desk.recoveryRequired()) {
+            if (error.getCause() instanceof TrafficRunService.StartFailure failure) {
+                String key = switch (failure.problem()) {
+                    case NO_SAVED_RUN -> "trafficRunPanel.thereIsNoUnfinishedSimulationToRestart";
+                    case ACTIVE_VISITS -> "trafficRunPanel.completeTheActiveVisitsBeforeStartingAutomatic";
+                };
+                showState(key, "danger");
+            } else if (desk.recoveryRequired()) {
                 showState("trafficRunPanel.simulationStoppedReopenTheConsoleAndResume", "danger");
             } else {
                 showState("trafficRunPanel.stopReason", "danger", UiText.error(error.getCause()));

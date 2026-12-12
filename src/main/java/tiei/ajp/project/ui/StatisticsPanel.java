@@ -9,6 +9,7 @@ package tiei.ajp.project.ui;
 
 import static tiei.ajp.project.ui.UiText.t;
 
+import tiei.ajp.project.application.OccupancyReport;
 import tiei.ajp.project.repository.ParkingDatabase.ReportRun;
 
 import java.awt.*;
@@ -28,7 +29,10 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  */
 public class StatisticsPanel extends JPanel {
     private final Dashboard owner;
-    private final JComboBox<String> period = new JComboBox<>(new String[]{t("statisticsPanel.daily"), t("statisticsPanel.monthly")});
+    private final JComboBox<ReportPeriod> period = new JComboBox<>(ReportPeriod.values());
+    private final JComboBox<String> hour = new JComboBox<>();
+    private boolean updatingRuns;
+    private long queriedRun = -1;
     private final JComboBox<String> zone = new JComboBox<>();
     private final JComboBox<ReportRun> run = new JComboBox<>();
     private final JLabel hallVisits = label("", 13, INK, false);
@@ -46,7 +50,7 @@ public class StatisticsPanel extends JPanel {
         zone.addItem(t("statisticsPanel.allZones"));
         owner.desk.zoneHalls.keySet().forEach(zone::addItem);
         JPanel trend = card(new BorderLayout(0, 8), 14);
-        trend.add(label(t("statisticsPanel.averageOccupancyByHour"), 18, INK, true), BorderLayout.NORTH);
+        trend.add(label(t("report.occupancyTrend"), 18, INK, true), BorderLayout.NORTH);
         trend.add(plot);
         JPanel distribution = card(new BorderLayout(0, 12), 14);
         distribution.add(label(t("statisticsPanel.parkingStartsByZone"), 18, INK, true), BorderLayout.NORTH);
@@ -67,6 +71,8 @@ public class StatisticsPanel extends JPanel {
 
     private JPanel summary() {
         period.setName("statistics-period");
+        period.setSelectedItem(ReportPeriod.DAY);
+        for (int i = 0; i < 24; i++) hour.addItem("%02d:00".formatted(i));
         zone.setName("statistics-zone");
         date.setName("statistics-date");
         JSpinner.DateEditor editor = new JSpinner.DateEditor(date, "yyyy-MM-dd");
@@ -90,27 +96,27 @@ public class StatisticsPanel extends JPanel {
         search.setName("statistics-query");
         search.addActionListener(e -> load());
         var controls = new ArrayList<JComponent>();
-        if (owner.desk.service.database() != null) {
-            run.setRenderer(new DefaultListCellRenderer() {
-                @Override
-                public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                               boolean selected, boolean focused) {
-                    if (value instanceof ReportRun report) {
-                        String name = switch (report.name()) {
-                            case "Automatic traffic" -> t("report.runAutomatic");
-                            case "Manual parking" -> t("report.runManual");
-                            default -> report.name();
-                        };
-                        value = t("report.runLabel", Long.toString(report.id()), name);
-                    }
-                    return super.getListCellRendererComponent(list, value, index, selected, focused);
+        if (owner.desk.reports.hasSavedRuns()) {
+            run.setRenderer(ReportControls.runRenderer());
+            controls.add(ReportControls.field(t("statisticsPanel.simulationRun"), run, run));
+            run.addActionListener(event -> {
+                if (!updatingRuns && run.getSelectedItem() instanceof ReportRun selected) {
+                    date.setValue(Date.from(selected.start()));
+                    load();
                 }
             });
-            controls.add(field(t("statisticsPanel.simulationRun"), run, run));
         }
-        controls.add(field(t("statisticsPanel.reportingPeriod"), period, period));
-        controls.add(field(t("statisticsPanel.date"), dayField, date));
-        controls.add(field(t("statisticsPanel.parkingZone"), zone, zone));
+        controls.add(ReportControls.field(t("statisticsPanel.reportingPeriod"), period, period));
+        var dateField = ReportControls.field(t("statisticsPanel.date"), dayField, date);
+        controls.add(dateField);
+        var hourField = ReportControls.field(t("report.hour"), hour, hour);
+        hourField.setVisible(false);
+        period.addActionListener(event -> {
+            dateField.setVisible(period.getSelectedItem() != ReportPeriod.RUN);
+            hourField.setVisible(period.getSelectedItem() == ReportPeriod.HOUR);
+        });
+        controls.add(hourField);
+        controls.add(ReportControls.field(t("statisticsPanel.parkingZone"), zone, zone));
         controls.add(search);
         JPanel filters = wrappingRow(controls.toArray(JComponent[]::new));
         range.setFont(MONO.deriveFont(16f));
@@ -136,16 +142,6 @@ public class StatisticsPanel extends JPanel {
         feedback.setVisible(false);
         top.add(feedback, BorderLayout.SOUTH);
         return top;
-    }
-
-    private static JPanel field(String name, JComponent control, JComponent labelled) {
-        JLabel caption = label(name, 12, MUTED, false);
-        caption.setLabelFor(labelled);
-        labelled.getAccessibleContext().setAccessibleName(name);
-        JPanel box = clear(new BorderLayout(0, 3));
-        box.add(caption, BorderLayout.NORTH);
-        box.add(control);
-        return box;
     }
 
     private static JPanel metric(String name, JLabel value, String unit) {
@@ -263,15 +259,15 @@ public class StatisticsPanel extends JPanel {
 
     void load() {
         try {
-            date.commitEdit();
+            if (period.getSelectedItem() != ReportPeriod.RUN) date.commitEdit();
         } catch (ParseException invalid) {
             owner.note(t("statisticsPanel.enterTheDateAsYyyymmdd"), true);
             return;
         }
         LocalDate day = selectedDay();
-        boolean monthly = period.getSelectedIndex() == 1;
-        LocalDate start = monthly ? day.withDayOfMonth(1) : day;
-        LocalDate end = monthly ? start.plusMonths(1) : start.plusDays(1);
+        var selectedPeriod = (ReportPeriod) period.getSelectedItem();
+        int selectedHour = hour.getSelectedIndex();
+        long previousRun = queriedRun;
         String selection = (String) zone.getSelectedItem(), area = zone.getSelectedIndex() == 0 ? "" : selection;
         var selected = (ReportRun) run.getSelectedItem();
         if (queryWorker != null) return;
@@ -281,27 +277,19 @@ public class StatisticsPanel extends JPanel {
             @Override
             protected StatisticsResult doInBackground() {
                 var desk = owner.desk;
-                var database = desk.service.database();
-                if (database == null) {
-                    synchronized (desk.service) {
-                        return new StatisticsResult(List.of(), null, OccupancyReport.calculate(desk, start, end, area));
-                    }
-                }
-                var runs = database.reportRuns();
-                if (runs.isEmpty()) return new StatisticsResult(runs, null, null);
-                var chosen = selected == null ? runs.getFirst()
-                        : runs.stream().filter(item -> item.id() == selected.id()).findFirst().orElse(runs.getFirst());
-                List<tiei.ajp.project.model.ParkingSession> visits = null;
-                Instant reportTime = chosen.at();
-                synchronized (desk.service) {
-                    if (chosen.id() == database.runId()) {
-                        reportTime = desk.now();
-                        visits = database.history(chosen.id()).stream()
-                                .map(visit -> visit.exitedAt() == null ? visit.snapshot() : visit).toList();
-                    }
-                }
-                if (visits == null) visits = database.history(chosen.id());
-                return new StatisticsResult(runs, chosen, OccupancyReport.calculate(desk, start, end, area, visits, reportTime));
+                var reports = desk.reports;
+                var runs = reports.runs();
+                var chosen = reports.selectRun(runs, selected);
+                if (chosen == null && reports.hasSavedRuns()) return new StatisticsResult(runs, null, null, null);
+                Instant now = desk.now();
+                Instant through = chosen == null || desk.isTrafficRunning() ? now : chosen.at();
+                var data = reports.parking(chosen, through);
+                Instant runStart = chosen == null ? now : chosen.start();
+                LocalDate queryDay = previousRun == -1 && selected == null && chosen != null
+                        ? runStart.atZone(UiText.ZONE).toLocalDate() : day;
+                var window = selectedPeriod.window(queryDay, selectedHour, runStart, data.through());
+                return new StatisticsResult(runs, chosen, window,
+                        reports.occupancy(window.interval(), area, data));
             }
 
             @Override
@@ -310,10 +298,19 @@ public class StatisticsPanel extends JPanel {
                 queryWorker = null;
                 try {
                     var result = get();
-                    run.setModel(new DefaultComboBoxModel<>(result.runs.toArray(ReportRun[]::new)));
-                    run.setSelectedItem(result.chosen);
+                    updatingRuns = true;
+                    try {
+                        run.setModel(new DefaultComboBoxModel<>(result.runs.toArray(ReportRun[]::new)));
+                        run.setSelectedItem(result.chosen);
+                    } finally {
+                        updatingRuns = false;
+                    }
+                    if (result.chosen != null) {
+                        if (previousRun == -1 && selected == null) date.setValue(Date.from(result.chosen.start()));
+                        queriedRun = result.chosen.id();
+                    }
                     if (result.report == null) feedback.setText(t("statisticsPanel.noSimulationRunsToReport"));
-                    else showReport(result.report, (monthly ? YearMonth.from(start) : start) + "  /  " + selection);
+                    else showReport(result.report, result.window, selection);
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException error) {
@@ -328,27 +325,18 @@ public class StatisticsPanel extends JPanel {
         if (queryWorker != null) queryWorker.cancel(false);
     }
 
-    private static class StatisticsResult {
-        final List<ReportRun> runs;
-        final ReportRun chosen;
-        final OccupancyReport report;
+    private record StatisticsResult(List<ReportRun> runs, ReportRun chosen, ReportPeriod.Window window,
+                                    OccupancyReport report) {}
 
-        StatisticsResult(List<ReportRun> runs, ReportRun chosen, OccupancyReport report) {
-            this.runs = runs;
-            this.chosen = chosen;
-            this.report = report;
-        }
-    }
-
-    private void showReport(OccupancyReport stats, String queryRange) {
-        range.setText(queryRange);
+    private void showReport(OccupancyReport stats, ReportPeriod.Window window, String selection) {
+        range.setText(window.description() + " / " + selection);
         feedback.setText(t("statisticsPanel.groupedByTheSpaceActuallyOccupied"));
         feedback.setVisible(true);
         inbound.setText(minutes(stats.averageInMinutes()));
         outbound.setText(minutes(stats.averageOutMinutes()));
         long visits = stats.parkingStarts().values().stream().mapToLong(Long::longValue).sum();
         total.setText(String.format(Locale.ROOT, "%,d", visits));
-        plot.update(stats.hourlyOccupancy());
+        plot.update(stats.occupancy(), window);
         zoneRows.removeAll();
         hallVisits.setText(t("statisticsPanel.htmlhallVisitsAllZonesbr") + stats.hallVisits().entrySet().stream()
                 .map(entry -> entry.getKey() + " " + entry.getValue()).collect(java.util.stream.Collectors.joining(" · "))
@@ -402,16 +390,18 @@ public class StatisticsPanel extends JPanel {
         private static final int LEFT = 49, RIGHT = 7;
         private Map<Integer, Double> values = Map.of();
         private double ceiling = 1;
+        private ReportPeriod.Window window;
 
         Plot() {
             setName("hourly-occupancy");
             setOpaque(false);
             setToolTipText("");
             setPreferredSize(new Dimension(1, 295));
-            getAccessibleContext().setAccessibleName(t("statisticsPanel.24hourAverageParkingOccupancy"));
+            getAccessibleContext().setAccessibleName(t("report.occupancyTrend"));
         }
 
-        void update(Map<Integer, Double> data) {
+        void update(Map<Integer, Double> data, ReportPeriod.Window window) {
+            this.window = window;
             values = Map.copyOf(data);
             double max = values.values().stream().mapToDouble(Double::doubleValue).max().orElse(0);
             for (double step : new double[]{1, 2, 5, 10, 25, 50, 100}) {
@@ -425,8 +415,9 @@ public class StatisticsPanel extends JPanel {
         public String getToolTipText(MouseEvent e) {
             int left = e.getX() - LEFT, width = getWidth() - LEFT - RIGHT;
             if (left < 0 || left >= width || e.getY() < 9 || e.getY() > getHeight() - 43) return null;
-            int hour = left * 24 / width;
-            return String.format(Locale.ROOT, "%02d:00", hour) + t("format.detailSeparator") + (values.containsKey(hour) ?
+            if (window == null) return null;
+            int hour = left * window.count() / width;
+            return window.label(hour) + t("format.detailSeparator") + (values.containsKey(hour) ?
                     String.format(Locale.ROOT, "%.2f%%", values.get(hour)) : t("airportMap.noData"));
         }
 
@@ -452,16 +443,18 @@ public class StatisticsPanel extends JPanel {
                     g.drawString(text, LEFT - 7 - g.getFontMetrics().stringWidth(text), y + 4);
                 }
                 g.setStroke(solid);
-                for (int hour = 0; hour < 24; hour++) {
-                    int x = LEFT + width * hour / 24, next = LEFT + width * (hour + 1) / 24;
+                int buckets = window == null ? 0 : window.count();
+                int stride = Math.max(1, (buckets * 46 + width - 1) / width);
+                for (int hour = 0; hour < buckets; hour++) {
+                    int x = LEFT + width * hour / buckets, next = LEFT + width * (hour + 1) / buckets;
                     double value = values.getOrDefault(hour, 0d);
                     int height = (int) Math.round((bottom - top) * Math.min(ceiling, Math.max(0, value)) / ceiling);
                     if (height > 0) {
                         g.setColor(TEAL);
                         g.fillRect(x + 2, bottom - height, Math.max(1, next - x - 4), height);
                     }
-                    if (width >= 460 || hour % 2 == 0) {
-                        String tick = String.format(Locale.ROOT, "%02d", hour);
+                    if (hour % stride == 0) {
+                        String tick = window.label(hour);
                         int center = (x + next) / 2;
                         g.setColor(LINE);
                         g.drawLine(center, bottom, center, bottom + 4);
@@ -470,7 +463,6 @@ public class StatisticsPanel extends JPanel {
                     }
                 }
                 g.setColor(MUTED);
-                g.drawString(t("statisticsPanel.hour"), LEFT + width / 2 - g.getFontMetrics().stringWidth(t("statisticsPanel.hour")) / 2, bottom + 35);
                 if (values.isEmpty()) {
                     String empty = t("statisticsPanel.noOccupancyRecordedForTheSelectedPeriod");
                     g.setFont(BASE.deriveFont(13f));

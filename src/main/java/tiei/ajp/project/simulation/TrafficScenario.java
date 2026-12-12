@@ -239,7 +239,7 @@ public class TrafficScenario {
                 throw new IOException(source + ": unknown badge userType", error);
             }
             require(type != UserType.OCCASIONAL, source, "occasional users must not use staff badges");
-            require(result.putIfAbsent(badge, new ParkingUser(id, name, type)) == null,
+            require(result.putIfAbsent(badge, new ParkingUser(id, name, type, badge)) == null,
                     source, "duplicate badge code: " + badge);
         }
         return result;

@@ -151,11 +151,36 @@ public interface ParkingSql {
     <T> List<T> latestHistoryRun(@Param("airport") long airport, RowMapper<T> mapper);
 
     @Select("""
-            SELECT r.run_id, r.run_name, r.simulation_time FROM simulation_runs r
+            SELECT r.run_id, r.run_name, r.simulation_time,
+                JSON_UNQUOTE(JSON_EXTRACT(r.scenario_config, '$.start')) AS scenario_start,
+                (SELECT MIN(e.requested_at) FROM entry_requests e WHERE e.run_id=r.run_id) AS first_request
+            FROM simulation_runs r
             WHERE r.airport_id=:airport AND r.run_status IN ('COMPLETED','RUNNING','PAUSED','CANCELLED')
             ORDER BY r.run_id DESC
             """)
     <T> List<T> reportRuns(@Param("airport") long airport, RowMapper<T> mapper);
+
+    @Select("""
+            SELECT p.payment_transaction_id, p.transaction_type, p.payment_method,
+                p.amount, p.currency_code, p.completed_at, COALESCE(s.license_plate, m.license_plate) AS plate
+            FROM payment_transactions p
+            LEFT JOIN parking_sessions s ON s.session_id=p.session_id
+            LEFT JOIN transport_pass_payments m ON m.transport_pass_payment_id=p.transport_pass_payment_id
+            WHERE p.run_id=:run AND p.transaction_status='APPROVED'
+                AND p.completed_at>=:from AND p.completed_at<:until
+                AND (:type IS NULL OR p.transaction_type=:type)
+            ORDER BY p.completed_at DESC, p.payment_transaction_id DESC
+            """)
+    <T> List<T> reportPayments(@Param("run") long run, @Param("from") java.time.Instant from,
+                               @Param("until") java.time.Instant until, @Param("type") String type, RowMapper<T> mapper);
+
+    @Select("""
+            SELECT currency_code, SUM(total_amount) AS amount
+            FROM employee_monthly_bills
+            WHERE run_id=:run AND bill_status IN ('OPEN','READY','FAILED','REVERSED')
+            GROUP BY currency_code ORDER BY currency_code
+            """)
+    <T> List<T> unpaidMonthlyTotals(@Param("run") long run, RowMapper<T> mapper);
 
     @Select("""
             SELECT simulation_time FROM simulation_runs WHERE airport_id=:airport

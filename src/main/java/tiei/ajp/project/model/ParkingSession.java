@@ -31,6 +31,7 @@ public class ParkingSession {
     private final ParkingRequest request;
     private final Long userId;
     private final UserType userType;
+    private final String credential;
     private final long spaceId;      // ID of the assigned space
     private final Instant reservedAt;
     private final List<SpaceOccupancy> occupancies = new ArrayList<>();
@@ -60,6 +61,7 @@ public class ParkingSession {
         // Keep the type used for this visit even if the account changes later.
         this.userId = user == null ? null : user.id();
         this.userType = user == null ? UserType.OCCASIONAL : user.type();
+        this.credential = user == null ? null : user.credential();
         this.spaceId = spaceId;
         this.reservedAt = Objects.requireNonNull(reservedAt);
     }
@@ -340,6 +342,10 @@ public class ParkingSession {
         return userType;
     }
 
+    public String credential() {
+        return credential;
+    }
+
     /**
      * Identifies the space assigned to the vehicle.
      *
@@ -422,7 +428,7 @@ public class ParkingSession {
     /** Copies the current visit for a dashboard refresh. */
     public ParkingSession snapshot() {
         var copy = new ParkingSession(id, spaceId, reservedAt,
-                userId == null ? null : new ParkingUser(userId, plate(), userType), request);
+                userId == null ? null : new ParkingUser(userId, plate(), userType, credential), request);
         var periods = occupancies.stream().map(period -> SpaceOccupancy.restore(period.spaceId(),
                 period.parkedAt(), period.leftAt(), period.correctlyParked(), period.accessibleSpacePenalty())).toList();
         copy.restoreState(status, assignedSpaceReleased, enteredAt, arrivedAtExit, exitGateCode, paidAt,

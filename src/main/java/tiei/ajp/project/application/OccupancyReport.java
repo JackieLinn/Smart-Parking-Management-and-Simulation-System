@@ -5,16 +5,16 @@
  * 2026248068 Tang Chuanyue
  */
 
-package tiei.ajp.project.ui;
+package tiei.ajp.project.application;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 
+import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.model.ParkingZone;
 
 import java.util.List;
-import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LongSummaryStatistics;
@@ -22,98 +22,93 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Calculates parking starts, travel times, and hourly occupancy over a half-open interval using actual
+ * Calculates parking starts, travel times, and occupancy by reporting interval over a half-open interval using actual
  * parking spaces.
  */
 public class OccupancyReport {
     private final Map<String, Long> parkingStarts;
     private final Map<String, Long> hallVisits;
-    private final Map<Integer, Double> hourlyOccupancy;
+    private final Map<Integer, Double> occupancy;
     private final double averageInMinutes;
     private final double averageOutMinutes;
 
-    OccupancyReport(Map<String, Long> parkingStarts, Map<String, Long> hallVisits, Map<Integer, Double> hourlyOccupancy,
+    OccupancyReport(Map<String, Long> parkingStarts, Map<String, Long> hallVisits, Map<Integer, Double> occupancy,
                     double averageInMinutes, double averageOutMinutes) {
         this.parkingStarts = parkingStarts;
         this.hallVisits = hallVisits;
-        this.hourlyOccupancy = hourlyOccupancy;
+        this.occupancy = occupancy;
         this.averageInMinutes = averageInMinutes;
         this.averageOutMinutes = averageOutMinutes;
     }
 
-    Map<String, Long> parkingStarts() {
+    public Map<String, Long> parkingStarts() {
         return parkingStarts;
     }
 
-    Map<String, Long> hallVisits() {
+    public Map<String, Long> hallVisits() {
         return hallVisits;
     }
 
-    Map<Integer, Double> hourlyOccupancy() {
-        return hourlyOccupancy;
+    public Map<Integer, Double> occupancy() {
+        return occupancy;
     }
 
-    double averageInMinutes() {
+    public double averageInMinutes() {
         return averageInMinutes;
     }
 
-    double averageOutMinutes() {
+    public double averageOutMinutes() {
         return averageOutMinutes;
     }
 
-    static OccupancyReport calculate(ParkingDesk desk, LocalDate firstDay, LocalDate endDay, String zone) {
-        var sessions = desk.service.database() == null ? desk.service.parkingSessions() : desk.service.database().history();
-        return calculate(desk, firstDay, endDay, zone, sessions, desk.now());
-    }
-
-    static OccupancyReport calculate(ParkingDesk desk, LocalDate firstDay, LocalDate endDay, String zone,
-                                     List<ParkingSession> sessions, Instant now) {
-        Instant from = firstDay.atStartOfDay(UiText.ZONE).toInstant();
-        Instant until = endDay.atStartOfDay(UiText.ZONE).toInstant();
+    public static OccupancyReport calculate(ParkingLayout layout, ReportWindow window, String zone,
+                                            List<ParkingSession> sessions, Instant now) {
+        Instant from = window.from();
+        Instant until = window.until();
+        Instant eventUntil = now.isBefore(until) ? now.plusNanos(1) : until;
         if (until.isAfter(now)) until = now;
         Map<String, Long> starts = new LinkedHashMap<>();
         Map<String, Long> halls = new LinkedHashMap<>();
-        desk.hallCodes.forEach(hall -> halls.put(hall, 0L));
-        desk.zoneHalls.keySet().stream().filter(z -> zone.isEmpty() || zone.equals(z))
+        layout.hallCodes().forEach(hall -> halls.put(hall, 0L));
+        layout.zones().stream().map(ParkingZone::code).filter(z -> zone.isEmpty() || zone.equals(z))
                 .forEach(z -> starts.put(z, 0L));
-        long capacity = desk.spaces.stream().filter(s -> starts.containsKey(desk.zone(s.id()))).count();
-        long[] occupiedMillis = new long[24];
+        long capacity = layout.spaces().stream().filter(s -> starts.containsKey(layout.positionOf(s.id()).zoneCode())).count();
+        long[] occupiedMillis = new long[window.count()];
         LongSummaryStatistics inbound = new LongSummaryStatistics();
         LongSummaryStatistics outbound = new LongSummaryStatistics();
         boolean hasOccupancy = false;
 
         for (var session : sessions) {
             String hall = session.request().destinationHallCode();
-            if (hall != null && halls.containsKey(hall) && within(session.enteredAt(), from, until)) {
+            if (hall != null && halls.containsKey(hall) && within(session.enteredAt(), from, eventUntil)) {
                 halls.merge(hall, 1L, Long::sum);
             }
             var visits = session.occupancies();
             if (visits.isEmpty()) continue;
-            if (starts.containsKey(desk.zone(visits.getFirst().spaceId())) && within(session.parkedAt(), from, until)) {
+            if (starts.containsKey(layout.positionOf(visits.getFirst().spaceId()).zoneCode()) && within(session.parkedAt(), from, eventUntil)) {
                 inbound.accept(Duration.between(session.enteredAt(), session.parkedAt()).toMillis());
             }
-            if (starts.containsKey(desk.zone(visits.getLast().spaceId())) && within(session.arrivedAtExit(), from, until)) {
+            if (starts.containsKey(layout.positionOf(visits.getLast().spaceId()).zoneCode()) && within(session.arrivedAtExit(), from, eventUntil)) {
                 outbound.accept(Duration.between(session.leftSpaceAt(), session.arrivedAtExit()).toMillis());
             }
             for (var visit : visits) {
-                String actualZone = desk.zone(visit.spaceId());
+                String actualZone = layout.positionOf(visit.spaceId()).zoneCode();
                 if (!starts.containsKey(actualZone)) continue;
-                if (within(visit.parkedAt(), from, until)) starts.merge(actualZone, 1L, Long::sum);
+                if (within(visit.parkedAt(), from, eventUntil)) starts.merge(actualZone, 1L, Long::sum);
                 Instant start = visit.parkedAt().isBefore(from) ? from : visit.parkedAt();
                 Instant end = visit.leftAt() == null || visit.leftAt().isAfter(until) ? until : visit.leftAt();
                 if (start.isBefore(end)) {
-                    addByHour(occupiedMillis, start, end);
+                    addOccupancy(window, occupiedMillis, start, end);
                     hasOccupancy = true;
                 }
             }
         }
         Map<Integer, Double> hourly = new HashMap<>();
         if (hasOccupancy && capacity > 0) {
-            long[] measuredMillis = new long[24];
-            addByHour(measuredMillis, from, until);
-            for (int hour = 0; hour < 24; hour++) {
-                if (measuredMillis[hour] > 0) {
-                    hourly.put(hour, 100d * occupiedMillis[hour] / measuredMillis[hour] / capacity);
+            for (int index = 0; index < occupiedMillis.length; index++) {
+                long observed = Math.min(window.stepMillis(), until.toEpochMilli() - window.boundary(index).toEpochMilli());
+                if (observed > 0) {
+                    hourly.put(index, 100d * occupiedMillis[index] / observed / capacity);
                 }
             }
         }
@@ -125,18 +120,18 @@ public class OccupancyReport {
     }
 
     /**
-     * Splits a parking or observation interval across local hours of the day.
+     * Splits a parking interval across consecutive reporting buckets.
      *
      * @param totals the accumulated milliseconds for each local hour
      * @param start  the inclusive start of the interval
      * @param end    the exclusive end of the interval
      */
-    private static void addByHour(long[] totals, Instant start, Instant end) {
+    private static void addOccupancy(ReportWindow window, long[] totals, Instant start, Instant end) {
+        int index = window.index(start);
         while (start.isBefore(end)) {
-            var local = start.atZone(UiText.ZONE);
-            Instant boundary = local.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant();
+            Instant boundary = window.boundary(index + 1);
             Instant next = boundary.isBefore(end) ? boundary : end;
-            totals[local.getHour()] += next.toEpochMilli() - start.toEpochMilli();
+            totals[index++] += next.toEpochMilli() - start.toEpochMilli();
             start = next;
         }
     }
@@ -153,17 +148,17 @@ public class OccupancyReport {
                 && Double.compare(averageOutMinutes, that.averageOutMinutes) == 0
                 && Objects.equals(parkingStarts, that.parkingStarts)
                 && Objects.equals(hallVisits, that.hallVisits)
-                && Objects.equals(hourlyOccupancy, that.hourlyOccupancy);
+                && Objects.equals(occupancy, that.occupancy);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(parkingStarts, hallVisits, hourlyOccupancy, averageInMinutes, averageOutMinutes);
+        return Objects.hash(parkingStarts, hallVisits, occupancy, averageInMinutes, averageOutMinutes);
     }
 
     @Override
     public String toString() {
-        return "OccupancyReport[parkingStarts=" + parkingStarts + ", hourlyOccupancy=" + hourlyOccupancy
+        return "OccupancyReport[parkingStarts=" + parkingStarts + ", occupancy=" + occupancy
                 + ", averageInMinutes=" + averageInMinutes + ", averageOutMinutes=" + averageOutMinutes + "]";
     }
 }

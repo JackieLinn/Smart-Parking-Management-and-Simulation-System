@@ -17,9 +17,10 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 | Page | What to do |
 | --- | --- |
 | 智能停车管理仿真系统 | Follow actual occupancy and reservations on the ring chart. Select a zone on the airport map, then a lane to inspect its spaces. Drag the airport map to rotate it. |
-| 现场仿真 | Click 开始仿真 to start automatic traffic. When a saved run is available, choose 继续上次仿真 to resume it or 重新开始 to end it and start with an empty lot. Its records remain available in historical statistics. For a manual visit, enter a plate and advance the vehicle through parking and settlement. |
+| Simulation | Start, resume, or restart automatic traffic. Follow active visits, the entry queue, and settlements. |
 | 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
-| 历史统计 | Select a day or month and query parking starts, occupancy by hour, and average travel times for this run. A vehicle that moves between spaces contributes a parking start at each actual space. |
+| History | The selected run opens at its simulated start date. Query by hour, day, week, month, or whole run. The chart shows minute, hour, or day buckets. |
+| Finance | Filter approved payments by simulation run, time range, and payment type. The amounts owed by employees are shown separately for the entire selected run. |
 
 The layout comes from the airport imported into MySQL. The flight calendar sets the simulation start date, and the imported timetable supplies the Hall and time for flight-related visits. Configure the traffic scenario and playback speed in [simulation.properties](src/main/resources/simulation.properties).
 

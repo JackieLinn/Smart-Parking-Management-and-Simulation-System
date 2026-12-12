@@ -419,7 +419,7 @@ public class ParkingDatabase implements AutoCloseable {
             Long session = row.getObject("session_id", Long.class);
             long id = row.getLong("entry_request_id");
             var user = userId == null ? null : new ParkingUser(userId, row.getString("display_name"),
-                    UserType.valueOf(row.getString("user_type_snapshot")));
+                    UserType.valueOf(row.getString("user_type_snapshot")), row.getString("credential_code_snapshot"));
             if (restore) {
                 Long vehicle = row.getObject("vehicle_id", Long.class);
                 if (vehicle != null) registered.put(request.licensePlate(), vehicle);
@@ -508,19 +508,42 @@ public class ParkingDatabase implements AutoCloseable {
     }
 
     public List<ReportRun> reportRuns() {
-        return sql.reportRuns(airport, row -> new ReportRun(row.getLong("run_id"), row.getString("run_name"),
-                Jdbc.instant(row, "simulation_time")));
+        return sql.reportRuns(airport, row -> {
+            String start = row.getString("scenario_start");
+            Instant end = Jdbc.instant(row, "simulation_time");
+            Instant first = Jdbc.instant(row, "first_request");
+            return new ReportRun(row.getLong("run_id"), row.getString("run_name"), end,
+                    start == null ? Objects.requireNonNullElse(first, end) : Instant.parse(start));
+        });
+    }
+
+    public record ReportPayment(long id, String type, String method, BigDecimal amount,
+                                String currency, Instant at, String plate) {}
+
+    public record CurrencyTotal(String currency, BigDecimal amount) {}
+
+    public record FinanceData(List<ReportPayment> payments, List<CurrencyTotal> outstanding) {}
+
+    public FinanceData financeData(long run, Instant from, Instant until, String type) {
+        return jdbc.transaction(() -> new FinanceData(
+                sql.reportPayments(run, from, until, type, row -> new ReportPayment(row.getLong("payment_transaction_id"),
+                        row.getString("transaction_type"), row.getString("payment_method"), row.getBigDecimal("amount"),
+                        row.getString("currency_code"), Jdbc.instant(row, "completed_at"), row.getString("plate"))),
+                sql.unpaidMonthlyTotals(run, row -> new CurrencyTotal(row.getString("currency_code"),
+                        row.getBigDecimal("amount")))));
     }
 
     public static class ReportRun {
         private final long id;
         private final String name;
         private final Instant at;
+        private final Instant start;
 
-        ReportRun(long id, String name, Instant at) {
+        ReportRun(long id, String name, Instant at, Instant start) {
             this.id = id;
             this.name = name;
             this.at = at;
+            this.start = start;
         }
 
         public long id() {
@@ -533,6 +556,10 @@ public class ParkingDatabase implements AutoCloseable {
 
         public Instant at() {
             return at;
+        }
+
+        public Instant start() {
+            return start;
         }
 
         @Override
@@ -775,7 +802,8 @@ public class ParkingDatabase implements AutoCloseable {
                         : updateRegistration(existing.getFirst(), fields);
             });
         }
-        return new ParkingUser(id, prototype.displayName(), prototype.type());
+        return new ParkingUser(id, prototype.displayName(), prototype.type(),
+                Objects.requireNonNullElse(prototype.credential(), code));
     }
 
     private long updateRegistration(long id, Map<String, Object> fields) {
@@ -797,7 +825,7 @@ public class ParkingDatabase implements AutoCloseable {
                 "user_type_snapshot", user == null ? UserType.OCCASIONAL : user.type(),
                 "vehicle_id", registered.get(request.licensePlate()), "vehicle_type", request.vehicleType(),
                 "vehicle_length_m", dimensions[0], "vehicle_width_m", dimensions[1], "vehicle_height_m", dimensions[2],
-                "credential_code_snapshot", user == null ? null : accountCode(user, request),
+                "credential_code_snapshot", user == null ? null : user.credential(),
                 "departing_flight_number_input", request.departingFlightNumber(),
                 "arriving_flight_number_input", request.arrivingFlightNumber(), "airline_code_input", request.airlineCode(),
                 "destination_hall_code_input", request.destinationHallCode(), "departing_flight_id", departure,

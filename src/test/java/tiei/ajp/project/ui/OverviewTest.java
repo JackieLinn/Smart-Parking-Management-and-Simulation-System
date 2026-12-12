@@ -12,7 +12,11 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -21,8 +25,11 @@ import java.util.concurrent.TimeUnit;
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.device.ParkingDeviceController;
 import tiei.ajp.project.device.SpaceDevice;
+import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
+import tiei.ajp.project.utils.ParkingLayoutLoader;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static tiei.ajp.project.repository.ParkingFixtures.parking;
 
 public class OverviewTest {
     @Test
@@ -144,6 +151,87 @@ public class OverviewTest {
             button(overview, "map-back").doClick(0);
             assertEquals(UiText.t("airportMap.airportLayout"), title.getText());
         });
+    }
+
+    @Test
+    void blockShowsTenSpacesPerRowAndKeepsTheAislesBetweenOpposingRows() throws Exception {
+        var layout = ParkingLayoutLoader.loadResource("data/parking-layout-12000.json");
+        var desk = new ParkingDesk(parking(layout, new InMemoryParkingSessionRepository()), 60);
+        SwingUtilities.invokeAndWait(() -> {
+            var overview = new Overview(desk, () -> {});
+            overview.refresh();
+            var blocks = (JComboBox<?>) component(overview, "block-filter");
+            button(overview, "open-block-layout").doClick(0);
+            assertEquals("A-01", blocks.getSelectedItem());
+            var map = (JComponent) component(overview, "spot-map");
+            assertTrue(overview.getScrollableTracksViewportHeight());
+            var scrolling = (JScrollPane) component(overview, "slot-scroll");
+            assertEquals(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER, scrolling.getHorizontalScrollBarPolicy());
+            assertEquals(ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER, scrolling.getVerticalScrollBarPolicy());
+            for (var size : List.of(new Dimension(1280, 740), new Dimension(812, 465))) {
+                overview.setSize(size);
+                overview.doLayout();
+                scrolling.getParent().doLayout();
+                scrolling.doLayout();
+                scrolling.getViewport().doLayout();
+                assertEquals(scrolling.getViewport().getExtentSize(), map.getSize());
+                var visible = new Rectangle(map.getSize());
+                for (int i = 0; i < 100; i++) {
+                    Rectangle cell = cellBounds(map, i);
+                    assertTrue(visible.contains(cell), "Clipped space " + (i + 1) + " at " + size);
+                    assertTrue(slot(map, cell.x + cell.width / 2, cell.y + cell.height / 2)
+                            .contains("A-01-%03d".formatted(i + 1)));
+                    if (i % 10 != 0) assertEquals(cellBounds(map, i - 1).y, cell.y);
+                }
+                int aisleGap = cellBounds(map, 10).y - cellBounds(map, 0).y;
+                int backToBackGap = cellBounds(map, 20).y - cellBounds(map, 10).y;
+                assertTrue(aisleGap > backToBackGap);
+                for (int i = 0; i < 90; i += 10) {
+                    assertEquals(i % 20 == 0 ? aisleGap : backToBackGap,
+                            cellBounds(map, i + 10).y - cellBounds(map, i).y);
+                }
+            }
+            var zonePicker = (JComboBox<?>) component(overview, "block-zone-filter");
+            var aislePicker = (JComboBox<?>) component(overview, "lane-filter");
+            assertTrue(zonePicker.isVisible());
+            assertEquals(3, zonePicker.getItemCount());
+            int groupCount = 0;
+            for (String zone : List.of("A", "B", "C")) {
+                zonePicker.setSelectedItem(zone);
+                assertTrue(overview.getScrollableTracksViewportHeight());
+                assertEquals(zone + "-01", blocks.getSelectedItem());
+                assertEquals(0, aislePicker.getSelectedIndex());
+                groupCount += blocks.getItemCount() - 1;
+                blocks.setSelectedIndex(blocks.getItemCount() - 1);
+                String lastBlock = (String) blocks.getSelectedItem();
+                assertTrue(lastBlock.startsWith(zone + "-"));
+                aislePicker.setSelectedIndex(1);
+                assertTrue(aislePicker.getSelectedItem().toString().startsWith(lastBlock + "-"));
+                overview.refresh();
+                assertEquals(zone, zonePicker.getSelectedItem());
+                assertEquals(lastBlock, blocks.getSelectedItem());
+                assertEquals(1, aislePicker.getSelectedIndex());
+            }
+            assertEquals(120, groupCount);
+            button(overview, "block-view-back").doClick(0);
+            assertEquals(0, blocks.getSelectedIndex());
+            assertFalse(overview.getScrollableTracksViewportHeight());
+            assertFalse(zonePicker.isVisible());
+        });
+    }
+
+    private static Rectangle cellBounds(JComponent map, int index) {
+        try {
+            var method = map.getClass().getDeclaredMethod("cellBounds", int.class);
+            method.setAccessible(true);
+            return (Rectangle) method.invoke(map, index);
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError(error);
+        }
+    }
+
+    private static String slot(JComponent map, int x, int y) {
+        return map.getToolTipText(new MouseEvent(map, MouseEvent.MOUSE_MOVED, 0, 0, x, y, 0, false));
     }
 
     private static JButton button(Container root, String name) {

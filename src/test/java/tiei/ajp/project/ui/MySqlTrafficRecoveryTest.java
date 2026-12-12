@@ -10,7 +10,6 @@ package tiei.ajp.project.ui;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tiei.ajp.project.simulation.TrafficSettings;
-import tiei.ajp.project.simulation.TrafficSimulation;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -200,11 +199,26 @@ public class MySqlTrafficRecoveryTest {
                     assertEquals(expectedRun, saved.id());
                     settings = TrafficSettings.fromSnapshot(saved.config());
                 }
-                desk.prepareTrafficClock(settings);
-                var simulation = new TrafficSimulation(database.layout(), desk.service, database.firstFlightDay(),
-                        settings, desk.simulationClock, desk.devices, saved);
-                if (expectedRun == 0) simulation.runAtConfiguredSpeed();
-                else assertTrue(simulation.runToEnd());
+                var prepared = desk.trafficRuns.prepare(false, () -> settings);
+                desk.trafficRuns.start(prepared);
+                if (expectedRun == 0) desk.trafficRuns.play(prepared);
+                else {
+                    assertTrue(prepared.simulation().runToEnd());
+                    desk.trafficRuns.finish();
+                    var reports = desk.reports;
+                    var reportRun = reports.runs().getFirst();
+                    assertEquals(expectedRun, reportRun.id());
+                    assertEquals(database.firstFlightDay(), reportRun.start());
+                    var window = ReportPeriod.RUN.window(reportRun.start().atZone(UiText.ZONE).toLocalDate(),
+                            0, reportRun.start(), reportRun.at());
+                    var report = reports.finance(reportRun, window.interval(), null);
+                    assertFalse(report.payments().isEmpty());
+                    assertTrue(report.outstanding().isEmpty());
+                    var exit = reports.finance(reportRun, window.interval(), "EXIT_PAYMENT");
+                    assertEquals(report.payments().stream().filter(payment -> payment.type().equals("EXIT_PAYMENT"))
+                            .map(payment -> payment.id()).toList(),
+                            exit.payments().stream().map(payment -> payment.id()).toList());
+                }
             }
         }
     }

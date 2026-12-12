@@ -60,9 +60,12 @@ public class Overview extends JPanel implements Scrollable {
     private final JLabel viewTitle = label(t("airportMap.airportLayout"), 16, INK, true),
             gestureHint = label(AIRPORT_HINT, 11, MUTED, false);
     private final JButton resetView = button(t("overview.reset"), false), back = button(t("overview.backToAirport"), false);
+    private final JButton openBlockView = button(t("overview.openBlockLayout"), true);
+    private final JButton closeBlockView = button(t("overview.backToAirport"), false);
     private Level level = Level.AIRPORT;
     private final JComboBox<String> scope = new JComboBox<>(), blocks = new JComboBox<>(), lanes = new JComboBox<>(),
             kinds = new JComboBox<>();
+    private final JComboBox<String> blockZone;
     private final JLabel rate = mono("—", 14, INK), parked = mono("—", 13, INK), inbound = mono("—", 13, INK);
     private final JPanel zoneRows = clear(new GridLayout(0, 1, 0, 2));
     private final List<String> zones;
@@ -77,11 +80,17 @@ public class Overview extends JPanel implements Scrollable {
     private final JButton previous = button(t("overview.previous"), false), next = button(t("overview.next"), false);
     private final JCheckBox active = new JCheckBox(t("overview.activeSpacesOnly"));
     private final SlotMap map = new SlotMap();
+    private final JScrollPane slotScroll = scroll(map);
     private final Deck deck;
     private OverviewData snapshot;
     private String selectedZone;
     private boolean changing, explicitZone, followZone;
     private List<Space> filtered = List.of();
+    private int spacesPerRow;
+    private int physicalRows;
+    private int firstPosition;
+    private List<String> physicalAisles = List.of();
+    private boolean blockFocus;
     private int page;
 
     Overview(ParkingDesk desk, Runnable showSecurity) {
@@ -90,6 +99,24 @@ public class Overview extends JPanel implements Scrollable {
         this.showSecurity = showSecurity;
         var zoneHalls = desk.zoneHalls;
         zones = List.copyOf(zoneHalls.keySet());
+        blockZone = new JComboBox<>(zones.toArray(String[]::new));
+        blockZone.setName("block-zone-filter");
+        blockZone.setToolTipText(t("statisticsPanel.parkingZone"));
+        blockZone.getAccessibleContext().setAccessibleName(t("statisticsPanel.parkingZone"));
+        blockZone.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focused) {
+                return super.getListCellRendererComponent(list, value == null ? "" : value + t("airportMap.zone"),
+                        index, selected, focused);
+            }
+        });
+        blockZone.setVisible(false);
+        blockZone.addActionListener(event -> {
+            if (!changing && blockZone.getSelectedItem() instanceof String zone && !zone.equals(selectedZone)) {
+                selectZone(zone);
+            }
+        });
         airport = new AirportMap(desk.hallCodes, zoneHalls, this::openZone);
         laneMap = new ZoneLaneMap(this::openLane);
         scope.addItem(ALL);
@@ -102,7 +129,15 @@ public class Overview extends JPanel implements Scrollable {
         });
         selectedZone = zones.isEmpty() ? null : zones.get(0);
         setOpaque(false);
-        boardFilters = wrappingRow(mapTitle, blocks, lanes, kinds, active);
+        openBlockView.setName("open-block-layout");
+        openBlockView.setEnabled(false);
+        openBlockView.addActionListener(event -> {
+            if (blocks.getItemCount() > 1) blocks.setSelectedIndex(1);
+        });
+        closeBlockView.setName("block-view-back");
+        closeBlockView.addActionListener(event -> blocks.setSelectedItem(ALL_BLOCKS));
+        closeBlockView.setVisible(false);
+        boardFilters = wrappingRow(mapTitle, blockZone, blocks, lanes, kinds, active, closeBlockView);
         board = createBoard();
         deck = new Deck();
         add(deck, BorderLayout.NORTH);
@@ -218,7 +253,7 @@ public class Overview extends JPanel implements Scrollable {
             b.setFont(BASE.deriveFont(12f));
             actions.add(b);
         }
-        JPanel header = wrappingRow(viewTitle, actions, gestureHint);
+        JPanel header = wrappingRow(viewTitle, openBlockView, actions, gestureHint);
         p.add(header, BorderLayout.NORTH);
         mapPages.add(airport, Level.AIRPORT.name());
         mapPages.add(laneMap, Level.ZONE.name());
@@ -320,7 +355,8 @@ public class Overview extends JPanel implements Scrollable {
         active.setOpaque(false);
         active.setForeground(INK);
         board.add(wrappingRow(boardFilters, summary), BorderLayout.NORTH);
-        board.add(map, BorderLayout.CENTER);
+        slotScroll.setName("slot-scroll");
+        board.add(slotScroll, BorderLayout.CENTER);
         JPanel legend = wrappingRow(java.util.Arrays.stream(Status.values())
                 .map(s -> label("● " + s.label(), 11, COLORS.get(s), false)).toArray(JComponent[]::new));
         JPanel paging = clear(new FlowLayout(FlowLayout.TRAILING, 3, 0));
@@ -352,16 +388,18 @@ public class Overview extends JPanel implements Scrollable {
 
     @Override
     public boolean getScrollableTracksViewportHeight() {
-        return false;
+        return blockFocus;
     }
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(680, deck.getPreferredSize().height + (level == Level.AIRPORT ? boardHeight() + 14 : 0));
+        return blockFocus ? new Dimension(680, board.getPreferredSize().height)
+                : new Dimension(680, deck.getPreferredSize().height + (level == Level.AIRPORT ? boardHeight() + 14 : 0));
     }
 
     private int boardHeight() {
-        return 108 + Math.max(1, (map.shown() + map.columns() - 1) / map.columns()) * 58;
+        return 108 + (spacesPerRow > 0 ? Math.min(730, map.getPreferredSize().height)
+                : Math.max(1, (map.shown() + map.columns() - 1) / map.columns()) * 58);
     }
 
     /**
@@ -377,6 +415,7 @@ public class Overview extends JPanel implements Scrollable {
         if (level == Level.AIRPORT) add(board, BorderLayout.CENTER);
         if (level == Level.LANE) detailHost.add(board, BorderLayout.CENTER);
         boardFilters.setVisible(level == Level.AIRPORT);
+        openBlockView.setVisible(level == Level.AIRPORT);
         gestureHint.setVisible(level != Level.LANE);
         gestureHint.setText(level == Level.ZONE ? t("overview.estimatedFromTheNumberOfInboundVehicles") : AIRPORT_HINT);
         gestureHint.setToolTipText(level == Level.ZONE
@@ -432,7 +471,7 @@ public class Overview extends JPanel implements Scrollable {
         selectedZone = zone;
         explicitZone = true;
         changing = true;
-        blocks.setSelectedItem(ALL_BLOCKS);
+        if (!blockFocus) blocks.setSelectedItem(ALL_BLOCKS);
         lanes.setSelectedItem(ALL_LANES);
         changing = false;
         filterChanged();
@@ -544,7 +583,11 @@ public class Overview extends JPanel implements Scrollable {
         LinkedHashSet<String> blockOptions = new LinkedHashSet<>();
         blockOptions.add(ALL_BLOCKS);
         spaces.forEach(s -> blockOptions.add(desk.block(s.spot().id())));
+        boolean selectFirstBlock = blockFocus && !blockOptions.contains(blocks.getSelectedItem());
+        blockZone.setSelectedItem(selectedZone);
         choices(blocks, List.copyOf(blockOptions));
+        if (selectFirstBlock && blocks.getItemCount() > 1) blocks.setSelectedIndex(1);
+        openBlockView.setEnabled(blocks.getItemCount() > 1);
         String selectedBlock = (String) blocks.getSelectedItem();
         List<Space> boardSpaces = level != Level.AIRPORT || ALL_BLOCKS.equals(selectedBlock)
                 ? spaces : spaces.stream().filter(s -> desk.block(s.spot().id()).equals(selectedBlock)).toList();
@@ -553,6 +596,22 @@ public class Overview extends JPanel implements Scrollable {
         boardSpaces.forEach(s -> laneOptions.add(s.lane()));
         choices(lanes, List.copyOf(laneOptions));
         changing = false;
+        boolean nextBlockFocus = level == Level.AIRPORT && !ALL_BLOCKS.equals(blocks.getSelectedItem());
+        if (blockFocus != nextBlockFocus) {
+            blockFocus = nextBlockFocus;
+            deck.setVisible(!blockFocus);
+            if (blockFocus) {
+                if (getParent() instanceof JViewport viewport) viewport.setViewPosition(new Point());
+                slotScroll.getViewport().setViewPosition(new Point());
+            }
+            closeBlockView.setVisible(blockFocus);
+            blockZone.setVisible(blockFocus);
+            active.setVisible(!blockFocus);
+            slotScroll.setHorizontalScrollBarPolicy(blockFocus ? ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+                    : ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+            slotScroll.setVerticalScrollBarPolicy(blockFocus ? ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER
+                    : ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
+        }
         if (level == Level.LANE && ALL_LANES.equals(lanes.getSelectedItem())) showLevel(Level.ZONE);
         if (level == Level.ZONE)
             laneMap.update(selectedZone, LaneTraffic.summarize(spaces, data.at()));
@@ -562,8 +621,10 @@ public class Overview extends JPanel implements Scrollable {
             case LANE -> selectedZone + t("overview.zone") + lanes.getSelectedItem() + t("overview.aisle");
         });
         back.setText(level == Level.LANE ? t("overview.backToZone") : t("overview.backToAirport"));
-        mapTitle.setText(selectedZone == null ? t("overview.zoneParkingMap") : selectedZone + t("overview.zoneParkingMap2"));
         if (level != Level.ZONE) updateSlots(boardSpaces);
+        mapTitle.setText(blockFocus && spacesPerRow > 0
+                ? t("overview.blockLayoutTitle", selectedBlock, physicalRows, spacesPerRow)
+                : selectedZone == null ? t("overview.spaceList") : t("overview.zoneSpaceList", selectedZone));
         updateAlerts(data);
         updateTraffic(data);
     }
@@ -577,27 +638,38 @@ public class Overview extends JPanel implements Scrollable {
     private void updateSlots(List<Space> spaces) {
         String category = kinds.getSelectedIndex() > 0 ? (String) kinds.getSelectedItem() : null;
         String lane = (String) lanes.getSelectedItem();
-        List<Space> matches = spaces.stream()
-                .filter(space -> ALL_LANES.equals(lane) || space.lane().equals(lane))
+        List<Space> physical = spaces.stream()
+                .filter(space -> ALL_LANES.equals(lane) || space.lane().equals(lane)).toList();
+        boolean physicalView = !ALL_LANES.equals(lane) || !ALL_BLOCKS.equals(blocks.getSelectedItem());
+        spacesPerRow = 0;
+        if (physicalView && !physical.isEmpty()) {
+            var firstLane = physical.getFirst().lane();
+            spacesPerRow = Math.max(1, (int) physical.stream().filter(s -> s.lane().equals(firstLane)).count() / 2);
+            firstPosition = physical.stream().mapToInt(this::blockPosition).min().orElse(1);
+            int last = physical.stream().mapToInt(this::blockPosition).max().orElse(firstPosition);
+            physicalRows = (last - firstPosition) / spacesPerRow + 1;
+            physicalAisles = physical.stream().sorted(Comparator.comparingInt(this::blockPosition))
+                    .map(Space::lane).distinct().toList();
+            page = 0;
+        }
+        List<Space> matches = physical.stream()
                 .filter(space -> category == null || category.equals(OverviewData.category(space.spot()))).toList();
         Load visible = Load.from(matches);
-        List<Space> sorted = new ArrayList<>();
-        for (Space s : matches)
-            if (s.status() != Status.FREE)
-                sorted.add(s);
-        if (!active.isSelected()) {
-            for (Space s : matches)
-                if (s.status() == Status.FREE)
-                    sorted.add(s);
-            if (!ALL_LANES.equals(lane)) sorted.sort(Comparator.comparingLong(s -> s.spot().id()));
-        }
-        filtered = sorted;
+        Comparator<Space> order = spacesPerRow > 0 ? Comparator.comparingInt(this::blockPosition)
+                : Comparator.comparing(s -> s.status() == Status.FREE);
+        filtered = matches.stream().filter(space -> !active.isSelected() || space.status() != Status.FREE)
+                .sorted(order).toList();
+        map.revalidate();
         summary.setText(level == Level.LANE
                 ? t("overview.free") + number(visible.free) + t("overview.reserved") + number(visible.reserved)
                 + t("overview.occupied") + number(visible.used) + t("overview.disabled") + number(visible.disabled)
                 : t("overview.occupied2") + number(visible.used) + t("overview.total") + number(visible.capacity())
                 + t("overview.disabled") + number(visible.disabled) + "   " + AirportMap.rate(visible.ratio()));
         drawPage();
+    }
+
+    private int blockPosition(Space space) {
+        return desk.service.parkingLayout().positionOf(space.spot().id()).blockPosition();
     }
 
     /**
@@ -849,15 +921,18 @@ public class Overview extends JPanel implements Scrollable {
                 .append(t("overview.servedHalls")).append(String.join(t("format.listSeparator"), desk.zoneHalls.get(space.zone()))).append("\n");
         appendSession(detail, t("overview.reservedVehicle"), space.assigned(), snapshot.at());
         appendSession(detail, t("overview.parkedVehicles"), space.actual(), snapshot.at());
-        JTextArea text = new JTextArea(detail.toString());
+        JTextArea text = new JTextArea(detail.toString(), 10, 45);
         text.setFont(BASE);
         text.setEditable(false);
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setCaretPosition(0);
         text.setOpaque(false);
         text.setBorder(BorderFactory.createEmptyBorder(12, 8, 12, 8));
         String action = space.disabled() ? t("overview.enableSpace") : t("overview.disableSpace");
         boolean manual = desk.allowsManualActions();
         Object[] options = manual ? new Object[]{action, t("overview.close")} : new Object[]{t("overview.close")};
-        int selected = JOptionPane.showOptionDialog(this, text, t("overview.spaceDetails") + spot.code(),
+        int selected = JOptionPane.showOptionDialog(this, scroll(text), t("overview.spaceDetails") + spot.code(),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
         if (manual && desk.allowsManualActions() && selected == 0) {
             try {
@@ -880,6 +955,12 @@ public class Overview extends JPanel implements Scrollable {
         detail.append(t("overview.user")).append(UiText.value("user", session.userType()));
         if (session.request().destinationHallCode() != null)
             detail.append(t("overview.destinationHall")).append(session.request().destinationHallCode());
+        if (session.request().departingFlightNumber() != null)
+            detail.append("\n").append(t("overview.departingFlight", session.request().departingFlightNumber()));
+        if (session.request().arrivingFlightNumber() != null)
+            detail.append("\n").append(t("overview.arrivingFlight", session.request().arrivingFlightNumber()));
+        if (session.credential() != null)
+            detail.append("\n").append(t("overview.credential", session.credential()));
         detail.append(t("overview.declaredStay")).append(session.request().intendedStay().toMinutes()).append(t("overview.min"));
         if (!session.occupancies().isEmpty()) {
             Instant through = session.exitedAt() == null ? at : session.exitedAt();
@@ -902,7 +983,8 @@ public class Overview extends JPanel implements Scrollable {
      * Draws the current page of spaces, lanes, and focus. Mouse and keyboard input open the selected parking
      * record.
      */
-    public class SlotMap extends JPanel {
+    public class SlotMap extends JPanel implements Scrollable {
+        private static final int ROW_HEIGHT = 54, AISLE_HEIGHT = 20;
         private int focus, lastSize;
 
         SlotMap() {
@@ -949,7 +1031,9 @@ public class Overview extends JPanel implements Scrollable {
                         default -> 0;
                     };
                     if (delta != 0) {
-                        focus = Math.max(0, Math.min(shown() - 1, focus + delta));
+                        focus = spacesPerRow == 0 ? Math.max(0, Math.min(shown() - 1, focus + delta))
+                                : nextPhysicalIndex(delta);
+                        scrollRectToVisible(cellBounds(focus));
                         e.consume();
                     }
                     Space target = focused();
@@ -969,12 +1053,56 @@ public class Overview extends JPanel implements Scrollable {
             return filtered.get(page * pageSize() + focus);
         }
 
+        private int nextPhysicalIndex(int delta) {
+            int position = blockPosition(focused()) - firstPosition;
+            int column = position % spacesPerRow;
+            if ((delta == -1 && column == 0) || (delta == 1 && column == spacesPerRow - 1)) return focus;
+            int target = firstPosition + position + delta;
+            for (int i = 0; i < shown(); i++) {
+                if (blockPosition(filtered.get(i)) == target) return i;
+            }
+            return focus;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            if (spacesPerRow == 0) return new Dimension(0, Math.max(58, (shown() + columns() - 1) / columns() * 58));
+            int availableWidth = slotScroll.getViewport().getWidth();
+            return new Dimension(blockFocus && availableWidth > 0 ? availableWidth : spacesPerRow * ROW_HEIGHT * 2,
+                    rowTop(physicalRows));
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle bounds, int axis, int direction) { return 24; }
+        @Override public int getScrollableBlockIncrement(Rectangle bounds, int axis, int direction) {
+            return Math.max(24, (axis == SwingConstants.HORIZONTAL ? bounds.width : bounds.height) - 24);
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return blockFocus || spacesPerRow == 0; }
+
+        private int rowTop(int row) {
+            return row * cellHeight() + ((row + 1) / 2) * aisleHeight();
+        }
+
+        private int cellHeight() {
+            int available = slotScroll.getViewport().getHeight();
+            if (!blockFocus || available <= 0) return ROW_HEIGHT;
+            return Math.min(ROW_HEIGHT, Math.max(1,
+                    (available - aisleHeight() * (physicalRows / 2)) / physicalRows));
+        }
+
+        private int aisleHeight() {
+            return blockFocus ? 12 : AISLE_HEIGHT;
+        }
+
         private int columns() {
+            if (spacesPerRow > 0) return spacesPerRow;
             int w = getWidth() > 0 ? getWidth() : Overview.this.getWidth();
             return w >= 1150 ? 8 : w >= 930 ? 6 : w >= 630 ? 5 : 3;
         }
 
         private int pageSize() {
+            if (spacesPerRow > 0) return Math.max(1, spacesPerRow * physicalRows);
             int rows = level == Level.LANE && getHeight() > 0 ? Math.max(1, (getHeight() + 14) / 72) : 3;
             return columns() * rows;
         }
@@ -984,6 +1112,13 @@ public class Overview extends JPanel implements Scrollable {
         }
 
         private Rectangle cellBounds(int index) {
+            if (spacesPerRow > 0) {
+                int position = blockPosition(filtered.get(index)) - firstPosition;
+                int width = getWidth() / spacesPerRow;
+                int row = position / spacesPerRow;
+                return new Rectangle(position % spacesPerRow * width, rowTop(row),
+                        width - 4, cellHeight() - 3);
+            }
             int cols = columns(), rows = Math.max(1, (shown() + cols - 1) / cols), row = index / cols,
                     col = index % cols;
             int h = Math.max(1, (getHeight() - 14 * (rows - 1)) / rows), l = col * getWidth() / cols;
@@ -1013,12 +1148,25 @@ public class Overview extends JPanel implements Scrollable {
                 g.drawString(empty, Math.max(3, (getWidth() - g.getFontMetrics().stringWidth(empty)) / 2),
                         Math.max(18, getHeight() / 2));
             }
+            if (spacesPerRow > 0) {
+                for (int row = 1; row < physicalRows; row += 2) {
+                    int y = rowTop(row) - aisleHeight();
+                    g.setColor(FIELD);
+                    g.fillRect(0, y, getWidth(), aisleHeight() - 2);
+                    g.setColor(MUTED);
+                    g.setFont(BASE.deriveFont(9f));
+                    int aisle = row / 2;
+                    String road = aisle < physicalAisles.size() ? t("overview.aisleLabel", physicalAisles.get(aisle))
+                            : t("overview.drivingLane");
+                    g.drawString(road, 8, y + 10);
+                }
+            }
             for (int i = 0; i < shown(); i++) {
                 Space s = filtered.get(page * pageSize() + i);
                 Status status = s.status();
                 Color accent = COLORS.get(status);
                 Rectangle r = cellBounds(i);
-                if (i > 0 && i % columns() == 0) {
+                if (spacesPerRow == 0 && i > 0 && i % columns() == 0) {
                     int y = r.y - 7;
                     g.setColor(LINE);
                     int middle = getWidth() / 2;
@@ -1034,6 +1182,10 @@ public class Overview extends JPanel implements Scrollable {
                 g.fillRoundRect(r.x, r.y, r.width - 1, r.height - 1, 4, 4);
                 g.setColor(isFocusOwner() && focus == i ? TEAL : accent.darker().darker());
                 g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, 4, 4);
+                if (spacesPerRow > 0) {
+                    paintPhysicalSpace(g, s, accent, r);
+                    continue;
+                }
                 int x = r.x + 8, y = r.y + r.height / 2 - 3;
                 g.setColor(accent);
                 int iconY = y - 9;
@@ -1057,6 +1209,27 @@ public class Overview extends JPanel implements Scrollable {
                 }
             }
             g.dispose();
+        }
+
+        private void paintPhysicalSpace(Graphics2D g, Space space, Color accent, Rectangle bounds) {
+            String code = space.spot().code();
+            String status = space.status().label();
+            int left = bounds.x + 5;
+            int width = bounds.width - 10;
+            boolean compact = bounds.height < 23;
+            g.setColor(space.status() == Status.RESERVED && System.currentTimeMillis() / 1100 % 2 != 0
+                    ? accent.darker() : accent);
+            g.fillRect(bounds.x + 1, bounds.y + 2, 2, Math.max(1, bounds.height - 4));
+            g.setColor(INK);
+            fitFont(g, MONO.deriveFont(Font.BOLD, compact ? 10f : 12f), code, width);
+            var metrics = g.getFontMetrics();
+            int baseline = bounds.y + (bounds.height + metrics.getAscent() - metrics.getDescent()) / 2;
+            g.drawString(code, left, compact ? baseline : baseline - 6);
+            if (!compact) {
+                g.setColor(accent);
+                fitFont(g, BASE.deriveFont(10f), status, width);
+                g.drawString(status, left, baseline + 7);
+            }
         }
     }
 }

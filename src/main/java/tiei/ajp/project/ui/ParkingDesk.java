@@ -10,19 +10,18 @@ package tiei.ajp.project.ui;
 import static tiei.ajp.project.ui.UiText.t;
 
 import tiei.ajp.project.model.ParkingAisle;
+import tiei.ajp.project.application.ParkingReportingService;
+import tiei.ajp.project.application.TrafficRunService;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.repository.ParkingDatabase;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.simulation.ParkingSimulation;
 import tiei.ajp.project.simulation.SimulationClock;
-import tiei.ajp.project.simulation.TrafficSimulation;
 import tiei.ajp.project.simulation.TrafficSettings;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -37,25 +36,21 @@ import java.util.stream.Collectors;
  */
 public class ParkingDesk {
     final ParkingService service;
+    final ParkingReportingService reports;
+    final TrafficRunService trafficRuns;
     final List<ParkingSpace> spaces;
     final List<String> hallCodes;
     final Map<String, List<String>> zoneHalls;
     private final ParkingLayout layout;
     private final Map<Long, ParkingSpace> spacesById;
     private final Map<Long, ParkingAisle> aislesById;
-    final SimulationClock simulationClock;
     final ParkingSimulation devices;
     final TrafficRunPanel.RunState trafficState = new TrafficRunPanel.RunState();
-    private volatile Clock consoleClock = Clock.systemUTC();
-    private volatile TrafficSimulation runningTraffic;
-    private volatile boolean startingTraffic;
-    private volatile boolean simulationTime;
-    private volatile ParkingDatabase.Run savedRun;
-    private volatile boolean recoveryRequired;
     private Instant initialReportTime;
 
     ParkingDesk(ParkingService service, int timeScale) {
         this.service = Objects.requireNonNull(service);
+        reports = new ParkingReportingService(service);
         layout = service.parkingLayout();
         spaces = layout.spaces();
         hallCodes = layout.hallCodes();
@@ -65,8 +60,9 @@ public class ParkingDesk {
         spacesById = spaces.stream().collect(Collectors.toUnmodifiableMap(ParkingSpace::id, Function.identity()));
         aislesById = layout.aisles().stream()
                 .collect(Collectors.toUnmodifiableMap(ParkingAisle::id, Function.identity()));
-        simulationClock = new SimulationClock(Instant.now(), timeScale);
+        var simulationClock = new SimulationClock(Instant.now(), timeScale);
         devices = new ParkingSimulation(layout, service, simulationClock);
+        trafficRuns = new TrafficRunService(service, simulationClock, devices);
     }
 
     /**
@@ -82,17 +78,12 @@ public class ParkingDesk {
             database = ParkingDatabase.open();
             var resumed = database.resume();
             var desk = new ParkingDesk(new ParkingService(database), settings.timeScale());
-            var previous = database.latestHistoryTime();
-            desk.initialReportTime = previous == null ? database.firstFlightDay() : previous;
+            desk.initialReportTime = database.firstFlightDay();
             if (resumed != null) {
                 var states = database.restoreSpaces();
                 desk.service.restoreDatabaseState(states);
                 desk.devices.restore(states);
-                desk.consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), resumed.at()));
-                if ("Automatic traffic".equals(resumed.name())) {
-                    desk.savedRun = resumed;
-                    desk.service.resumeAutomaticRun();
-                }
+                desk.trafficRuns.restore(resumed);
             }
             return desk;
         } catch (IOException error) {
@@ -126,12 +117,7 @@ public class ParkingDesk {
     }
 
     Instant now() {
-        var traffic = runningTraffic;
-        return traffic == null ? consoleClock.instant() : traffic.playbackTime();
-    }
-
-    Instant nextTrafficStart() {
-        return service.database() == null ? now() : service.database().firstFlightDay();
+        return trafficRuns.now();
     }
 
     Instant initialReportTime() {
@@ -139,11 +125,7 @@ public class ParkingDesk {
     }
 
     ParkingDatabase.Run savedRun() {
-        return savedRun;
-    }
-
-    void clearSavedRun() {
-        savedRun = null;
+        return trafficRuns.savedRun();
     }
 
     void close() {
@@ -153,46 +135,19 @@ public class ParkingDesk {
     }
 
     boolean isTrafficRunning() {
-        return startingTraffic || runningTraffic != null;
+        return trafficRuns.running();
     }
 
     boolean allowsManualActions() {
-        return !recoveryRequired && !isTrafficRunning() && savedRun == null;
+        return !recoveryRequired() && !isTrafficRunning() && savedRun() == null;
     }
 
     boolean recoveryRequired() {
-        return recoveryRequired;
-    }
-
-    void requireRecovery() {
-        recoveryRequired = true;
-    }
-
-    void prepareTrafficStart() {
-        startingTraffic = true;
+        return trafficRuns.recoveryRequired();
     }
 
     boolean usesSimulationTime() {
-        return simulationTime;
-    }
-
-    void startTraffic(TrafficSimulation traffic) {
-        simulationTime = true;
-        runningTraffic = traffic;
-        startingTraffic = false;
-    }
-
-    void finishTraffic() {
-        if (runningTraffic != null) {
-            Instant lastEvent = runningTraffic.currentTime();
-            consoleClock = Clock.offset(Clock.systemUTC(), Duration.between(Instant.now(), lastEvent));
-        }
-        runningTraffic = null;
-        startingTraffic = false;
-    }
-
-    void prepareTrafficClock(TrafficSettings settings) {
-        simulationClock.setTimeScale(settings.timeScale());
+        return trafficRuns.usesSimulationTime();
     }
 
     void setSpaceEnabled(long spaceId, boolean enabled) {

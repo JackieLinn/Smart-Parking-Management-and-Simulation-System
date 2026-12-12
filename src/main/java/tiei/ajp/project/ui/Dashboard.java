@@ -31,7 +31,8 @@ import static tiei.ajp.project.ui.ConsoleStyle.*;
  * service.
  */
 public class Dashboard extends JFrame {
-    private static final String[] PAGE_KEYS = {"dashboard.smartParkingSimulation", "dashboard.security", "dashboard.history", "dashboard.simulation"};
+    private static final String[] PAGE_KEYS = {"dashboard.smartParkingSimulation", "dashboard.security",
+            "dashboard.history", "dashboard.simulation", "finance.title"};
     final ParkingDesk desk;
     private final CardLayout pages = new CardLayout();
     private final JPanel workspace = clear(pages);
@@ -39,7 +40,7 @@ public class Dashboard extends JFrame {
     private final JLabel title = label(t("dashboard.smartParkingSimulation"), 26, INK, true);
     private final JLabel clock = mono("—", 16, INK);
     private final JLabel clockCaption = label(t("dashboard.beijingTime"), 11, MUTED, false);
-    private final JLabel runMode = label(t("dashboard.manualSimulationMysql"), 12, MUTED, false);
+    private final JLabel runMode = label(t("dashboard.standbyMysql"), 12, MUTED, false);
     private final JLabel status = label("", 12, MUTED, false);
     private boolean compact;
     private int pending = -1;
@@ -47,6 +48,7 @@ public class Dashboard extends JFrame {
     private final SecurityPanel security;
     private final StatisticsPanel statistics;
     private final SimulationPanel simulation;
+    private final FinancePanel finance;
     private final Timer refreshTimer;
     private final Timer themeTimer;
     private int page;
@@ -81,6 +83,7 @@ public class Dashboard extends JFrame {
         security = new SecurityPanel(this);
         statistics = new StatisticsPanel(this);
         simulation = new SimulationPanel(this);
+        finance = new FinancePanel(this);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(BG);
@@ -92,6 +95,7 @@ public class Dashboard extends JFrame {
         workspace.add(security, PAGE_KEYS[1]);
         workspace.add(statistics, PAGE_KEYS[2]);
         workspace.add(simulation, PAGE_KEYS[3]);
+        workspace.add(finance, PAGE_KEYS[4]);
         root.add(workspace);
         status.setBorder(new EmptyBorder(5, 24, 7, 24));
         status.setVisible(false);
@@ -123,6 +127,7 @@ public class Dashboard extends JFrame {
                 closed = true;
                 if (refreshWorker != null) refreshWorker.cancel(false);
                 statistics.close();
+                finance.close();
                 if (!replacing) simulation.close();
             }
         });
@@ -257,11 +262,13 @@ public class Dashboard extends JFrame {
             ConsolePreferences.theme(theme);
             rebuildAppearance();
         });
-        wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.manualSimulationMysql"));
+        wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.standbyMysql"));
         settings.add(runMode);
         settings.add(languageOptions);
         settings.add(themeOptions);
-        strip.add(wrappingRow(links[0], links[1], links[2], links[3], settings), BorderLayout.CENTER);
+        JComponent[] navigation = java.util.Arrays.copyOf(links, links.length + 1, JComponent[].class);
+        navigation[links.length] = settings;
+        strip.add(wrappingRow(navigation), BorderLayout.CENTER);
         return strip;
     }
 
@@ -321,6 +328,7 @@ public class Dashboard extends JFrame {
         }
         pages.show(workspace, PAGE_KEYS[index]);
         if (index == 2) statistics.load();
+        if (index == 4) finance.load();
         refresh();
     }
 
@@ -331,7 +339,7 @@ public class Dashboard extends JFrame {
         if (closed) return;
         clockCaption.setText(desk.usesSimulationTime() ? t("dashboard.simulationTime") : t("dashboard.beijingTime"));
         clock.setText(UiText.time(desk.now()));
-        wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.manualSimulationMysql"));
+        wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.standbyMysql"));
         if (page == 3) simulation.refreshClock();
         if (refreshWorker != null) return;
         int requestedPage = page;

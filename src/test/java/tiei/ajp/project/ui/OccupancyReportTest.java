@@ -8,6 +8,7 @@
 package tiei.ajp.project.ui;
 
 import java.time.LocalDate;
+import tiei.ajp.project.application.OccupancyReport;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,15 +28,45 @@ public class OccupancyReportTest {
         desk.service.confirmSpaceDeparture(id, midnight.plusSeconds(3300));
         desk.service.confirmExitArrival(id, midnight.plusSeconds(3480));
 
-        var before = OccupancyReport.calculate(desk, day.minusDays(1), day, "B");
+        var before = report(desk, day.minusDays(1), "B");
         assertEquals(1L, before.parkingStarts().get("B"));
-        assertEquals(50, before.hourlyOccupancy().get(23), 0.00001);
+        assertEquals(50, before.occupancy().get(23), 0.00001);
         assertEquals(5, before.averageInMinutes());
-        var result = OccupancyReport.calculate(desk, day, day.plusDays(1), "");
+        var result = report(desk, day, "");
         assertEquals(1L, result.parkingStarts().get("A"));
         assertEquals(0L, result.parkingStarts().get("B"));
-        assertEquals(37.5, result.hourlyOccupancy().get(0), 0.00001);
+        assertEquals(37.5, result.occupancy().get(0), 0.00001);
         assertEquals(3, result.averageOutMinutes());
         assertTrue(Double.isNaN(result.averageInMinutes()));
+    }
+
+    @Test
+    void measuresConsecutiveMinuteAndDayBuckets() {
+        var desk = ParkingDeskTest.smallLayout(1, 1);
+        var day = LocalDate.of(2024, 1, 1);
+        var at = day.atStartOfDay(UiText.ZONE).toInstant();
+        long id = desk.service.reserveSpace("INTERVAL", at);
+        desk.service.confirmEntry(id, at);
+        desk.service.confirmParking(id, 1, at.plusSeconds(30));
+        desk.service.confirmSpaceDeparture(id, at.plusSeconds(90));
+
+        var readings = desk.reports.parking(null, at.plusSeconds(604_800));
+        var hour = ReportPeriod.HOUR.window(day, 0, at, readings.through());
+        var hourly = desk.reports.occupancy(hour.interval(), "A", readings);
+        assertEquals(60, hour.count());
+        assertEquals(50, hourly.occupancy().get(0), 0.00001);
+        assertEquals(50, hourly.occupancy().get(1), 0.00001);
+        assertEquals(0, hourly.occupancy().get(2), 0.00001);
+
+        var week = ReportPeriod.WEEK.window(day.plusDays(4), 0, at, readings.through());
+        var weekly = desk.reports.occupancy(week.interval(), "A", readings);
+        assertEquals(7, week.count());
+        assertEquals(100d / 1440, weekly.occupancy().get(0), 0.00001);
+        assertEquals(0, weekly.occupancy().get(1), 0.00001);
+    }
+
+    private static OccupancyReport report(ParkingDesk desk, LocalDate day, String zone) {
+        var window = ReportPeriod.DAY.window(day, 0, desk.now(), desk.now());
+        return desk.reports.occupancy(window.interval(), zone, desk.reports.parking(null, desk.now()));
     }
 }
