@@ -9,8 +9,11 @@ package tiei.ajp.project.ui;
 
 import static tiei.ajp.project.ui.UiText.t;
 
+import tiei.ajp.project.model.PatrolAlert;
 import tiei.ajp.project.model.PatrolMessage;
+import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SecurityIncident;
+import tiei.ajp.project.service.ParkingService.AccessibleSpaceCheck;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
@@ -18,18 +21,24 @@ import java.awt.*;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
+import java.time.Instant;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
 /**
- * Shows the shared alert queue. Wrong-parking rows also expose patrol and review actions.
+ * Shows the shared alert queue and the patrol actions available for the selected alert.
  */
 public class SecurityPanel extends JPanel {
     private List<ConsoleAlerts.Row> alerts = List.of();
+    private List<AccessibleSpaceCheck> accessibleChecks = List.of();
+    private long runId;
     private final Dashboard owner;
     private final Incidents model = new Incidents();
     private final JTable table = new JTable(model);
-    private final JComboBox<String> filter = new JComboBox<>(new String[]{t("securityPanel.pending"), t("securityPanel.processed"), t("securityPanel.allAlerts")});
+    private final JComboBox<String> filter = new JComboBox<>(new String[]{t("securityPanel.pending"),
+            t("securityPanel.processed"), t("securityPanel.allAlerts"), t("securityPanel.patrolQueue")});
     private final JLabel count = label("", 13, TEAL, true);
     private final JLabel empty = label(t("securityPanel.noAlertsInThisQueue"), 13, MUTED, false);
     private final JLabel title = label(t("securityPanel.incidentDetails"), 19, INK, true);
@@ -41,9 +50,12 @@ public class SecurityPanel extends JPanel {
     private final JButton review = button(t("securityPanel.requestOccupancyReview"), false);
     private final JButton uphold = button(t("securityPanel.confirmViolation"), true);
     private final JButton dismiss = button(t("securityPanel.waiveFine"), false);
+    private final JButton followUp = button(t("securityPanel.submitFollowUp"), true);
+    private final JButton checkAccessible = button(t("securityPanel.checkAccessible"), false);
     private final Map<Long, String> drafts = new HashMap<>();
     private SecurityIncident selected;
     private boolean rebinding;
+    private boolean submittingPatrolAction;
 
     SecurityPanel(Dashboard owner) {
         super(new BorderLayout());
@@ -64,6 +76,8 @@ public class SecurityPanel extends JPanel {
         });
         uphold.addActionListener(e -> resolve(true));
         dismiss.addActionListener(e -> resolve(false));
+        followUp.addActionListener(e -> reportFollowUp());
+        checkAccessible.addActionListener(e -> checkAccessibleSpaces());
         refresh();
     }
 
@@ -84,7 +98,10 @@ public class SecurityPanel extends JPanel {
         table.setPreferredScrollableViewportSize(new Dimension(390, 245));
         panel.add(scroll(table));
         empty.setHorizontalAlignment(SwingConstants.CENTER);
-        panel.add(empty, BorderLayout.SOUTH);
+        JPanel actions = clear(new BorderLayout());
+        actions.add(empty, BorderLayout.NORTH);
+        actions.add(wrappingRow(checkAccessible), BorderLayout.SOUTH);
+        panel.add(actions, BorderLayout.SOUTH);
         return panel;
     }
 
@@ -120,13 +137,21 @@ public class SecurityPanel extends JPanel {
         JPanel reviews = wrappingRow(review, uphold, dismiss);
         c.gridy++;
         controls.add(reviews, c);
-        panel.add(controls, BorderLayout.SOUTH);
+        JPanel actions = clear(new BorderLayout());
+        actions.add(controls, BorderLayout.CENTER);
+        actions.add(wrappingRow(followUp), BorderLayout.SOUTH);
+        panel.add(actions, BorderLayout.SOUTH);
         return panel;
     }
 
     void refresh() {
         int mode = filter.getSelectedIndex();
-        List<ConsoleAlerts.Row> visible = alerts.stream().filter(alert -> mode == 2 || alert.active() == (mode == 0)).toList();
+        List<ConsoleAlerts.Row> visible = alerts.stream().filter(alert -> switch (mode) {
+            case 0 -> alert.active();
+            case 1 -> !alert.active();
+            case 3 -> alert.patrol() != null && alert.patrol().report() == null;
+            default -> true;
+        }).toList();
         var previous = selectedRow();
         rebinding = true;
         try {
@@ -161,8 +186,10 @@ public class SecurityPanel extends JPanel {
         else filter.setSelectedIndex(0);
     }
 
-    void updateSnapshot(ConsoleAlerts snapshot) {
+    void updateSnapshot(ConsoleAlerts snapshot, long runId, List<AccessibleSpaceCheck> accessibleChecks) {
         alerts = snapshot.rows();
+        this.runId = runId;
+        this.accessibleChecks = accessibleChecks;
     }
 
     private ConsoleAlerts.Row selectedRow() {
@@ -181,6 +208,11 @@ public class SecurityPanel extends JPanel {
         selected = next;
         var incident = selected;
         controls.setVisible(incident != null);
+        var patrol = alert == null ? null : alert.patrol();
+        boolean canReport = owner.desk.trafficRuns.allowsPatrolActions() && !submittingPatrolAction;
+        followUp.setVisible(patrol != null && patrol.report() == null);
+        followUp.setEnabled(canReport && !owner.desk.service.patrolOfficers().isEmpty());
+        checkAccessible.setEnabled(canReport && !owner.desk.service.patrolOfficers().isEmpty());
         boolean manual = owner.desk.allowsManualActions();
         boolean inReview = incident != null && incident.status() == SecurityIncident.Status.REVIEW_REQUIRED;
         boolean onDuty = manual && incident != null && incident.isOpen() && incident.assignment() != null
@@ -231,7 +263,7 @@ public class SecurityPanel extends JPanel {
         return result.toString();
     }
 
-    private static String alertDetails(ConsoleAlerts.Row alert) {
+    private String alertDetails(ConsoleAlerts.Row alert) {
         StringBuilder details = new StringBuilder(t("securityPanel.alertLocation", alert.location()));
         details.append(t("securityPanel.detectedAt")).append(UiText.time(alert.detectedAt()));
         if (alert.plate() != null) details.append("\n").append(t("securityPanel.plate")).append(alert.plate());
@@ -245,7 +277,102 @@ public class SecurityPanel extends JPanel {
         if (alert.resolvedAt() != null) {
             details.append("\n").append(t("securityPanel.alertResolvedAt", UiText.time(alert.resolvedAt())));
         }
+        if (alert.patrol() != null) appendPatrolDetails(details, alert.patrol());
         return details.toString();
+    }
+
+    private void appendPatrolDetails(StringBuilder details, PatrolAlert alert) {
+        details.append("\n\n").append(t("securityPanel.patrolNotifiedAt", UiText.time(alert.key().notifiedAt())));
+        details.append("\n").append(t("securityPanel.patrolTask." + alert.key().type().name()));
+        var followUp = alert.report();
+        if (followUp == null) {
+            details.append("\n").append(t("securityPanel.awaitingPatrolReport"));
+            return;
+        }
+        String officer = owner.desk.service.patrolOfficers().stream().filter(item -> item.id() == followUp.officerId())
+                .findFirst().map(SecurityPanel::officerLabel).orElse("#" + followUp.officerId());
+        details.append("\n").append(t("securityPanel.patrolReportedAt", officer, UiText.time(followUp.reportedAt())));
+        if (!followUp.notes().isBlank()) details.append("\n").append(followUp.notes());
+    }
+
+    private void reportFollowUp() {
+        var row = selectedRow();
+        if (row == null || row.patrol() == null || row.patrol().report() != null) return;
+        long selectedRun = runId;
+        var key = row.patrol().key();
+        var officers = owner.desk.service.patrolOfficers();
+        var officer = officerPicker(officers);
+        var notes = new JTextArea(4, 28);
+        notes.setLineWrap(true);
+        notes.setWrapStyleWord(true);
+        Object[] form = {t("securityPanel.patrolTask." + key.type().name()), t("securityPanel.reportingOfficer"),
+                officer, t("securityPanel.patrolNotesOptional"), new JScrollPane(notes)};
+        if (JOptionPane.showConfirmDialog(this, form, t("securityPanel.submitFollowUp"),
+                JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+            long officerId = officers.get(officer.getSelectedIndex()).id();
+            String text = notes.getText();
+            runPatrolAction(selectedRun, at -> owner.desk.service.reportPatrolFollowUp(key, officerId, text, at),
+                    t("securityPanel.patrolReportSubmitted"));
+        }
+    }
+
+    private void checkAccessibleSpaces() {
+        long selectedRun = runId;
+        var checks = accessibleChecks;
+        if (checks.isEmpty()) {
+            JOptionPane.showMessageDialog(this, t("securityPanel.noOccupiedAccessibleSpaces"), t("securityPanel.checkAccessible"),
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        var entries = checks.stream().map(check -> t("securityPanel.accessibleOccupancy", owner.desk.space(check.spaceId()).code(),
+                check.plate(), t(check.hasPermit() ? "securityPanel.validPermit"
+                        : check.penalty() == null ? "securityPanel.permitMissing" : "securityPanel.violationRecorded"))).toArray(String[]::new);
+        var visits = new JComboBox<>(entries);
+        var officers = owner.desk.service.patrolOfficers();
+        var officer = officerPicker(officers);
+        var confirm = button(t("securityPanel.confirmAccessibleViolation"), true);
+        var cancel = button(t("securityPanel.cancelCheck"), false);
+        var pane = new JOptionPane(new Object[]{t("securityPanel.checkCurrentOccupancy"), visits,
+                t("securityPanel.reportingOfficer"), officer}, JOptionPane.QUESTION_MESSAGE,
+                JOptionPane.OK_CANCEL_OPTION, null, new Object[]{confirm, cancel}, cancel);
+        confirm.addActionListener(e -> pane.setValue(confirm));
+        cancel.addActionListener(e -> pane.setValue(cancel));
+        confirm.setEnabled(canConfirm(checks.getFirst()));
+        visits.addActionListener(e -> confirm.setEnabled(canConfirm(checks.get(visits.getSelectedIndex()))));
+        var dialog = pane.createDialog(this, t("securityPanel.checkAccessible"));
+        dialog.setVisible(true);
+        dialog.dispose();
+        if (confirm.equals(pane.getValue())) {
+            var check = checks.get(visits.getSelectedIndex());
+            long officerId = officers.get(officer.getSelectedIndex()).id();
+            runPatrolAction(selectedRun, at -> owner.desk.service.verifyAccessibleSpace(check, officerId, at),
+                    t("securityPanel.accessibleViolationSubmitted"));
+        }
+    }
+
+    private static boolean canConfirm(AccessibleSpaceCheck check) {
+        return !check.hasPermit() && check.penalty() == null;
+    }
+
+    private static JComboBox<String> officerPicker(List<PatrolOfficer> officers) {
+        return new JComboBox<>(officers.stream().map(SecurityPanel::officerLabel).toArray(String[]::new));
+    }
+
+    private static String officerLabel(PatrolOfficer officer) {
+        return t("securityPanel.officerChoice", officer.code(), officer.name());
+    }
+
+    private void runPatrolAction(long selectedRun, Consumer<Instant> action, String confirmation) {
+        submittingPatrolAction = true;
+        updateInspector();
+        owner.desk.trafficRuns.submitPatrolAction(selectedRun, action).whenComplete((ignored, error) ->
+                SwingUtilities.invokeLater(() -> {
+                    submittingPatrolAction = false;
+                    updateInspector();
+                    Throwable cause = error instanceof CompletionException ? error.getCause() : error;
+                    owner.note(cause == null ? confirmation : t("securityPanel.couldNotProcess") + UiText.error(cause), cause != null);
+                    owner.refresh();
+                }));
     }
 
     private void submitPatrol(PatrolMessage.Type type) {

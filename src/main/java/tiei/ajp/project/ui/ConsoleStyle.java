@@ -261,6 +261,16 @@ public class ConsoleStyle {
     }
 
     static JPanel wrappingRow(JComponent... components) {
+        return wrappingRow(components, null);
+    }
+
+    static JPanel wrappingRowWithTrailing(JComponent trailing, JComponent... leading) {
+        var components = java.util.Arrays.copyOf(leading, leading.length + 1, JComponent[].class);
+        components[leading.length] = trailing;
+        return wrappingRow(components, trailing);
+    }
+
+    private static JPanel wrappingRow(JComponent[] components, JComponent trailing) {
         JPanel panel = new JPanel(null) {
             @Override
             public Dimension getPreferredSize() {
@@ -290,7 +300,10 @@ public class ConsoleStyle {
                         rowHeight = 0;
                         nextX = 0;
                     }
-                    if (position) component.setBounds(nextX, rowTop, itemWidth, size.height);
+                    if (position) {
+                        int x = component == trailing ? width - itemWidth : nextX;
+                        component.setBounds(Math.max(0, x), rowTop, itemWidth, size.height);
+                    }
                     rowHeight = Math.max(rowHeight, size.height);
                     columnsWidth = Math.max(columnsWidth, nextX + itemWidth);
                     nextX += itemWidth + 8;

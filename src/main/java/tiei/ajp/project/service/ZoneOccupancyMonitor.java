@@ -109,7 +109,7 @@ public class ZoneOccupancyMonitor {
         Integer index = activeAlerts.get(zoneCode);
         if (active && index == null) {
             activeAlerts.put(zoneCode, history.size());
-            history.add(new ZoneOccupancyAlert(zoneCode, zone.occupiedSpaces(), zone.capacity(), at, null));
+            history.add(new ZoneOccupancyAlert(zoneCode, zone.occupiedSpaces(), zone.capacity(), at, null, history.size()));
             if (saveAlert != null) saveAlert.accept(history.getLast(), threshold);
         } else if (!active && index != null) {
             history.set(index, history.get(index).resolve(at));

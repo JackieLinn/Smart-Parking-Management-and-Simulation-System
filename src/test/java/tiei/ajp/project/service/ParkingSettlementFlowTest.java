@@ -35,6 +35,7 @@ import java.time.YearMonth;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -156,7 +157,11 @@ public class ParkingSettlementFlowTest {
                 session.id(), accessible, 999, observedAt));
         assertThrows(IllegalArgumentException.class, () -> parking.confirmAccessibleSpaceViolation(
                 session.id(), session.spaceId(), OFFICER_ID, observedAt));
-        var fine = parking.confirmAccessibleSpaceViolation(session.id(), accessible, OFFICER_ID, observedAt);
+        var check = parking.accessibleSpaceChecks().getFirst();
+        assertEquals(accessible, check.spaceId());
+        assertFalse(check.hasPermit());
+        parking.verifyAccessibleSpace(check, OFFICER_ID, observedAt);
+        var fine = parking.accessibleSpaceChecks().getFirst().penalty();
         assertSame(fine, parking.confirmAccessibleSpaceViolation(session.id(), accessible, OFFICER_ID,
                 observedAt.plusSeconds(1)));
         assertEquals(ParkingPenalty.Type.UNAUTHORIZED_ACCESSIBLE_SPACE_USE, fine.type());
@@ -164,6 +169,7 @@ public class ParkingSettlementFlowTest {
 
         Instant leaving = observedAt.plusSeconds(60);
         parking.confirmSpaceDeparture(session.id(), leaving);
+        assertThrows(IllegalArgumentException.class, () -> parking.verifyAccessibleSpace(check, OFFICER_ID, leaving));
         parking.confirmExitArrival(session.id(), leaving);
         var charge = parking.exitCharge(session.id());
         assertAmount("152", charge.electronicPaymentAtExit());
@@ -223,8 +229,18 @@ public class ParkingSettlementFlowTest {
         assertTrue(parking.parkingPenalties(session.id()).isEmpty());
         Instant detectedAt = atLimit.plusNanos(1);
         parking.checkParkingOverstays(detectedAt);
+        var notification = parking.patrolAlerts().getFirst();
+        assertEquals(detectedAt, notification.key().notifiedAt());
+        assertNull(notification.clearedAt());
         parking.checkParkingOverstays(atLimit.plusSeconds(2));
-        parking.confirmSpaceDeparture(session.id(), atLimit.plusSeconds(3));
+        Instant clearedAt = atLimit.plusSeconds(3);
+        parking.confirmSpaceDeparture(session.id(), clearedAt);
+        parking.reportPatrolFollowUp(notification.key(), OFFICER_ID, "Vehicle departed", clearedAt);
+        var reported = parking.patrolAlerts().getFirst();
+        assertEquals(clearedAt, reported.clearedAt());
+        assertEquals("Vehicle departed", reported.report().notes());
+        assertThrows(IllegalArgumentException.class, () ->
+                parking.reportPatrolFollowUp(notification.key(), OFFICER_ID, "Duplicate", clearedAt));
         parking.confirmPayment(session.id(), atLimit.plusSeconds(4));
         var charge = parking.exitCharge(session.id());
         assertEquals(1, charge.penalties().size());

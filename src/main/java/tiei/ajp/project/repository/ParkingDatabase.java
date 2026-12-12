@@ -59,6 +59,7 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
     private final Map<Long, Object> incidentIds = new HashMap<>();
     private final Map<DeviceAlert, Object> deviceAlerts = new IdentityHashMap<>();
     private final Map<String, Object> zoneAlerts = new HashMap<>();
+    private final Map<PatrolAlert.Key, Object> patrolAlertIds = new HashMap<>();
     private final Map<String, Object> registered = new HashMap<>();
     private final Map<String, Long> accounts = new HashMap<>();
     private String currency;
@@ -114,6 +115,7 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         if (timetable.isEmpty() || officers.isEmpty()) {
             throw new IllegalStateException("Import flights and patrol officers before starting the console");
         }
+        if (sql.patrolReportTable(row -> row.getInt(1)).getFirst() == 0) sql.createPatrolReportTable();
         simulations = new MySqlSimulationStore(jdbc, sql, airport, this::runId,
                 request -> databaseId(request, requestKeys), incident -> incidentIds.getOrDefault(incident, incident));
         reports = new MySqlReportingStore(jdbc, sql, airport, this::runId, this::loadVisits,
@@ -233,6 +235,7 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         registered.clear();
         accounts.clear();
         zoneAlerts.clear();
+        patrolAlertIds.clear();
         deviceAlerts.clear();
         visits.clear();
         activePlates.clear();
@@ -415,6 +418,7 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
     }
 
     public List<ZoneOccupancyAlert> restoreZoneAlerts(int threshold) {
+        var episodes = new java.util.concurrent.atomic.AtomicInteger();
         return sql.runAlerts(run, row -> {
             if (!"ZONE_OCCUPANCY".equals(row.getString("alert_type")) || row.getInt("threshold_percent") != threshold) {
                 return null;
@@ -422,7 +426,7 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
             long id = row.getLong("zone_id");
             String code = zoneCodes.get(id);
             var alert = new ZoneOccupancyAlert(code, row.getInt("occupied_spaces"), row.getInt("zone_capacity"),
-                    Jdbc.instant(row, "detected_at"), Jdbc.instant(row, "resolved_at"));
+                    Jdbc.instant(row, "detected_at"), Jdbc.instant(row, "resolved_at"), episodes.getAndIncrement());
             if (alert.active()) zoneAlerts.put(code + threshold, row.getLong("parking_alert_id"));
             return alert;
         }).stream().filter(Objects::nonNull).toList();
@@ -446,6 +450,22 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
             else deviceAlerts.put(alert, row.getLong("parking_alert_id"));
             return alert;
         }).stream().filter(Objects::nonNull).toList();
+    }
+
+    public List<PatrolAlert> restorePatrolAlerts() {
+        var warnings = new java.util.concurrent.atomic.AtomicInteger();
+        return sql.runPatrolAlerts(run, row -> {
+            var name = row.getString("alert_type");
+            var type = name.equals("ZONE_OCCUPANCY") ? PatrolAlert.Type.OCCUPANCY_WARNING : PatrolAlert.Type.valueOf(name);
+            boolean zoneWarning = type == PatrolAlert.Type.OCCUPANCY_WARNING;
+            var key = new PatrolAlert.Key(type, zoneWarning ? zoneCodes.get(row.getLong("zone_id")) : null,
+                    localSpace(row.getObject("space_id", Long.class)), row.getObject("session_id", Long.class),
+                    Jdbc.instant(row, "detected_at"), zoneWarning ? warnings.getAndIncrement() : 0);
+            patrolAlertIds.put(key, row.getLong("parking_alert_id"));
+            Instant reported = Jdbc.instant(row, "reported_at");
+            var report = reported == null ? null : new PatrolAlert.Report(row.getLong("officer_id"), row.getString("notes"), reported);
+            return new PatrolAlert(key, Jdbc.instant(row, "resolved_at"), report);
+        });
     }
 
     public List<SpaceState> restoreSpaces() {
@@ -608,9 +628,6 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         }
         if (session.overstayPenalty() != null) {
             storePenalty(id, null, null, session.overstayPenalty(), "DECLARED_STAY_LIMIT_EXCEEDED");
-            if (session.status() == ParkingSession.Status.LEFT_SPACE) {
-                sql.resolveOverstay(run, id, session.leftSpaceAt());
-            }
         }
         if (session.status() == ParkingSession.Status.PAID) storeCharge(session);
     }
@@ -730,9 +747,11 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
     public void zoneAlert(ZoneOccupancyAlert alert, int threshold) {
         String key = alert.zoneCode() + threshold;
         if (alert.active()) {
-            zoneAlerts.put(key, sql.parkingAlerts(alert("ZONE_OCCUPANCY", zones.get(alert.zoneCode()), null, null,
+            var id = sql.parkingAlerts(alert("ZONE_OCCUPANCY", zones.get(alert.zoneCode()), null, null,
                     null, threshold, alert.occupiedSpaces(), alert.capacity(), alert.detectedAt(),
-                    alert.zoneCode() + " occupancy reached " + threshold + "%")));
+                    alert.zoneCode() + " occupancy reached " + threshold + "%"));
+            zoneAlerts.put(key, id);
+            if (threshold == 80) patrolAlertIds.put(PatrolAlert.Key.occupancy(alert), id);
         } else {
             Object id = zoneAlerts.remove(key);
             if (id != null) sql.resolveAlert(values("id", id, "resolved_at", alert.resolvedAt()));
@@ -742,9 +761,12 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
     public void deviceAlert(DeviceAlert alert) {
         if (run == 0) return;
         if (alert.active()) {
-            deviceAlerts.put(alert, sql.parkingAlerts(alert(alert.type().name(), null, spaces.get(alert.spaceId()),
+            var id = sql.parkingAlerts(alert(alert.type().name(), null, spaces.get(alert.spaceId()),
                     databaseId(alert.sessionId(), sessionKeys), alert.component(), null, null, null,
-                    alert.detectedAt(), alert.type().name())));
+                    alert.detectedAt(), alert.type().name()));
+            deviceAlerts.put(alert, id);
+            var notification = alert.patrolKey();
+            if (notification != null) patrolAlertIds.put(notification, id);
         } else {
             Object id = deviceAlerts.remove(alert);
             if (id != null) sql.resolveAlert(values("id", id, "resolved_at", alert.resolvedAt()));
@@ -771,8 +793,19 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
     }
 
     public void overstay(long session, ParkingPenalty penalty) {
-        sql.parkingAlerts(alert("PARKING_OVERSTAY", null, spaces.get(penalty.spaceId()), databaseId(session, sessionKeys),
+        var id = sql.parkingAlerts(alert("PARKING_OVERSTAY", null, spaces.get(penalty.spaceId()), databaseId(session, sessionKeys),
                 null, null, null, null, penalty.issuedAt(), "The declared parking duration has expired"));
+        patrolAlertIds.put(new PatrolAlert.Key(PatrolAlert.Type.PARKING_OVERSTAY, null,
+                penalty.spaceId(), session, penalty.issuedAt()), id);
+    }
+
+    public void resolveOverstay(long session, Instant at) {
+        sql.resolveOverstay(run, databaseId(session, sessionKeys), at);
+    }
+
+    public void patrolAlertReport(PatrolAlert.Key alert, PatrolAlert.Report report) {
+        Object id = Objects.requireNonNull(patrolAlertIds.get(alert), "Missing persisted patrol alert");
+        sql.insertPatrolAlertReport(id, report.officerId(), report.reportedAt(), report.notes());
     }
 
     private Map<String, Object> alert(String type, Long zone, Long space, Object session, Object component,

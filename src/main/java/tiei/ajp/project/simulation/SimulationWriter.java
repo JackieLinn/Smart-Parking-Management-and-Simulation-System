@@ -9,13 +9,14 @@ package tiei.ajp.project.simulation;
 
 import java.util.ArrayList;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import tiei.ajp.project.repository.SimulationStore;
 import tiei.ajp.project.repository.SimulationStore.WriteBatch;
 
 public class SimulationWriter implements AutoCloseable {
-    private final ArrayBlockingQueue<WriteBatch> pending = new ArrayBlockingQueue<>(128);
+    private final ArrayBlockingQueue<PendingWrite> pending = new ArrayBlockingQueue<>(128);
     private final Thread thread;
     private volatile boolean closing;
     private volatile Throwable failure;
@@ -25,7 +26,12 @@ public class SimulationWriter implements AutoCloseable {
     }
 
     void submit(WriteBatch batch) throws InterruptedException {
-        while (!pending.offer(batch, 50, TimeUnit.MILLISECONDS)) checkFailure();
+        submit(batch, null);
+    }
+
+    void submit(WriteBatch batch, CompletableFuture<Void> committed) throws InterruptedException {
+        var write = new PendingWrite(batch, committed);
+        while (!pending.offer(write, 50, TimeUnit.MILLISECONDS)) checkFailure();
         checkFailure();
     }
 
@@ -35,21 +41,31 @@ public class SimulationWriter implements AutoCloseable {
     }
 
     private void write(SimulationStore store) {
-        var transaction = new ArrayList<WriteBatch>();
+        var transaction = new ArrayList<PendingWrite>();
         try {
             while (!closing || !pending.isEmpty()) {
-                WriteBatch first = pending.poll(50, TimeUnit.MILLISECONDS);
+                var first = pending.poll(50, TimeUnit.MILLISECONDS);
                 if (first == null) continue;
                 transaction.add(first);
-                WriteBatch next = pending.poll(8, TimeUnit.MILLISECONDS);
+                var next = pending.poll(8, TimeUnit.MILLISECONDS);
                 if (next != null) transaction.add(next);
                 pending.drainTo(transaction, 8 - transaction.size());
-                store.writeBatches(transaction);
+                store.writeBatches(transaction.stream().map(PendingWrite::batch).toList());
+                transaction.forEach(write -> write.finish(null));
                 transaction.clear();
             }
         } catch (InterruptedException | RuntimeException | Error error) {
             failure = error;
-            pending.clear();
+            pending.drainTo(transaction);
+            transaction.forEach(write -> write.finish(error));
+        }
+    }
+
+    private record PendingWrite(WriteBatch batch, CompletableFuture<Void> committed) {
+        void finish(Throwable error) {
+            if (committed == null) return;
+            if (error == null) committed.complete(null);
+            else committed.completeExceptionally(error);
         }
     }
 

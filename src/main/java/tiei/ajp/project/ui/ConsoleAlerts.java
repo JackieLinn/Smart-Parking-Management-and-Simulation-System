@@ -18,6 +18,7 @@ import java.util.function.LongFunction;
 
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.device.SpaceDevice;
+import tiei.ajp.project.model.PatrolAlert;
 import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.ZoneOccupancyAlert;
 
@@ -29,7 +30,8 @@ import static tiei.ajp.project.ui.UiText.t;
 public class ConsoleAlerts {
     public enum Type {
         WRONG_PARKING("wrongParking"), OCCUPANCY_WARNING("occupancyWarning"), ALLOCATION_PAUSE("allocationPause"),
-        DEVICE_FAULT("deviceFault"), ENTRY_TIMEOUT("entryTimeout"), EXIT_TIMEOUT("exitTimeout");
+        DEVICE_FAULT("deviceFault"), ENTRY_TIMEOUT("entryTimeout"), EXIT_TIMEOUT("exitTimeout"),
+        PARKING_OVERSTAY("parkingOverstay");
 
         private final String label;
 
@@ -47,7 +49,7 @@ public class ConsoleAlerts {
 
     public record Row(Key key, Instant detectedAt, Instant resolvedAt, boolean active, String location,
                       String plate, SecurityIncident incident, ZoneOccupancyAlert threshold,
-                      SpaceDevice.Component component) {
+                      SpaceDevice.Component component, PatrolAlert patrol) {
         Type type() {
             return key.type();
         }
@@ -77,22 +79,26 @@ public class ConsoleAlerts {
     static ConsoleAlerts read(ParkingDesk desk) {
         Map<Long, String> plates = new HashMap<>();
         return capture(desk.service.securityIncidents(), desk.service.zoneOccupancyAlerts(),
-                desk.service.zoneAllocationPauses(), desk.devices.alerts(), space -> desk.space(space).code(),
+                desk.service.zoneAllocationPauses(), desk.devices.alerts(), desk.service.patrolAlerts(),
+                space -> desk.space(space).code(),
                 session -> plates.computeIfAbsent(session, id -> desk.service.findSession(id).plate()));
     }
 
     static ConsoleAlerts capture(List<SecurityIncident> incidents, List<ZoneOccupancyAlert> warnings,
                                  List<ZoneOccupancyAlert> pauses, List<DeviceAlert> devices,
+                                 List<PatrolAlert> patrolAlerts,
                                  LongFunction<String> spaceCode, LongFunction<String> plate) {
         List<Row> rows = new ArrayList<>();
+        Map<PatrolAlert.Key, PatrolAlert> patrol = new HashMap<>();
+        for (var alert : patrolAlerts) patrol.put(alert.key(), alert);
         for (var incident : incidents) {
             var saved = incident.snapshot();
             rows.add(new Row(new Key(Type.WRONG_PARKING, saved.id()), saved.detectedAt(), saved.closedAt(),
                     saved.requiresAttention(), spaceCode.apply(saved.lastWrongSpaceId()), plate.apply(saved.sessionId()),
-                    saved, null, null));
+                    saved, null, null, null));
         }
-        addThresholds(rows, Type.OCCUPANCY_WARNING, warnings);
-        addThresholds(rows, Type.ALLOCATION_PAUSE, pauses);
+        addThresholds(rows, Type.OCCUPANCY_WARNING, warnings, patrol);
+        addThresholds(rows, Type.ALLOCATION_PAUSE, pauses, Map.of());
         int sequence = 0;
         for (var alert : devices) {
             Type type = switch (alert.type()) {
@@ -101,18 +107,29 @@ public class ConsoleAlerts {
                 case EXIT_TRAVEL_TIMEOUT -> Type.EXIT_TIMEOUT;
             };
             Instant resolvedAt = alert.resolvedAt();
+            var patrolKey = alert.patrolKey();
             rows.add(new Row(new Key(type, sequence++), alert.detectedAt(), resolvedAt, resolvedAt == null,
                     spaceCode.apply(alert.spaceId()), alert.sessionId() == null ? null : plate.apply(alert.sessionId()),
-                    null, null, alert.component()));
+                    null, null, alert.component(), patrolKey == null ? null : patrol.get(patrolKey)));
+        }
+        sequence = 0;
+        for (var alert : patrolAlerts) {
+            var key = alert.key();
+            if (key.type() == PatrolAlert.Type.PARKING_OVERSTAY) {
+                rows.add(new Row(new Key(Type.PARKING_OVERSTAY, sequence++), key.notifiedAt(), alert.clearedAt(),
+                        alert.clearedAt() == null, spaceCode.apply(key.spaceId()), plate.apply(key.sessionId()),
+                        null, null, null, alert));
+            }
         }
         return new ConsoleAlerts(rows);
     }
 
-    private static void addThresholds(List<Row> rows, Type type, List<ZoneOccupancyAlert> alerts) {
+    private static void addThresholds(List<Row> rows, Type type, List<ZoneOccupancyAlert> alerts,
+                                      Map<PatrolAlert.Key, PatrolAlert> patrol) {
         int sequence = 0;
         for (var alert : alerts) {
             rows.add(new Row(new Key(type, sequence++), alert.detectedAt(), alert.resolvedAt(), alert.active(),
-                    alert.zoneCode(), null, null, alert, null));
+                    alert.zoneCode(), null, null, alert, null, patrol.get(PatrolAlert.Key.occupancy(alert))));
         }
     }
 

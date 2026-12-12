@@ -10,6 +10,8 @@ package tiei.ajp.project.application;
 import java.time.Instant;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingSession;
@@ -71,6 +73,28 @@ public class TrafficRunService {
 
     public boolean recoveryRequired() {
         return recoveryRequired;
+    }
+
+    public boolean allowsPatrolActions() {
+        return !starting && !recoveryRequired;
+    }
+
+    public CompletableFuture<Void> submitPatrolAction(long runId, Consumer<Instant> action) {
+        Consumer<Instant> checked = at -> {
+            if (!allowsPatrolActions() || runId != parking.runId()) {
+                throw new IllegalArgumentException("The selected alert or vehicle belongs to a different run");
+            }
+            action.accept(at);
+        };
+        var automatic = current;
+        if (automatic != null) return automatic.submitPatrolAction(checked);
+        return CompletableFuture.runAsync(() -> {
+            synchronized (parking) {
+                if (current != null) throw new IllegalArgumentException("The simulation state has changed; refresh the selection");
+                var paused = saved;
+                checked.accept(paused == null ? now() : paused.at());
+            }
+        }, command -> Thread.startVirtualThread(command));
     }
 
     public void startPreparing() {

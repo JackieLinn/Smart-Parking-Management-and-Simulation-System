@@ -17,6 +17,7 @@ import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.model.ParkingUser;
 import tiei.ajp.project.model.EntryQueueRequest;
+import tiei.ajp.project.model.PatrolAlert;
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SecurityIncident;
@@ -49,7 +50,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
-import java.util.function.ObjIntConsumer;
 
 /**
  * Coordinates space allocation and parking events. The session validates state transitions and the repository saves the results.
@@ -61,6 +61,8 @@ public class ParkingService {
     private final Map<Long, ParkingSpace> spacesById;
     private final ParkingAllocation allocation;
     private final Map<Long, ParkingSession> wronglyParked = new LinkedHashMap<>();
+    private final Map<PatrolAlert.Key, PatrolAlert> patrolAlerts = new LinkedHashMap<>();
+    private final Map<Long, PatrolAlert.Key> activeOverstays = new HashMap<>();
     private final PriorityQueue<OverstayCheck> overstayChecks =
             new PriorityQueue<>(Comparator.comparing(OverstayCheck::limit).thenComparingLong(check -> check.session.id()));
     private final ParkingSessionRepository sessions;
@@ -73,14 +75,12 @@ public class ParkingService {
     private final ParkingEntryQueue entryQueue = new ParkingEntryQueue();
     private final Set<Long> unavailableSpaces = new HashSet<>();
     private ParkingStore store;
-    private ObjIntConsumer<ZoneOccupancyAlert> saveZoneAlert;
     private boolean automaticRun;
 
     public ParkingService(ParkingStore store) throws java.io.IOException {
         this(store.layout(), store.layout().spaces(), store.sessions(), store.incidents(),
                 store.officers(), Duration.ofMinutes(3), store.pricing(), null, store.timeZone());
         this.store = store;
-        saveZoneAlert = store::zoneAlert;
         unavailableSpaces.addAll(store.closedSpaces());
     }
 
@@ -144,13 +144,26 @@ public class ParkingService {
         for (var entry : store.restoreRequests()) addEntry(entry);
         billing.restore(store.restoreBills(), store.restorePasses());
         occupancy.restore(store.restoreZoneAlerts(80), store.restoreZoneAlerts(90));
+        for (var alert : store.restorePatrolAlerts()) {
+            patrolAlerts.put(alert.key(), alert);
+            if (alert.key().type() == PatrolAlert.Type.PARKING_OVERSTAY && alert.clearedAt() == null) {
+                activeOverstays.put(alert.key().sessionId(), alert.key());
+            }
+        }
         for (var state : states) {
             if (state.manual() || state.camera() || state.sensor()) unavailableSpaces.add(state.space());
         }
     }
 
-    public void recordDeviceAlert(DeviceAlert alert) {
+    public synchronized void recordDeviceAlert(DeviceAlert alert) {
+        var key = alert.patrolKey();
+        if (key != null) updatePatrolAlert(key, alert.resolvedAt());
         if (store != null) store.deviceAlert(alert);
+    }
+
+    private void updatePatrolAlert(PatrolAlert.Key key, Instant clearedAt) {
+        patrolAlerts.compute(key, (ignored, existing) -> existing == null
+                ? new PatrolAlert(key, clearedAt, null) : existing.clear(clearedAt));
     }
 
     public void recordSpaceState(long space, boolean manual, boolean camera, boolean sensor, Instant at) {
@@ -166,6 +179,8 @@ public class ParkingService {
         occupancy.clear();
         wronglyParked.clear();
         overstayChecks.clear();
+        patrolAlerts.clear();
+        activeOverstays.clear();
     }
 
     private synchronized void ensureManualRun(Instant at) {
@@ -530,6 +545,53 @@ public class ParkingService {
         return occupancy.warnings();
     }
 
+    private void recordZoneAlert(ZoneOccupancyAlert alert, int threshold) {
+        if (threshold == 80) updatePatrolAlert(PatrolAlert.Key.occupancy(alert), alert.resolvedAt());
+        if (store != null) store.zoneAlert(alert, threshold);
+    }
+
+    public synchronized List<PatrolAlert> patrolAlerts() {
+        return List.copyOf(patrolAlerts.values());
+    }
+
+    public List<PatrolOfficer> patrolOfficers() {
+        return officers;
+    }
+
+    public synchronized void reportPatrolFollowUp(PatrolAlert.Key key, long officerId, String notes, Instant at) {
+        var alert = patrolAlerts.get(key);
+        if (alert == null || alert.report() != null || at.isBefore(key.notifiedAt())) {
+            throw new IllegalArgumentException("The patrol notification is no longer available for a report");
+        }
+        requirePatrolOfficer(officerId);
+        String reportNotes = notes.strip();
+        if (reportNotes.codePointCount(0, reportNotes.length()) > 1000) {
+            throw new IllegalArgumentException("Patrol notes must have at most 1000 characters");
+        }
+        var report = new PatrolAlert.Report(officerId, reportNotes, at);
+        if (store != null) store.patrolAlertReport(key, report);
+        patrolAlerts.put(key, alert.withReport(report));
+    }
+
+    public record AccessibleSpaceCheck(long sessionId, long spaceId, Instant parkedAt, String plate,
+                                       boolean hasPermit, ParkingPenalty penalty) {}
+
+    public synchronized List<AccessibleSpaceCheck> accessibleSpaceChecks() {
+        return activeParkingSessions().stream().filter(visit -> visit.status() == ParkingSession.Status.PARKED)
+                .filter(visit -> spacesById.get(visit.lastOccupancy().spaceId()).accessible())
+                .map(visit -> new AccessibleSpaceCheck(visit.id(), visit.lastOccupancy().spaceId(),
+                        visit.lastOccupancy().parkedAt(), visit.plate(), visit.request().hasAccessiblePermit(),
+                        visit.lastOccupancy().accessibleSpacePenalty())).toList();
+    }
+
+    public synchronized void verifyAccessibleSpace(AccessibleSpaceCheck check, long officerId, Instant at) {
+        var session = requireSession(check.sessionId());
+        if (!session.occupiesSpace(check.spaceId()) || !session.lastOccupancy().parkedAt().equals(check.parkedAt())) {
+            throw new IllegalArgumentException("The vehicle no longer occupies the selected space");
+        }
+        confirmAccessibleSpaceViolation(check.sessionId(), check.spaceId(), officerId, at);
+    }
+
     /**
      * Returns current and resolved 90 percent allocation pauses in detection order.
      */
@@ -658,7 +720,7 @@ public class ParkingService {
             wrongParking.observeWrongParking(session, observedSpaceId, at);
         }
         sessions.save(session);
-        occupancy.updateAlerts(at, saveZoneAlert);
+        occupancy.updateAlerts(at, this::recordZoneAlert);
     }
 
     /**
@@ -714,8 +776,9 @@ public class ParkingService {
             wrongParking.checkDeadline(session.id(), at);
         }
         assessOverstay(session, at);
+        resolveOverstay(session.id(), at);
         sessions.save(session);
-        occupancy.updateAlerts(at, saveZoneAlert);
+        occupancy.updateAlerts(at, this::recordZoneAlert);
         processWaitingEntryRequests(at);
     }
 
@@ -863,21 +926,27 @@ public class ParkingService {
         }
         Objects.requireNonNull(at, "Verification time is required");
         ParkingSession session = requireSession(sessionId);
-        if (officers.stream().noneMatch(officer -> officer.id() == officerId)) {
-            throw new IllegalArgumentException("Unknown patrol officer: " + officerId);
-        }
+        requirePatrolOfficer(officerId);
         if (!session.occupiesSpace(spaceId) || at.isBefore(session.lastOccupancy().parkedAt())) {
             throw new IllegalArgumentException("Report does not match a current occupancy at the verification time");
         }
-        boolean accessibleSpace = spaces.stream().anyMatch(space -> space.id() == spaceId && space.accessible());
+        boolean accessibleSpace = spacesById.get(spaceId).accessible();
         if (!accessibleSpace || session.request().hasAccessiblePermit()) {
             throw new IllegalArgumentException("Occupancy is not an unauthorized use of an accessible space");
         }
+        var existing = session.lastOccupancy().accessibleSpacePenalty();
+        if (existing != null) return existing;
         ParkingPenalty.Type type = ParkingPenalty.Type.UNAUTHORIZED_ACCESSIBLE_SPACE_USE;
         ParkingPenalty penalty = session.recordAccessibleSpaceViolation(
                 new ParkingPenalty(type, pricing.fineAmount(type), at, spaceId, officerId));
         sessions.save(session);
         return penalty;
+    }
+
+    private void requirePatrolOfficer(long officerId) {
+        if (officers.stream().noneMatch(officer -> officer.id() == officerId)) {
+            throw new IllegalArgumentException("Unknown patrol officer: " + officerId);
+        }
     }
 
     /**
@@ -911,8 +980,20 @@ public class ParkingService {
         ParkingPenalty.Type type = ParkingPenalty.Type.DECLARED_STAY_OVERRUN;
         session.recordOverstayPenalty(new ParkingPenalty(type, pricing.fineAmount(type),
                 at, session.lastOccupancy().spaceId(), null));
+        var key = new PatrolAlert.Key(PatrolAlert.Type.PARKING_OVERSTAY, null,
+                session.overstayPenalty().spaceId(), session.id(), at);
+        updatePatrolAlert(key, null);
+        activeOverstays.put(session.id(), key);
         if (store != null) store.overstay(session.id(), session.overstayPenalty());
+        if (session.status() != ParkingSession.Status.PARKED) resolveOverstay(session.id(), at);
         return true;
+    }
+
+    private void resolveOverstay(long sessionId, Instant at) {
+        var key = activeOverstays.remove(sessionId);
+        if (key == null) return;
+        updatePatrolAlert(key, at);
+        if (store != null) store.resolveOverstay(sessionId, at);
     }
 
     public synchronized List<ParkingPenalty> parkingPenalties(long sessionId) {

@@ -8,6 +8,7 @@
 package tiei.ajp.project.device;
 
 import java.time.Instant;
+import tiei.ajp.project.model.PatrolAlert;
 
 /**
  * A device fault or overdue vehicle reported to the control center.
@@ -48,6 +49,15 @@ public class DeviceAlert {
 
     public Instant detectedAt() {
         return detectedAt;
+    }
+
+    public PatrolAlert.Key patrolKey() {
+        PatrolAlert.Type notification = switch (type) {
+            case ENTRY_TRAVEL_TIMEOUT -> PatrolAlert.Type.ENTRY_TRAVEL_TIMEOUT;
+            case EXIT_TRAVEL_TIMEOUT -> PatrolAlert.Type.EXIT_TRAVEL_TIMEOUT;
+            case DEVICE_FAULT -> null;
+        };
+        return notification == null ? null : new PatrolAlert.Key(notification, null, spaceId, sessionId, detectedAt);
     }
 
     public Instant resolvedAt() {

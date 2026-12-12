@@ -131,6 +131,41 @@ public interface ParkingSql {
     <T> List<T> runAlerts(@Param("run") long run, RowMapper<T> mapper);
 
     @Select("""
+            SELECT COUNT(*) FROM information_schema.tables
+            WHERE table_schema = DATABASE() AND table_name = 'alert_patrol_reports'
+            """)
+    List<Integer> patrolReportTable(RowMapper<Integer> mapper);
+
+    @Update("""
+            CREATE TABLE IF NOT EXISTS alert_patrol_reports (
+                parking_alert_id BIGINT UNSIGNED NOT NULL COMMENT 'Operational alert addressed by the report / 巡逻报告对应的运行告警',
+                officer_id BIGINT UNSIGNED NOT NULL COMMENT 'Patrol officer submitting the report / 提交报告的巡逻员',
+                reported_at DATETIME(6) NOT NULL COMMENT 'Report time in simulated UTC / 报告时间（仿真 UTC）',
+                notes VARCHAR(1000) NOT NULL COMMENT 'Patrol observations or action taken / 巡逻观察结果或采取的措施',
+                PRIMARY KEY (parking_alert_id),
+                CONSTRAINT fk_alert_patrol_report_alert FOREIGN KEY (parking_alert_id) REFERENCES parking_alerts (parking_alert_id),
+                CONSTRAINT fk_alert_patrol_report_officer FOREIGN KEY (officer_id) REFERENCES patrol_officers (patrol_officer_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Patrol responses to operational alerts / 运行告警的巡逻处置报告'
+            """)
+    int createPatrolReportTable();
+
+    @Select("""
+            SELECT a.*, p.officer_id, p.reported_at, p.notes
+            FROM parking_alerts a LEFT JOIN alert_patrol_reports p USING (parking_alert_id)
+            WHERE a.run_id = :run AND (a.alert_type IN ('ENTRY_TRAVEL_TIMEOUT', 'EXIT_TRAVEL_TIMEOUT', 'PARKING_OVERSTAY')
+                OR (a.alert_type = 'ZONE_OCCUPANCY' AND a.threshold_percent = 80))
+            ORDER BY a.parking_alert_id
+            """)
+    <T> List<T> runPatrolAlerts(@Param("run") long run, RowMapper<T> mapper);
+
+    @Insert("""
+            INSERT INTO alert_patrol_reports (parking_alert_id, officer_id, reported_at, notes)
+            VALUES (:alert, :officer, :at, :notes)
+            """)
+    int insertPatrolAlertReport(@Param("alert") Object alert, @Param("officer") long officer,
+                                @Param("at") java.time.Instant at, @Param("notes") String notes);
+
+    @Select("""
             SELECT * FROM parking_space_state WHERE run_id=:run
             """)
     <T> List<T> runSpaces(@Param("run") long run, RowMapper<T> mapper);

@@ -9,6 +9,7 @@ package tiei.ajp.project.ui;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tiei.ajp.project.model.PatrolAlert;
 import tiei.ajp.project.simulation.TrafficConfiguration;
 import tiei.ajp.project.simulation.TrafficSettings;
 
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -44,6 +46,31 @@ public class MySqlTrafficRecoveryTest {
     @Test
     void resumesWithTheConfiguredAdmissionLimit() throws Exception {
         runRecovery(false, true);
+    }
+
+    @Test
+    void savesAPatrolReportDuringPlaybackAndRestoresItOnReopen() throws Exception {
+        String schema = "spmss_recovery_" + UUID.randomUUID().toString().replace("-", "");
+        String password = mysqlRootPassword();
+        try (var admin = DriverManager.getConnection(MYSQL + OPTIONS + "&allowMultiQueries=true", "root", password);
+             var setup = admin.createStatement()) {
+            setup.execute("CREATE DATABASE " + schema);
+            try {
+                seed(setup, schema);
+                setup.execute("DROP TABLE " + schema + ".alert_patrol_reports");
+                Path workerLog = logs.resolve("patrol.log");
+                Process worker = startWorker(MYSQL + schema + OPTIONS, password, workerLog, PatrolWorker.class);
+                try {
+                    assertTrue(worker.waitFor(35, TimeUnit.SECONDS), () -> readLog(workerLog));
+                    assertEquals(0, worker.exitValue(), () -> readLog(workerLog));
+                } finally {
+                    stop(worker);
+                }
+                assertEquals(1, scalar(setup, "SELECT COUNT(*) FROM " + schema + ".alert_patrol_reports"));
+            } finally {
+                setup.execute("DROP DATABASE " + schema);
+            }
+        }
     }
 
     private void runRecovery(boolean full, boolean custom) throws Exception {
@@ -145,11 +172,16 @@ public class MySqlTrafficRecoveryTest {
     }
 
     private static Process startWorker(String url, String password, String scenario, long run, boolean custom, Path log) throws IOException {
+        return startWorker(url, password, log, SimulationWorker.class, scenario, Long.toString(run), Boolean.toString(custom));
+    }
+
+    private static Process startWorker(String url, String password, Path log, Class<?> worker, String... args) throws IOException {
         var java = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-        var builder = new ProcessBuilder(java.toString(), "-Xmx1000m", "-cp", classpath,
-                SimulationWorker.class.getName(), scenario, Long.toString(run), Boolean.toString(custom));
+        var command = new java.util.ArrayList<>(List.of(java.toString(), "-Xmx1000m", "-cp", classpath, worker.getName()));
+        command.addAll(List.of(args));
+        var builder = new ProcessBuilder(command);
         builder.environment().put("PARKING_JDBC_URL", url);
         builder.environment().put("PARKING_DB_USER", "root");
         builder.environment().put("PARKING_DB_PASSWORD", password);
@@ -206,6 +238,60 @@ public class MySqlTrafficRecoveryTest {
         if (worker.isAlive()) {
             worker.destroyForcibly();
             assertTrue(worker.waitFor(15, TimeUnit.SECONDS), "Simulation JVM did not exit");
+        }
+    }
+
+    public static class PatrolWorker {
+        public static void main(String[] args) throws Exception {
+            var desk = ParkingDesk.load();
+            long run;
+            long officer;
+            try (var database = desk.database) {
+                var properties = new Properties();
+                properties.setProperty("scenario", "traffic/short.properties");
+                properties.setProperty("timeScale", "3600");
+                var settings = TrafficSettings.fromScenario(properties, TrafficSettings.class::getResourceAsStream);
+                var prepared = desk.trafficRuns.prepare(false, () -> settings);
+                desk.trafficRuns.start(prepared);
+                run = database.runId();
+                officer = desk.service.defaultPatrolOfficerId();
+                var playback = new FutureTask<>(() -> {
+                    try {
+                        return desk.trafficRuns.play(prepared);
+                    } catch (InterruptedException stopped) {
+                        return false;
+                    }
+                });
+                Thread.startVirtualThread(playback);
+                try {
+                    var alert = awaitEntryTimeout(desk, playback);
+                    desk.trafficRuns.submitPatrolAction(run, at ->
+                            desk.service.reportPatrolFollowUp(alert.key(), officer, "Vehicle located", at))
+                            .get(10, TimeUnit.SECONDS);
+                } finally {
+                    prepared.simulation().requestStop();
+                    assertFalse(playback.get(10, TimeUnit.SECONDS));
+                }
+            }
+            var restored = ParkingDesk.load();
+            try (var database = restored.database) {
+                assertEquals(run, database.runId());
+                var report = restored.service.patrolAlerts().stream().map(PatrolAlert::report)
+                        .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+                assertEquals(officer, report.officerId());
+                assertEquals("Vehicle located", report.notes());
+            }
+        }
+
+        private static PatrolAlert awaitEntryTimeout(ParkingDesk desk, FutureTask<Boolean> playback) throws InterruptedException {
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+            while (!playback.isDone() && System.nanoTime() < until) {
+                var alert = desk.service.patrolAlerts().stream()
+                        .filter(item -> item.key().type() == PatrolAlert.Type.ENTRY_TRAVEL_TIMEOUT).findFirst();
+                if (alert.isPresent()) return alert.get();
+                Thread.sleep(25);
+            }
+            return fail("No entry travel timeout was detected during playback");
         }
     }
 

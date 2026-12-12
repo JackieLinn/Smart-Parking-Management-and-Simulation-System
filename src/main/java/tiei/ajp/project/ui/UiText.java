@@ -52,6 +52,14 @@ public class UiText {
             case "Wrong parking requires review before settlement" -> t("error.reviewRequired");
             case "Another parking console is already connected to this airport" -> t("error.consoleConnected");
             case "Import flights and patrol officers before starting the console" -> t("error.seedData");
+            case "The patrol notification is no longer available for a report",
+                 "The selected alert or vehicle belongs to a different run",
+                 "The simulation state has changed; refresh the selection",
+                 "The simulation has stopped; refresh the selection" -> t("error.patrolSelection");
+            case "The vehicle no longer occupies the selected space",
+                 "Report does not match a current occupancy at the verification time",
+                 "Occupancy is not an unauthorized use of an accessible space" -> t("error.accessibleOccupancyChanged");
+            case "Patrol notes must have at most 1000 characters" -> t("error.patrolNotesLength");
             default -> {
                 if (message.startsWith("MySQL connect failed")) yield t("error.databaseConnection");
                 if (message.startsWith("Airport layout is missing in MySQL")) yield t("error.layout");

@@ -34,6 +34,9 @@ import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
 
 /**
  * Runs generated vehicle movements on one event thread through the simulated devices.
@@ -68,6 +71,8 @@ public class TrafficSimulation {
     private volatile boolean stopRequested;
     private volatile boolean saving;
     private SimulationWriter writer;
+    private final ConcurrentLinkedQueue<PatrolAction> patrolActions = new ConcurrentLinkedQueue<>();
+    private boolean acceptingPatrolActions = true;
     private int arrivalsRemaining;
     private int onSite;
     private long nextPlate = 1;
@@ -207,7 +212,10 @@ public class TrafficSimulation {
 
     private boolean runTraffic(boolean paced) throws InterruptedException {
         if (store == null) admitClearedVehicles();
-        if (events.isEmpty()) return finishRun();
+        if (events.isEmpty()) {
+            closePatrolActions();
+            return finishRun();
+        }
         Playback run = paced ? new Playback(clock.instant(), clock.timeScale(), events.element().at) : null;
         playback = run;
         writer = store == null || store.inTransaction() ? null : new SimulationWriter(store);
@@ -215,9 +223,11 @@ public class TrafficSimulation {
             try {
                 while (!events.isEmpty()) {
                     checkRunning();
+                    processPatrolActions();
                     runNextTime(run == null ? Instant.MAX : waitForEvent(run));
                 }
             } finally {
+                closePatrolActions();
                 playback = null;
                 if (writer != null) {
                     saving = true;
@@ -245,6 +255,7 @@ public class TrafficSimulation {
         Duration remaining = target.minusNanos(System.nanoTime() - run.startedNanos);
         while (remaining.isPositive()) {
             checkRunning();
+            processPatrolActions();
             Duration step = remaining.compareTo(Duration.ofMillis(100)) > 0
                     ? Duration.ofMillis(100) : remaining;
             Thread.sleep(step);
@@ -252,6 +263,48 @@ public class TrafficSimulation {
         }
         return run.start.plus(Duration.ofNanos(System.nanoTime() - run.startedNanos).multipliedBy(run.rate));
     }
+
+    public synchronized CompletableFuture<Void> submitPatrolAction(Consumer<Instant> command) {
+        if (!acceptingPatrolActions) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("The simulation has stopped; refresh the selection"));
+        }
+        var result = new CompletableFuture<Void>();
+        patrolActions.add(new PatrolAction(command, result));
+        return result;
+    }
+
+    private synchronized void closePatrolActions() {
+        PatrolAction action;
+        acceptingPatrolActions = false;
+        while ((action = patrolActions.poll()) != null) {
+            action.result().completeExceptionally(new IllegalArgumentException("The simulation has stopped; refresh the selection"));
+        }
+    }
+
+    private void processPatrolActions() throws InterruptedException {
+        PatrolAction action;
+        while ((action = patrolActions.poll()) != null) {
+            var current = action;
+            Runnable command = () -> current.command().accept(clock.instant());
+            try {
+                if (writer != null) {
+                    var batch = store.recordWrites(() -> devices.withParkingState(command));
+                    writer.submit(batch, current.result());
+                } else {
+                    if (store == null) devices.withParkingState(command);
+                    else transaction(command);
+                    current.result().complete(null);
+                }
+            } catch (IllegalArgumentException error) {
+                current.result().completeExceptionally(error);
+            } catch (RuntimeException | InterruptedException error) {
+                current.result().completeExceptionally(error);
+                throw error;
+            }
+        }
+    }
+
+    private record PatrolAction(Consumer<Instant> command, CompletableFuture<Void> result) {}
 
     public boolean isSaving() {
         return saving;

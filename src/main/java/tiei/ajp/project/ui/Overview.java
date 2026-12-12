@@ -77,6 +77,7 @@ public class Overview extends JPanel implements Scrollable {
     private final JLabel deviceFaultCount = label("0", 11, INK, true);
     private final JLabel entryTimeoutCount = label("0", 11, INK, true);
     private final JLabel exitTimeoutCount = label("0", 11, INK, true);
+    private final JLabel parkingOverstayCount = label("0", 11, INK, true);
     private final JLabel mapTitle = label(t("overview.zoneParkingMap"), 17, INK, true);
     private final JLabel range = label("—", 12, MUTED, false), summary = label("—", 12, INK, true);
     private final FeedLine[] alerts = {new FeedLine(), new FeedLine()},
@@ -281,6 +282,7 @@ public class Overview extends JPanel implements Scrollable {
                 alertCountLine("wrongParking", wrongParkingCount), alertCountLine("occupancyWarning", occupancyWarningCount),
                 alertCountLine("allocationPause", allocationPauseCount), alertCountLine("deviceFault", deviceFaultCount),
                 alertCountLine("entryTimeout", entryTimeoutCount), alertCountLine("exitTimeout", exitTimeoutCount),
+                alertCountLine("parkingOverstay", parkingOverstayCount),
                 gap(7), latestOccupancyWarning, latestAllocationPause, alerts[0], alerts[1], action), BorderLayout.NORTH);
         return p;
     }
@@ -738,6 +740,7 @@ public class Overview extends JPanel implements Scrollable {
         deviceFaultCount.setText(Integer.toString(snapshot.count(Type.DEVICE_FAULT)));
         entryTimeoutCount.setText(Integer.toString(snapshot.count(Type.ENTRY_TIMEOUT)));
         exitTimeoutCount.setText(Integer.toString(snapshot.count(Type.EXIT_TIMEOUT)));
+        parkingOverstayCount.setText(Integer.toString(snapshot.count(Type.PARKING_OVERSTAY)));
         var recent = snapshot.rows().stream().filter(alert -> alert.threshold() == null)
                 .sorted(Comparator.comparing(ConsoleAlerts.Row::active).reversed()).limit(alerts.length).toList();
         for (int i = 0; i < alerts.length; i++) {

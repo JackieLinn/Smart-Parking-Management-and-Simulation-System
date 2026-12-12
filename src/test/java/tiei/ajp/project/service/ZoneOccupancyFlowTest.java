@@ -80,6 +80,7 @@ public class ZoneOccupancyFlowTest {
         assertTrue(atEightyPercent.warningActive());
         assertFalse(atEightyPercent.allocationPaused());
         assertEquals(1, lot.parking.zoneOccupancyAlerts().size());
+        assertEquals(1, lot.parking.patrolAlerts().size());
         assertTrue(lot.parking.zoneOccupancyAlerts().getFirst().active());
 
         lot.park("A-09", "H1");
@@ -95,10 +96,12 @@ public class ZoneOccupancyFlowTest {
         ZoneOccupancyAlert resolved = lot.parking.zoneOccupancyAlerts().getFirst();
         assertFalse(resolved.active());
         assertEquals(START.plusSeconds(21), resolved.resolvedAt());
+        assertEquals(resolved.resolvedAt(), lot.parking.patrolAlerts().getFirst().clearedAt());
 
         lot.park("A-10", "H1", START.plusSeconds(22));
         List<ZoneOccupancyAlert> alerts = lot.parking.zoneOccupancyAlerts();
         assertEquals(2, alerts.size());
+        assertEquals(2, lot.parking.patrolAlerts().size());
         assertFalse(alerts.getFirst().active());
         assertTrue(alerts.getLast().active());
         assertEquals("A", alerts.getLast().zoneCode());

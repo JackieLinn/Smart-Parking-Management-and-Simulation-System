@@ -581,6 +581,16 @@ CREATE TABLE IF NOT EXISTS parking_alerts (
     CONSTRAINT ck_parking_alerts_device_component CHECK (alert_type <> 'DEVICE_FAULT' OR device_component IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Zone, device and vehicle travel alerts shown in the control room / 控制中心展示的区域、设备与车辆行驶告警';
 
+CREATE TABLE IF NOT EXISTS alert_patrol_reports (
+    parking_alert_id BIGINT UNSIGNED NOT NULL COMMENT 'Operational alert addressed by the report / 巡逻报告对应的运行告警',
+    officer_id BIGINT UNSIGNED NOT NULL COMMENT 'Patrol officer submitting the report / 提交报告的巡逻员',
+    reported_at DATETIME(6) NOT NULL COMMENT 'Report time in simulated UTC / 报告时间（仿真 UTC）',
+    notes VARCHAR(1000) NOT NULL COMMENT 'Patrol observations or action taken / 巡逻观察结果或采取的措施',
+    PRIMARY KEY (parking_alert_id),
+    CONSTRAINT fk_alert_patrol_report_alert FOREIGN KEY (parking_alert_id) REFERENCES parking_alerts (parking_alert_id),
+    CONSTRAINT fk_alert_patrol_report_officer FOREIGN KEY (officer_id) REFERENCES patrol_officers (patrol_officer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Patrol responses to operational alerts / 运行告警的巡逻处置报告';
+
 CREATE TABLE IF NOT EXISTS payment_transactions (
     payment_transaction_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'Payment transaction primary key / 支付交易主键',
     run_id BIGINT UNSIGNED NOT NULL COMMENT 'Simulation run that initiated the transaction / 发起交易的仿真轮次',

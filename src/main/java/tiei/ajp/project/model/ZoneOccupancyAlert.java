@@ -19,9 +19,15 @@ public class ZoneOccupancyAlert {
     private final int capacity;
     private final Instant detectedAt;
     private final Instant resolvedAt;
+    private final int episode;
 
     public ZoneOccupancyAlert(String zoneCode, int occupiedSpaces, int capacity,
                               Instant detectedAt, Instant resolvedAt) {
+        this(zoneCode, occupiedSpaces, capacity, detectedAt, resolvedAt, 0);
+    }
+
+    public ZoneOccupancyAlert(String zoneCode, int occupiedSpaces, int capacity,
+                              Instant detectedAt, Instant resolvedAt, int episode) {
         this.zoneCode = Objects.requireNonNull(zoneCode, "Zone code is required");
         this.detectedAt = Objects.requireNonNull(detectedAt, "Detection time is required");
         if (this.zoneCode.isBlank() || capacity <= 0 || occupiedSpaces < 0 || occupiedSpaces > capacity) {
@@ -33,6 +39,7 @@ public class ZoneOccupancyAlert {
         this.occupiedSpaces = occupiedSpaces;
         this.capacity = capacity;
         this.resolvedAt = resolvedAt;
+        this.episode = episode;
     }
 
     public String zoneCode() {
@@ -59,6 +66,10 @@ public class ZoneOccupancyAlert {
         return resolvedAt == null;
     }
 
+    public int episode() {
+        return episode;
+    }
+
     /**
      * Marks this period resolved when actual occupancy drops below its threshold.
      *
@@ -70,7 +81,7 @@ public class ZoneOccupancyAlert {
         if (at.isBefore(detectedAt)) {
             throw new IllegalArgumentException("Resolution time precedes detection time");
         }
-        return new ZoneOccupancyAlert(zoneCode, occupiedSpaces, capacity, detectedAt, at);
+        return new ZoneOccupancyAlert(zoneCode, occupiedSpaces, capacity, detectedAt, at, episode);
     }
 
     @Override

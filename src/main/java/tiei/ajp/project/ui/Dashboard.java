@@ -18,6 +18,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
 import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.service.ParkingService.AccessibleSpaceCheck;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 
@@ -262,9 +263,7 @@ public class Dashboard extends JFrame {
         settings.add(runMode);
         settings.add(languageOptions);
         settings.add(themeOptions);
-        JComponent[] navigation = java.util.Arrays.copyOf(links, links.length + 1, JComponent[].class);
-        navigation[links.length] = settings;
-        strip.add(wrappingRow(navigation), BorderLayout.CENTER);
+        strip.add(wrappingRowWithTrailing(settings, links), BorderLayout.CENTER);
         return strip;
     }
 
@@ -361,7 +360,7 @@ public class Dashboard extends JFrame {
                         refresh();
                         return;
                     }
-                    security.updateSnapshot(data.alerts);
+                    security.updateSnapshot(data.alerts, data.runId, data.accessibleChecks);
                     showAlertCount(data.alerts.pending());
                     if (requestedPage != 0) overview.updateAlerts(data.alerts);
                     switch (requestedPage) {
@@ -391,6 +390,8 @@ public class Dashboard extends JFrame {
                         .map(visit -> visit.status() == ParkingSession.Status.EXITED ? visit : visit.snapshot()).toList();
                 data.overview = OverviewData.from(desk, sessions, desk.service.unavailableSpaceIds(),
                         desk.service.zoneOccupancy(), data.alerts, now);
+            } else if (requestedPage == 1) {
+                data.accessibleChecks = desk.service.accessibleSpaceChecks();
             } else if (requestedPage == 3) {
                 data.simulation = simulation.readSnapshot(data.runId);
             }
@@ -409,6 +410,7 @@ public class Dashboard extends JFrame {
     private static class PageData {
         private long runId;
         private ConsoleAlerts alerts;
+        private List<AccessibleSpaceCheck> accessibleChecks = List.of();
         private OverviewData overview;
         private SimulationPanel.Snapshot simulation;
     }

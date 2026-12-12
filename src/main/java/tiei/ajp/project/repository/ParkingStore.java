@@ -67,6 +67,8 @@ public interface ParkingStore extends ParkingTransactions {
 
     List<DeviceAlert> restoreDeviceAlerts();
 
+    List<PatrolAlert> restorePatrolAlerts();
+
     void bill(MonthlyParkingBill bill);
 
     void pass(TransportPassPayment pass);
@@ -76,6 +78,10 @@ public interface ParkingStore extends ParkingTransactions {
     void deviceAlert(DeviceAlert alert);
 
     void overstay(long session, ParkingPenalty penalty);
+
+    void resolveOverstay(long session, Instant at);
+
+    void patrolAlertReport(PatrolAlert.Key alert, PatrolAlert.Report report);
 
     void spaceState(long space, boolean manual, boolean camera, boolean sensor, Instant at);
 

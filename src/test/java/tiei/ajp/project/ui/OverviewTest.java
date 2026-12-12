@@ -28,6 +28,7 @@ import tiei.ajp.project.device.SpaceDevice;
 import tiei.ajp.project.model.SecurityIncident;
 import tiei.ajp.project.model.ZoneOccupancyAlert;
 import tiei.ajp.project.ui.ConsoleAlerts.Type;
+import tiei.ajp.project.model.PatrolAlert;
 import tiei.ajp.project.repository.InMemoryParkingSessionRepository;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 
@@ -104,15 +105,19 @@ public class OverviewTest {
         var entry = new DeviceAlert(DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT, 1, 1L, null, at);
         var exit = new DeviceAlert(DeviceAlert.Type.EXIT_TRAVEL_TIMEOUT, 1, 1L, null, at);
         entry.resolve(at);
+        var overstay = new PatrolAlert(new PatrolAlert.Key(PatrolAlert.Type.PARKING_OVERSTAY, null, 1L, 1L, at),
+                null, new PatrolAlert.Report(1, "Checked", at));
 
         SwingUtilities.invokeAndWait(() -> {
             var overview = new Overview(desk, () -> {});
             var initial = OverviewData.read(desk);
             var snapshot = ConsoleAlerts.capture(List.of(review, closed), List.of(warning, warning.resolve(at)),
-                    List.of(warning), List.of(fault, entry, exit), space -> desk.space(space).code(), session -> "TEST");
+                    List.of(warning), List.of(fault, entry, exit), List.of(overstay),
+                    space -> desk.space(space).code(), session -> "TEST");
             overview.update(new OverviewData(initial.spaces(), List.of(), initial.zoneOccupancy(), snapshot, at));
-            assertEquals("5", ((JLabel) component(overview, "overview-active-alerts")).getText());
-            for (String type : List.of("wrongParking", "occupancyWarning", "allocationPause", "deviceFault", "exitTimeout")) {
+            assertEquals("6", ((JLabel) component(overview, "overview-active-alerts")).getText());
+            for (String type : List.of("wrongParking", "occupancyWarning", "allocationPause", "deviceFault",
+                    "exitTimeout", "parkingOverstay")) {
                 assertEquals("1", ((JLabel) component(overview, "overview-alert-count-" + type)).getText(), type);
             }
             assertEquals("0", ((JLabel) component(overview, "overview-alert-count-entryTimeout")).getText());
