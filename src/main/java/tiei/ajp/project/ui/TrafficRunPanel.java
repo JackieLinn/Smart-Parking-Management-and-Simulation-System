@@ -10,7 +10,6 @@ package tiei.ajp.project.ui;
 import static tiei.ajp.project.ui.UiText.t;
 
 import tiei.ajp.project.application.TrafficRunService;
-import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.simulation.TrafficSettings;
@@ -38,6 +37,7 @@ public class TrafficRunPanel extends JPanel {
     private final Supplier<TrafficSettings> loadSettings;
     private final JButton start = button(t("trafficRunPanel.startSimulation"), true);
     private final JButton restart = button(t("trafficRunPanel.startOver"), false);
+    private final JButton configure = button(t("trafficConfig.title"), false);
     private final JLabel state = label(t("trafficRunPanel.readyToStart"), 13, MUTED, false);
     private final JLabel time = mono("—", 13, INK);
     private final JLabel nextEvent = label("", 12, MUTED, false);
@@ -53,6 +53,7 @@ public class TrafficRunPanel extends JPanel {
         private SwingWorker<Boolean, Void> worker;
         private volatile long firstEntryId;
         private volatile boolean closed;
+        private TrafficSettings nextSettings;
         private TrafficRunPanel view;
         private String status = "trafficRunPanel.readyToStart";
         private String tone = "muted";
@@ -78,6 +79,8 @@ public class TrafficRunPanel extends JPanel {
         renderState();
         start.addActionListener(event -> startTraffic(false));
         restart.setName("traffic-restart");
+        configure.setName("traffic-config");
+        configure.addActionListener(event -> configureTraffic());
         restart.addActionListener(event -> {
             if (JOptionPane.showConfirmDialog(this, t("trafficRunPanel.endThePreviousSimulationAndStartWith"),
                     t("trafficRunPanel.startOver"), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
@@ -96,10 +99,8 @@ public class TrafficRunPanel extends JPanel {
         timing.add(summary, BorderLayout.NORTH);
         timing.add(nextEvent, BorderLayout.SOUTH);
         header.add(timing, BorderLayout.CENTER);
-        JPanel actions = row(8);
-        actions.add(restart);
-        actions.add(start);
-        header.add(wrappingRow(label(t("trafficRunPanel.automaticTraffic"), 18, INK, true), actions), BorderLayout.NORTH);
+        header.add(wrappingRow(label(t("trafficRunPanel.automaticTraffic"), 18, INK, true),
+                restart, start, configure), BorderLayout.NORTH);
         add(header, BorderLayout.NORTH);
         JPanel waiting = tablePanel(t("trafficRunPanel.entryQueue"), waitingCount, "traffic-waiting", waitingRows, 360);
         JPanel settled = tablePanel(t("trafficRunPanel.settledVisits"), settledCount, "traffic-settled", settledRows, 540);
@@ -128,11 +129,13 @@ public class TrafficRunPanel extends JPanel {
         desk.trafficRuns.startPreparing();
         start.setEnabled(false);
         restart.setEnabled(false);
+        configure.setEnabled(false);
+        var nextSettings = controls.nextSettings;
         showState("trafficRunPanel.preparingSimulation", "accent");
         controls.worker = new SwingWorker<>() {
             @Override
             protected Boolean doInBackground() throws InterruptedException {
-                var prepared = desk.trafficRuns.prepare(startOver, loadSettings);
+                var prepared = desk.trafficRuns.prepare(startOver, nextSettings == null ? loadSettings : () -> nextSettings);
                 var run = prepared.simulation();
                 controls.firstEntryId = prepared.firstEntryId();
                 controls.traffic = run;
@@ -163,6 +166,21 @@ public class TrafficRunPanel extends JPanel {
         };
         controls.worker.execute();
         refreshConsole.run();
+    }
+
+    private void configureTraffic() {
+        try {
+            var defaults = loadSettings.get();
+            var selection = TrafficConfigurationPanel.edit(this, defaults,
+                    controls.nextSettings == null ? defaults : controls.nextSettings,
+                    desk.service.parkingLayout(), desk.service.transportStayLimit());
+            if (selection != null) {
+                controls.nextSettings = selection == defaults ? null : selection;
+                configure.setToolTipText(t(controls.nextSettings == null ? "trafficConfig.usingDefaults" : "trafficConfig.usingCustom"));
+            }
+        } catch (RuntimeException error) {
+            JOptionPane.showMessageDialog(this, UiText.error(error), t("trafficConfig.title"), JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void finishTraffic(SwingWorker<Boolean, Void> completed) {
@@ -199,6 +217,8 @@ public class TrafficRunPanel extends JPanel {
         boolean saved = desk.savedRun() != null;
         start.setEnabled(enabled);
         restart.setEnabled(enabled);
+        configure.setEnabled(enabled);
+        configure.setToolTipText(t(controls.nextSettings == null ? "trafficConfig.usingDefaults" : "trafficConfig.usingCustom"));
         restart.setVisible(saved);
         start.setText(saved ? t("trafficRunPanel.resumeLastRun") : controls.traffic == null
                 ? t("trafficRunPanel.startSimulation") : t("trafficRunPanel.startNewRun"));
@@ -245,9 +265,11 @@ public class TrafficRunPanel extends JPanel {
         if (run == null) return new Rows(null, List.of(), List.of());
         Map<Long, ParkingSession> byId = new HashMap<>();
         desk.service.parkingSessions().forEach(session -> byId.put(session.id(), session));
-        List<EntryQueueRequest> entries = desk.service.entryQueueRequests().stream()
+        var entries = desk.service.entryQueueRequests().stream()
                 .filter(entry -> entry.id() >= controls.firstEntryId).toList();
-        var waiting = entries.stream().filter(EntryQueueRequest::waiting)
+        var waiting = entries.stream().filter(entry -> entry.waiting() || run.limitsOnSiteTraffic()
+                        && entry.sessionId() != null && byId.get(entry.sessionId()) != null
+                        && byId.get(entry.sessionId()).status() == ParkingSession.Status.RESERVED)
                 .map(entry -> List.of(entry.request().licensePlate(), entry.gateCode(),
                         java.util.Objects.toString(entry.request().destinationHallCode(), "—"), UiText.time(entry.requestedAt()))).toList();
         var settled = entries.reversed().stream().filter(entry -> entry.sessionId() != null)

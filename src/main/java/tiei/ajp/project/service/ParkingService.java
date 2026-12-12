@@ -92,6 +92,10 @@ public class ParkingService {
         return billingZone;
     }
 
+    public Duration transportStayLimit() {
+        return pricing.includedStayPerVisit();
+    }
+
     public long defaultPatrolOfficerId() {
         return store == null ? 1L : officers.getFirst().id();
     }

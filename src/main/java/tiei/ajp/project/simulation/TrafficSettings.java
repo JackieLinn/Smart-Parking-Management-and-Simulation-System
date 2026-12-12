@@ -15,9 +15,16 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.function.Function;
+
+import tiei.ajp.project.model.ParkingLayout;
+import tiei.ajp.project.model.ParkingZone;
+import tiei.ajp.project.model.UserType;
 
 /**
  * Parameters for a finite run of randomly generated vehicles.
@@ -31,24 +38,35 @@ public class TrafficSettings {
     final int maxArrivalGapSeconds;
     final Duration travelTime;
     final TrafficScenario scenario;
+    private final TrafficScenario baseScenario;
     final boolean automaticMonthlyBilling;
     final int patrolOfficerCount;
     private final Properties savedSettings;
+    private final TrafficConfiguration configuration;
     private String profileJson;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private TrafficSettings(Properties properties, TrafficScenario scenario) {
-        this.scenario = scenario;
+        this(properties, scenario, null);
+    }
+
+    private TrafficSettings(Properties properties, TrafficScenario scenario, TrafficConfiguration configuration) {
+        this.configuration = configuration;
+        baseScenario = scenario;
+        this.scenario = configuration == null ? scenario : scenario.configured(configuration);
         savedSettings = new Properties();
         savedSettings.putAll(properties);
-        timeScale = positiveInt(properties, "timeScale");
-        vehicleCount = positiveInt(properties, "traffic.vehicleCount");
+        timeScale = configuration == null ? positiveInt(properties, "timeScale") : configuration.timeScale();
+        vehicleCount = configuration == null ? positiveInt(properties, "traffic.vehicleCount") : configuration.vehicles();
         referenceSpaces = properties.containsKey("traffic.referenceSpaces")
                 ? positiveInt(properties, "traffic.referenceSpaces") : 0;
-        randomSeed = longValue(properties, "traffic.randomSeed");
-        minArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.minSeconds");
-        maxArrivalGapSeconds = positiveInt(properties, "traffic.arrivalGap.maxSeconds");
-        travelTime = Duration.ofSeconds(positiveInt(properties, "traffic.travelSeconds"));
+        randomSeed = configuration == null ? longValue(properties, "traffic.randomSeed") : configuration.randomSeed();
+        minArrivalGapSeconds = configuration == null ? positiveInt(properties, "traffic.arrivalGap.minSeconds")
+                : configuration.minimumArrivalGap();
+        maxArrivalGapSeconds = configuration == null ? positiveInt(properties, "traffic.arrivalGap.maxSeconds")
+                : configuration.maximumArrivalGap();
+        travelTime = Duration.ofSeconds(configuration == null ? positiveInt(properties, "traffic.travelSeconds")
+                : configuration.travelSeconds());
         String automaticBilling = properties.getProperty("traffic.autoDebitMonthlyBills", "true").strip();
         if (!automaticBilling.equalsIgnoreCase("true") && !automaticBilling.equalsIgnoreCase("false")) {
             throw new IllegalArgumentException("traffic.autoDebitMonthlyBills must be true or false");
@@ -58,7 +76,7 @@ public class TrafficSettings {
         if (maxArrivalGapSeconds < minArrivalGapSeconds) {
             throw new IllegalArgumentException("Traffic arrival maximum must be at least the minimum");
         }
-        if (vehicleCount < scenario.profiles().size()) {
+        if (vehicleCount < this.scenario.profiles().size()) {
             throw new IllegalArgumentException("traffic.vehicleCount must be at least the number of traffic profiles");
         }
     }
@@ -76,7 +94,7 @@ public class TrafficSettings {
     }
 
     int vehicleCountFor(int spaces) {
-        if (referenceSpaces == 0) {
+        if (configuration != null || referenceSpaces == 0) {
             return vehicleCount;
         }
         long scaled = Math.round((double) vehicleCount * spaces / referenceSpaces);
@@ -85,6 +103,51 @@ public class TrafficSettings {
 
     public int patrolOfficerCount() {
         return patrolOfficerCount;
+    }
+
+    public List<String> profileCodes() {
+        return scenario.profiles().stream().map(TrafficVehicleProfile::code).toList();
+    }
+
+    public TrafficConfiguration configurationFor(ParkingLayout layout) {
+        if (configuration != null) return configuration;
+        var plan = scenario.arrivalPlan();
+        return new TrafficConfiguration(timeScale, vehicleCountFor(layout.spaces().size()), randomSeed,
+                (int) travelTime.toSeconds(), minArrivalGapSeconds, maxArrivalGapSeconds,
+                plan == null ? 0 : plan.windowSeconds(), 0, Map.of(),
+                scenario.profiles().stream().map(TrafficVehicleProfile::configuration).toList());
+    }
+
+    public TrafficSettings withConfiguration(TrafficConfiguration options) {
+        var result = new TrafficSettings(savedSettings, baseScenario, options);
+        result.profileJson = profileJson;
+        return result;
+    }
+
+    int maxOnSite() {
+        return configuration == null ? 0 : configuration.maxOnSite();
+    }
+
+    Map<String, Integer> zonePercentages() {
+        return configuration == null ? Map.of() : configuration.zonePercentages();
+    }
+
+    public void validateFor(ParkingLayout layout, Duration transportStayLimit) {
+        scenario.validateFor(layout);
+        if (configuration == null) return;
+        var zones = layout.zones().stream().map(ParkingZone::code).toList();
+        if (!zonePercentages().isEmpty() && !zonePercentages().keySet().equals(Set.copyOf(zones))) {
+            throw new IllegalArgumentException("Zone percentages do not match this airport");
+        }
+        for (var profile : scenario.profiles()) {
+            if (profile.badge() != null && scenario.badges().get(profile.badge().toUpperCase(Locale.ROOT)).type()
+                    == UserType.TRANSPORT_OPERATOR) {
+                int declared = profile.declaredStayMinutes() == null ? profile.maxStayMinutes() : profile.declaredStayMinutes();
+                if (Duration.ofMinutes(declared).compareTo(transportStayLimit) > 0) {
+                    throw new IllegalArgumentException("Transport stay limit: " + profile.code());
+                }
+            }
+        }
     }
 
     static Properties readBundledProperties() {
@@ -114,6 +177,7 @@ public class TrafficSettings {
         root.put("count", count);
         root.set("settings", JSON.valueToTree(savedSettings));
         if (profileJson != null) root.put("profiles", profileJson);
+        if (configuration != null) root.set("configuration", JSON.valueToTree(configuration));
         return root.toString();
     }
 
@@ -125,8 +189,10 @@ public class TrafficSettings {
             });
             settings.putAll(values);
             String profile = root.path("profiles").asText(null);
+            var options = root.get("configuration");
             var result = new TrafficSettings(settings, profile == null ? ordinaryTraffic(settings)
-                    : readScenario(profile, "saved traffic scenario"));
+                    : readScenario(profile, "saved traffic scenario"),
+                    options == null ? null : JSON.treeToValue(options, TrafficConfiguration.class));
             result.profileJson = profile;
             return result;
         } catch (IOException error) {

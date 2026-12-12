@@ -339,6 +339,18 @@ public class TrafficScenario {
         return temporaryUnavailableSeconds;
     }
 
+    TrafficScenario configured(TrafficConfiguration options) {
+        if (options.profiles().size() != profiles.size()
+                || (arrivalPlan == null) != (options.arrivalWindowSeconds() == 0)) {
+            throw new IllegalArgumentException("Configuration does not match the traffic scenario");
+        }
+        List<TrafficVehicleProfile> updated = new ArrayList<>(profiles.size());
+        for (int i = 0; i < profiles.size(); i++) updated.add(profiles.get(i).configured(options.profiles().get(i)));
+        var plan = arrivalPlan == null ? null : arrivalPlan.withWindow(options.arrivalWindowSeconds());
+        return new TrafficScenario(updated, departures, arrivals, airlines, badges, departureOffsetsSeconds,
+                plan, temporaryUnavailableSpacePercent, temporaryUnavailableSeconds);
+    }
+
     static class ArrivalPlan {
         private final long windowSeconds;
         private final int drainHours;
@@ -366,6 +378,17 @@ public class TrafficScenario {
 
         List<ArrivalWave> waves() {
             return waves;
+        }
+
+        ArrivalPlan withWindow(long window) {
+            if (window == windowSeconds) return this;
+            List<ArrivalWave> adjusted = new ArrayList<>(waves.size());
+            for (var wave : waves) {
+                long start = Math.min(window - 1, Math.round((double) wave.offsetSeconds() / windowSeconds * window));
+                long end = Math.round((double) (wave.offsetSeconds() + wave.durationSeconds()) / windowSeconds * window);
+                adjusted.add(new ArrivalWave(start, Math.max(1, end - start), wave.vehicleCount(), wave.hallCode()));
+            }
+            return new ArrivalPlan(window, drainHours, baselineVehicleCount, adjusted);
         }
 
         ArrivalPlan scaledTo(int vehicleCount) {

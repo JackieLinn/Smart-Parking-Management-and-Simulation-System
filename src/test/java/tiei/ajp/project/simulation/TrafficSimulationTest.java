@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -385,6 +386,37 @@ public class TrafficSimulationTest {
         settings.setProperty("traffic.arrivalGap.minSeconds", "10");
         settings.setProperty("traffic.arrivalGap.maxSeconds", "9");
         assertThrows(IllegalArgumentException.class, () -> TrafficSettings.from(settings));
+    }
+
+    @Test
+    void appliedSettingsSurviveTheSnapshotAndControlNewArrivals() throws IOException {
+        var layout = ParkingLayoutLoader.loadDefault();
+        var defaults = TrafficSettings.from(shortTraffic());
+        var base = defaults.configurationFor(layout);
+        var targetZone = layout.zones().getLast();
+        var percentages = new java.util.LinkedHashMap<String, Integer>();
+        layout.zones().forEach(zone -> percentages.put(zone.code(), zone == targetZone ? 100 : 0));
+        var profile = new TrafficConfiguration.Profile(3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        var options = new TrafficConfiguration(120, 3, base.randomSeed(), 45, 2, 2, 0, 1,
+                percentages, List.of(profile));
+        var settings = defaults.withConfiguration(options);
+        var restored = TrafficSettings.fromSnapshot(settings.snapshot(START, 3));
+        assertEquals(options, restored.configurationFor(layout));
+        assertEquals(base, defaults.configurationFor(layout));
+        var parking = parking(layout);
+        assertTrue(new TrafficSimulation(layout, parking, START, restored).runToEnd());
+        var visits = parking.parkingSessions().stream().sorted(java.util.Comparator.comparing(ParkingSession::enteredAt)).toList();
+        assertEquals(3, visits.size());
+        assertEquals(START.plusSeconds(2), parking.entryQueueRequests().get(1).requestedAt());
+        for (int i = 0; i < visits.size(); i++) {
+            var visit = visits.get(i);
+            assertTrue(targetZone.hallCodes().contains(visit.request().destinationHallCode()));
+            assertEquals(Duration.ofMinutes(3), visit.billableDuration());
+            assertEquals(Duration.ofSeconds(45), Duration.between(visit.enteredAt(), visit.parkedAt()));
+            if (i > 0) assertFalse(visit.enteredAt().isBefore(visits.get(i - 1).exitedAt()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new TrafficConfiguration(120, 3, base.randomSeed(),
+                45, 2, 2, 0, 1, Map.of(targetZone.code(), 99), List.of(profile)));
     }
 
     private static ParkingService parking(ParkingLayout layout) {

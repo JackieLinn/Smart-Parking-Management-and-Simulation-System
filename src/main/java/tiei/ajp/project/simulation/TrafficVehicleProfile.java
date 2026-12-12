@@ -234,6 +234,29 @@ public class TrafficVehicleProfile {
         return Duration.ofMinutes(random.nextLong(minStayMinutes, (long) maxStayMinutes + 1));
     }
 
+    TrafficConfiguration.Profile configuration() {
+        return new TrafficConfiguration.Profile(minStayMinutes, maxStayMinutes,
+                declaredStayMinutes == null ? 0 : declaredStayMinutes, wrongParkingPercent, accessibleViolationPercent,
+                entryDelayPercent, entryDelaySeconds, exitDelayPercent, exitDelaySeconds,
+                cameraFaultPercent, sensorFaultPercent, deviceFaultAfterSeconds, deviceFaultDurationSeconds);
+    }
+
+    TrafficVehicleProfile configured(TrafficConfiguration.Profile profile) {
+        if (verifiedAccessiblePermit && profile.accessibleViolation() > 0) {
+            throw new IllegalArgumentException("A verified accessibility permit cannot produce an accessibility violation: " + code);
+        }
+        return new TrafficVehicleProfile(code, sharePercent, platePrefix, lengthMeters, widthMeters, heightMeters,
+                hall, departingFlight, arrivingFlight, airline, badge, profile.minStay(), profile.maxStay(),
+                profile.declaredStay() == 0 ? null : profile.declaredStay(), needsCharging, needsAccessibleSpace,
+                verifiedAccessiblePermit, profile.wrongParking(), profile.accessibleViolation(), profile.entryDelay(),
+                profile.entryDelaySeconds(), profile.exitDelay(), profile.exitDelaySeconds(), profile.cameraFault(),
+                profile.sensorFault(), profile.faultAfterSeconds(), profile.faultDurationSeconds());
+    }
+
+    boolean acceptsHallOverride() {
+        return departingFlight == null && arrivingFlight == null && airline == null;
+    }
+
     public EntryTerminalInput terminalInput(Duration stay, java.time.Instant departingFlightAt,
                                             boolean arrivalTrip) {
         return terminalInput(stay, departingFlightAt, arrivalTrip, null);
@@ -242,8 +265,7 @@ public class TrafficVehicleProfile {
     EntryTerminalInput terminalInput(Duration stay, java.time.Instant departingFlightAt,
                                      boolean arrivalTrip, String hallOverride) {
         Duration declared = declaredStayMinutes == null ? stay : Duration.ofMinutes(declaredStayMinutes);
-        String destination = hallOverride != null && departingFlight == null && arrivingFlight == null && airline == null
-                ? hallOverride : hall;
+        String destination = hallOverride != null && acceptsHallOverride() ? hallOverride : hall;
         return new EntryTerminalInput(destination, departingFlight, arrivingFlight, airline, badge, declared,
                 needsCharging, needsAccessibleSpace, verifiedAccessiblePermit, departingFlightAt, arrivalTrip);
     }

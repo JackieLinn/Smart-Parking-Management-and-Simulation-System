@@ -60,6 +60,7 @@ public class TrafficSimulation {
     private final Map<String, Integer> allocationPauseEpisodesByZone = new HashMap<>();
     private final Map<String, Boolean> allocationWasPausedByZone = new HashMap<>();
     private final Map<String, VehicleVisit> waitingAtEntrance = new HashMap<>();
+    private final List<ZoneDestination> zoneDestinations;
     private final PriorityQueue<ScheduledEvent> events = new PriorityQueue<>(
             Comparator.comparing((ScheduledEvent event) -> event.at).thenComparingLong(event -> event.order));
     private final ZoneId billingZone;
@@ -68,6 +69,7 @@ public class TrafficSimulation {
     private volatile boolean saving;
     private SimulationWriter writer;
     private int arrivalsRemaining;
+    private int onSite;
     private long nextPlate = 1;
     private long nextEventOrder;
 
@@ -92,7 +94,10 @@ public class TrafficSimulation {
         if (clock.timeScale() != settings.timeScale) {
             throw new IllegalArgumentException("Clock rate does not match the traffic settings");
         }
-        settings.scenario.validateFor(layout);
+        settings.validateFor(layout, parking.transportStayLimit());
+        var percentages = settings.zonePercentages();
+        zoneDestinations = layout.zones().stream().filter(zone -> percentages.getOrDefault(zone.code(), 0) > 0)
+                .map(zone -> new ZoneDestination(zone.hallCodes(), percentages.get(zone.code()))).toList();
         if (sharedDevices != null) {
             sharedDevices.resetForRun(resumed == null ? start : resumed.at());
         } else if (resumed != null) {
@@ -112,6 +117,9 @@ public class TrafficSimulation {
         if (store == null || resumed != null) {
             parking.parkingSessions().forEach(session -> usedPlates.add(session.plate()));
             parking.entryQueueRequests().forEach(entry -> usedPlates.add(entry.request().licensePlate()));
+            if (settings.maxOnSite() > 0) {
+                onSite = (int) parking.activeParkingSessions().stream().filter(visit -> visit.enteredAt() != null).count();
+            }
         }
         layout.zones().forEach(zone -> {
             peakOccupiedByZone.put(zone.code(), 0);
@@ -302,6 +310,10 @@ public class TrafficSimulation {
         return clock.timeScale();
     }
 
+    public boolean limitsOnSiteTraffic() {
+        return settings.maxOnSite() > 0;
+    }
+
     public Map<String, Integer> peakOccupiedByZone() {
         return Map.copyOf(peakOccupiedByZone);
     }
@@ -403,6 +415,7 @@ public class TrafficSimulation {
             }
         }
         Instant departureAt = scheduledDepartureAt(profile);
+        if (!zoneDestinations.isEmpty() && profile.acceptsHallOverride()) hallOverride = configuredHall();
         EntryTerminalInput input = profile.terminalInput(stay, departureAt, profile.arrivingFlight() != null,
                 hallOverride);
         var entry = devices.entrance(gate).scan(plate, profile.lengthMeters(), profile.widthMeters(), profile.heightMeters(), input);
@@ -415,6 +428,18 @@ public class TrafficSimulation {
             long gap = visitRandom.nextLong(settings.minArrivalGapSeconds, (long) settings.maxArrivalGapSeconds + 1);
             schedule(clock.instant().plusSeconds(gap), EventType.GENERATE_ARRIVAL, event());
         }
+    }
+
+    private record ZoneDestination(List<String> halls, int percentage) {}
+
+    private String configuredHall() {
+        var draw = new Random(settings.randomSeed ^ Long.rotateLeft(nextPlate, 23));
+        int choice = draw.nextInt(100);
+        for (var destination : zoneDestinations) {
+            choice -= destination.percentage();
+            if (choice < 0) return destination.halls().get(draw.nextInt(destination.halls().size()));
+        }
+        throw new IllegalStateException("Zone percentages do not total 100");
     }
 
     private Instant scheduledDepartureAt(TrafficVehicleProfile profile) {
@@ -523,8 +548,10 @@ public class TrafficSimulation {
             var entrance = devices.entrance(gate);
             VehicleVisit visit = waitingAtEntrance.get(entrance.authorizedPlate());
             while (visit != null) {
+                if (settings.maxOnSite() > 0 && onSite >= settings.maxOnSite()) return;
                 long spaceId = parking.findActiveSessionByPlate(visit.plate).spaceId();
                 entrance.cross(visit.plate);
+                if (settings.maxOnSite() > 0) onSite++;
                 waitingAtEntrance.remove(visit.plate);
                 VehicleVisit admitted = visit;
                 schedule(clock.instant().plusSeconds(admitted.entryTravelSeconds), EventType.VEHICLE_PARKS,
@@ -650,6 +677,7 @@ public class TrafficSimulation {
             }
         }
         exit.cross(visit.plate);
+        if (settings.maxOnSite() > 0) onSite--;
         if (settings.automaticMonthlyBilling
                 && (completed.userType() == UserType.AIRPORT_EMPLOYEE
                 || completed.userType() == UserType.AIRLINE_STAFF)) {

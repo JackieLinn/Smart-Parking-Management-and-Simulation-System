@@ -9,6 +9,7 @@ package tiei.ajp.project.ui;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tiei.ajp.project.simulation.TrafficConfiguration;
 import tiei.ajp.project.simulation.TrafficSettings;
 
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -36,7 +38,15 @@ public class MySqlTrafficRecoveryTest {
 
     @Test
     void resumesSameRunAfterJvmIsKilled() throws Exception {
-        boolean full = Boolean.getBoolean("parking.test.full");
+        runRecovery(Boolean.getBoolean("parking.test.full"), false);
+    }
+
+    @Test
+    void resumesWithTheConfiguredAdmissionLimit() throws Exception {
+        runRecovery(false, true);
+    }
+
+    private void runRecovery(boolean full, boolean custom) throws Exception {
         String scenario = full ? "full-capacity" : "short";
         int expected = full ? 40_000 : 5;
         String schema = "spmss_recovery_" + UUID.randomUUID().toString().replace("-", "");
@@ -51,10 +61,10 @@ public class MySqlTrafficRecoveryTest {
                 try (var reader = DriverManager.getConnection(url, "root", password);
                      var query = reader.createStatement()) {
                     Path interruptedLog = logs.resolve("interrupted.log");
-                    Process interrupted = startWorker(url, password, scenario, 0, interruptedLog);
+                    Process interrupted = startWorker(url, password, scenario, 0, custom, interruptedLog);
                     long run;
                     try {
-                        run = awaitProgress(query, interrupted, full ? 2_500 : 1, interruptedLog);
+                        run = awaitProgress(query, interrupted, full ? 2_500 : 1, custom, interruptedLog);
                         interrupted.destroyForcibly();
                         assertTrue(interrupted.waitFor(15, TimeUnit.SECONDS), "Simulation JVM did not exit");
                     } finally {
@@ -63,12 +73,13 @@ public class MySqlTrafficRecoveryTest {
                     var committed = progress(query);
                     assertEquals(run, committed.runId());
                     assertEquals("RUNNING", committed.status());
-                    assertTrue(committed.generated() > 0 && committed.generated() < expected);
+                    assertTrue(committed.generated() > 0 && committed.generated() <= expected);
+                    if (!custom) assertTrue(committed.generated() < expected);
                     assertEquals(committed.generated(), count(query, "entry_requests", run, "1=1"));
                     assertTrue(count(query, "simulation_events", run, "event_status='PENDING'") > 0);
 
                     Path resumedLog = logs.resolve("resumed.log");
-                    Process resumed = startWorker(url, password, scenario, run, resumedLog);
+                    Process resumed = startWorker(url, password, scenario, run, custom, resumedLog);
                     try {
                         assertTrue(resumed.waitFor(full ? 600 : 60, TimeUnit.SECONDS),
                                 () -> "Resume timed out: " + readLog(resumedLog));
@@ -84,6 +95,19 @@ public class MySqlTrafficRecoveryTest {
                     assertEquals(expected, count(query, "parking_sessions", run, "session_status='EXITED'"));
                     assertEquals(expected, count(query, "parking_charges", run, "1=1"));
                     assertEquals(0, count(query, "simulation_events", run, "event_status='PENDING'"));
+                    if (custom) {
+                        assertEquals(1, scalar(query, """
+                                WITH events AS (
+                                    SELECT entered_at AS at_time, 1 AS change_count FROM parking_sessions
+                                    UNION ALL SELECT exited_at, -1 FROM parking_sessions
+                                ), grouped AS (
+                                    SELECT at_time, SUM(change_count) AS net FROM events GROUP BY at_time
+                                ), totals AS (
+                                    SELECT SUM(net) OVER (ORDER BY at_time) AS on_site FROM grouped
+                                )
+                                SELECT MAX(on_site) FROM totals
+                                """));
+                    }
                 }
             } finally {
                 setup.execute("DROP DATABASE " + schema);
@@ -120,12 +144,12 @@ public class MySqlTrafficRecoveryTest {
         throw new IllegalStateException("Missing MYSQL_ROOT_PASSWORD in compose.yaml");
     }
 
-    private static Process startWorker(String url, String password, String scenario, long run, Path log) throws IOException {
+    private static Process startWorker(String url, String password, String scenario, long run, boolean custom, Path log) throws IOException {
         var java = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         var builder = new ProcessBuilder(java.toString(), "-Xmx1000m", "-cp", classpath,
-                SimulationWorker.class.getName(), scenario, Long.toString(run));
+                SimulationWorker.class.getName(), scenario, Long.toString(run), Boolean.toString(custom));
         builder.environment().put("PARKING_JDBC_URL", url);
         builder.environment().put("PARKING_DB_USER", "root");
         builder.environment().put("PARKING_DB_PASSWORD", password);
@@ -133,11 +157,15 @@ public class MySqlTrafficRecoveryTest {
         return builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
     }
 
-    private static long awaitProgress(Statement query, Process worker, int minimum, Path log) throws Exception {
+    private static long awaitProgress(Statement query, Process worker, int minimum, boolean custom, Path log) throws Exception {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
         while (worker.isAlive() && System.nanoTime() < until) {
             var progress = progress(query);
-            if (progress != null && progress.generated() >= minimum) return progress.runId();
+            if (progress != null && progress.generated() >= minimum
+                    && (!custom || count(query, "parking_sessions", progress.runId(), "entered_at IS NOT NULL AND exited_at IS NULL") == 1
+                    && count(query, "entry_requests", progress.runId(), "request_status IN ('WAITING','ASSIGNED')") > 0)) {
+                return progress.runId();
+            }
             Thread.sleep(25);
         }
         return fail("Simulation did not commit expected progress: " + readLog(log));
@@ -186,6 +214,7 @@ public class MySqlTrafficRecoveryTest {
             var desk = ParkingDesk.load();
             try (var database = desk.database) {
                 long expectedRun = Long.parseLong(args[1]);
+                boolean custom = Boolean.parseBoolean(args[2]);
                 var saved = desk.savedRun();
                 TrafficSettings settings;
                 if (expectedRun == 0) {
@@ -199,7 +228,15 @@ public class MySqlTrafficRecoveryTest {
                     assertEquals(expectedRun, saved.id());
                     settings = TrafficSettings.fromSnapshot(saved.config());
                 }
-                var prepared = desk.trafficRuns.prepare(false, () -> settings);
+                TrafficSettings selected = settings;
+                if (custom && expectedRun == 0) {
+                    var base = settings.configurationFor(database.layout());
+                    selected = settings.withConfiguration(new TrafficConfiguration(60, base.vehicles(), base.randomSeed(),
+                            base.travelSeconds(), 1, 1, 0, 1, Map.of(), base.profiles()));
+                }
+                TrafficSettings nextRunSettings = selected;
+                var prepared = desk.trafficRuns.prepare(false, () -> nextRunSettings);
+                assertEquals(custom, prepared.simulation().limitsOnSiteTraffic());
                 desk.trafficRuns.start(prepared);
                 if (expectedRun == 0) desk.trafficRuns.play(prepared);
                 else {
