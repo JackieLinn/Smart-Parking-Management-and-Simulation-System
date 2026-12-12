@@ -184,7 +184,7 @@ public class MySqlTrafficRecoveryTest {
     public static class SimulationWorker {
         public static void main(String[] args) throws Exception {
             var desk = ParkingDesk.load();
-            try (var database = desk.service.database()) {
+            try (var database = desk.database) {
                 long expectedRun = Long.parseLong(args[1]);
                 var saved = desk.savedRun();
                 TrafficSettings settings;
@@ -208,7 +208,7 @@ public class MySqlTrafficRecoveryTest {
                     var reports = desk.reports;
                     var reportRun = reports.runs().getFirst();
                     assertEquals(expectedRun, reportRun.id());
-                    assertEquals(database.firstFlightDay(), reportRun.start());
+                    assertEquals(database.timetable().firstFlightDay(), reportRun.start());
                     var window = ReportPeriod.RUN.window(reportRun.start().atZone(UiText.ZONE).toLocalDate(),
                             0, reportRun.start(), reportRun.at());
                     var report = reports.finance(reportRun, window.interval(), null);

@@ -15,6 +15,7 @@ import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingUser;
 import tiei.ajp.project.model.SpaceOccupancy;
 import tiei.ajp.project.service.ParkingService;
+import tiei.ajp.project.repository.ParkingStore;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -85,11 +86,7 @@ public class ParkingDeviceController {
         return entry;
     }
 
-    public tiei.ajp.project.repository.ParkingDatabase database() {
-        return parking.database();
-    }
-
-    public synchronized void restore(List<tiei.ajp.project.repository.ParkingDatabase.SpaceState> saved) {
+    public synchronized void restore(List<ParkingStore.SpaceState> saved) {
         for (var item : saved) {
             SpaceState state = requireSpace(item.space());
             state.manuallyDisabled = item.manual();
@@ -97,9 +94,9 @@ public class ParkingDeviceController {
             if (item.camera()) failed.add(SpaceDevice.Component.CAMERA);
             if (item.sensor()) failed.add(SpaceDevice.Component.SENSOR);
             state.failed = failed;
-            state.device.restore(state.manuallyDisabled || parking.database().isClosed(item.space()), failed);
+            state.device.restore(state.manuallyDisabled || parking.permanentlyClosed(item.space()), failed);
         }
-        alerts.addAll(parking.database().restoreDeviceAlerts());
+        alerts.addAll(parking.restoreDeviceAlerts());
         for (var alert : alerts) {
             if (alert.sessionId() == null) continue;
             if (alert.type() == DeviceAlert.Type.ENTRY_TRAVEL_TIMEOUT) reportedEntryTimeouts.add(alert.sessionId());
@@ -131,7 +128,7 @@ public class ParkingDeviceController {
         reportedEntryTimeouts.clear();
         reportedExitTimeouts.clear();
         alerts.clear();
-        var closed = parking.database().closedSpaces();
+        var closed = parking.permanentlyClosedSpaces();
         for (var entry : spaces.entrySet()) {
             SpaceState state = entry.getValue();
             state.manuallyDisabled = false;
@@ -241,12 +238,12 @@ public class ParkingDeviceController {
             SpaceState state = requireSpace(spaceId);
             state.manuallyDisabled = !enabled;
             boolean usable = enabled && state.failed.isEmpty()
-                    && (parking.database() == null || !parking.database().isClosed(spaceId));
+                    && !parking.permanentlyClosed(spaceId);
             if (!enabled || usable) affected.add(spaceId);
             state.device.setEnabled(usable);
         }
         parking.setSpacesUnavailable(affected, !enabled, at);
-        if (parking.database() != null) parking.database().spaceStates(spaceIds, !enabled, at);
+        parking.recordSpaceStates(spaceIds, !enabled, at);
         refreshEntryBarriers();
     }
 
@@ -324,7 +321,7 @@ public class ParkingDeviceController {
 
     private void updateAvailability(long spaceId, SpaceState state, Instant at) {
         boolean enabled = !state.manuallyDisabled && state.failed.isEmpty();
-        if (parking.database() != null && parking.database().isClosed(spaceId)) enabled = false;
+        if (parking.permanentlyClosed(spaceId)) enabled = false;
         parking.setSpaceUnavailable(spaceId, !enabled, at);
         parking.recordSpaceState(spaceId, state.manuallyDisabled, state.failed.contains(SpaceDevice.Component.CAMERA),
                 state.failed.contains(SpaceDevice.Component.SENSOR), at);

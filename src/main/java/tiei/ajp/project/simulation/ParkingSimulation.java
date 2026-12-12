@@ -12,6 +12,8 @@ import tiei.ajp.project.device.ParkingDeviceController;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingUser;
 import tiei.ajp.project.service.ParkingService;
+import tiei.ajp.project.repository.FlightSchedule;
+import tiei.ajp.project.repository.ParkingStore.SpaceState;
 
 import java.util.HashMap;
 import java.util.List;
@@ -23,15 +25,21 @@ import java.time.Instant;
  * Connects simulated drivers to the parking backend for one airport.
  * A scenario sends observations in order and calls the deadline checks after observations for a time step.
  */
-public class ParkingSimulation {
+public class ParkingSimulation implements TrafficDevices {
     private final SimulationClock clock;
+    private final ParkingService parking;
     private final ParkingDeviceController devices;
     private final Map<String, SimulatedEntryGate> entrances = new HashMap<>();
     private final Map<String, SimulatedExitGate> exits = new HashMap<>();
     private final Map<Long, SimulatedSpaceUnit> spaces = new HashMap<>();
 
     public ParkingSimulation(ParkingLayout layout, ParkingService parking, SimulationClock clock) {
-        this(layout, parking, clock, Map.of(), Map.of(), Map.of(), Map.of());
+        this(layout, parking, clock, null);
+    }
+
+    public ParkingSimulation(ParkingLayout layout, ParkingService parking, SimulationClock clock,
+                             FlightSchedule timetable) {
+        this(layout, parking, clock, Map.of(), Map.of(), Map.of(), Map.of(), timetable);
     }
 
     /**
@@ -41,14 +49,21 @@ public class ParkingSimulation {
     public ParkingSimulation(ParkingLayout layout, ParkingService parking, SimulationClock clock,
                              Map<String, String> departures, Map<String, String> arrivals,
                              Map<String, String> airlines, Map<String, ParkingUser> badges) {
+        this(layout, parking, clock, departures, arrivals, airlines, badges, null);
+    }
+
+    private ParkingSimulation(ParkingLayout layout, ParkingService parking, SimulationClock clock,
+                              Map<String, String> departures, Map<String, String> arrivals,
+                              Map<String, String> airlines, Map<String, ParkingUser> badges, FlightSchedule timetable) {
         this.clock = Objects.requireNonNull(clock);
+        this.parking = parking;
         this.devices = new ParkingDeviceController(parking, layout);
         var departureData = Map.copyOf(departures);
         var arrivalData = Map.copyOf(arrivals);
         var airlineData = Map.copyOf(airlines);
         var badgeData = Map.copyOf(badges);
         for (String gate : layout.gates().keySet()) {
-            var entrance = new SimulatedEntryGate(gate, devices, clock, departureData, arrivalData, airlineData, badgeData);
+            var entrance = new SimulatedEntryGate(gate, devices, clock, departureData, arrivalData, airlineData, badgeData, timetable);
             var exit = new SimulatedExitGate(gate, devices, clock);
             entrances.put(gate, entrance);
             exits.put(gate, exit);
@@ -56,7 +71,7 @@ public class ParkingSimulation {
         }
         for (var space : layout.spaces()) {
             var unit = new SimulatedSpaceUnit(space.id(), devices, clock);
-            if (parking.database() != null && parking.database().isClosed(space.id())) unit.setEnabled(false);
+            if (parking.permanentlyClosed(space.id())) unit.setEnabled(false);
             spaces.put(space.id(), unit);
             devices.connectSpace(space.id(), unit);
         }
@@ -90,26 +105,19 @@ public class ParkingSimulation {
         clock.reset(start);
     }
 
-    public void restore(List<tiei.ajp.project.repository.ParkingDatabase.SpaceState> states) {
+    public void restore(List<SpaceState> states) {
         devices.restore(states);
     }
 
-    void clearRun() {
+    public void clearRun() {
         devices.clearRun();
     }
 
-    void setSpacesEnabled(List<Long> spaces, boolean enabled, Instant at) {
+    public void setSpacesEnabled(List<Long> spaces, boolean enabled, Instant at) {
         devices.setSpacesEnabled(spaces, enabled, at);
     }
 
-    void transaction(ParkingService parking, Runnable work) {
-        withParkingState(parking, () -> parking.database().transaction(() -> {
-            work.run();
-            return null;
-        }));
-    }
-
-    void withParkingState(ParkingService parking, Runnable work) {
+    public void withParkingState(Runnable work) {
         synchronized (devices) {
             synchronized (parking) {
                 work.run();
@@ -117,7 +125,7 @@ public class ParkingSimulation {
         }
     }
 
-    void configureScenario(TrafficScenario scenario) {
+    public void configureScenario(TrafficScenario scenario) {
         for (SimulatedEntryGate entrance : entrances.values()) {
             entrance.configureDirectories(scenario.departures(), scenario.arrivals(), scenario.airlines(),
                     scenario.badges());

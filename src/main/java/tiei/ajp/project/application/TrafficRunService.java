@@ -13,7 +13,9 @@ import java.time.Duration;
 import java.util.function.Supplier;
 import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingSession;
-import tiei.ajp.project.repository.ParkingDatabase;
+import tiei.ajp.project.repository.FlightSchedule;
+import tiei.ajp.project.repository.SimulationStore;
+import tiei.ajp.project.repository.SimulationStore.Run;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.simulation.ParkingSimulation;
 import tiei.ajp.project.simulation.SimulationClock;
@@ -24,14 +26,19 @@ public class TrafficRunService {
     private final ParkingService parking;
     private final SimulationClock clock;
     private final ParkingSimulation devices;
+    private final FlightSchedule timetable;
+    private final SimulationStore store;
     private volatile Clock idleClock = Clock.systemUTC();
     private volatile TrafficSimulation current;
     private volatile TrafficSimulation latest;
     private volatile boolean starting;
     private volatile boolean recoveryRequired;
-    private volatile ParkingDatabase.Run saved;
+    private volatile Run saved;
 
-    public TrafficRunService(ParkingService parking, SimulationClock clock, ParkingSimulation devices) {
+    public TrafficRunService(ParkingService parking, SimulationClock clock, ParkingSimulation devices,
+                             FlightSchedule timetable, SimulationStore store) {
+        this.timetable = timetable;
+        this.store = store;
         this.parking = parking;
         this.clock = clock;
         this.devices = devices;
@@ -42,7 +49,7 @@ public class TrafficRunService {
         return run == null ? idleClock.instant() : run.playbackTime();
     }
 
-    public void restore(ParkingDatabase.Run run) {
+    public void restore(Run run) {
         setTime(run.at());
         if ("Automatic traffic".equals(run.name())) {
             saved = run;
@@ -50,7 +57,7 @@ public class TrafficRunService {
         }
     }
 
-    public ParkingDatabase.Run savedRun() {
+    public Run savedRun() {
         return saved;
     }
 
@@ -74,7 +81,6 @@ public class TrafficRunService {
         var saved = this.saved;
         if (restart && saved == null) throw new StartFailure(StartProblem.NO_SAVED_RUN);
         long firstEntry;
-        var database = parking.database();
         synchronized (parking) {
             var existing = parking.entryQueueRequests();
             if (saved == null && (parking.parkingSessions().stream()
@@ -82,12 +88,12 @@ public class TrafficRunService {
                     || existing.stream().anyMatch(EntryQueueRequest::waiting))) {
                 throw new StartFailure(StartProblem.ACTIVE_VISITS);
             }
-            firstEntry = database != null || existing.isEmpty() ? 1 : existing.getLast().id() + 1;
+            firstEntry = store != null || existing.isEmpty() ? 1 : existing.getLast().id() + 1;
         }
         TrafficSettings settings = saved == null || restart ? defaults.get() : TrafficSettings.fromSnapshot(saved.config());
         clock.setTimeScale(settings.timeScale());
-        Instant start = database == null ? now() : database.firstFlightDay();
-        var simulation = new TrafficSimulation(parking.parkingLayout(), parking, start, settings, clock, devices,
+        Instant start = timetable == null ? now() : timetable.firstFlightDay();
+        var simulation = new TrafficSimulation(parking.parkingLayout(), parking, start, settings, clock, devices, store,
                 restart ? null : saved, restart ? saved : null);
         return new PreparedRun(simulation, firstEntry);
     }
@@ -103,7 +109,7 @@ public class TrafficRunService {
         try {
             return run.simulation().runAtConfiguredSpeed();
         } catch (RuntimeException error) {
-            if (parking.database() != null) recoveryRequired = true;
+            if (store != null) recoveryRequired = true;
             throw error;
         }
     }

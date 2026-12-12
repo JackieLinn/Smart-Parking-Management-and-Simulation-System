@@ -16,7 +16,7 @@ import java.util.Objects;
 /**
  * Simulates a sensor triggering a space camera on arrival and departure.
  */
-public class SimulatedSpaceUnit implements SpaceDevice {
+public class SimulatedSpaceUnit implements SpaceDevice, TrafficDevices.ParkingSpot {
     private final long spaceId;
     private final ParkingDeviceController controller;
     private final SimulationClock clock;

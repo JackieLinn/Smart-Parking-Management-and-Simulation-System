@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import tiei.ajp.project.repository.ParkingDatabase.CurrencyTotal;
-import tiei.ajp.project.repository.ParkingDatabase.ReportPayment;
+import tiei.ajp.project.repository.ReportingStore.CurrencyTotal;
+import tiei.ajp.project.repository.ReportingStore.ReportPayment;
 
 public record FinanceReport(List<ReportPayment> payments, Map<String, BigDecimal> collected,
                             Map<String, BigDecimal> outstanding, Map<String, Map<String, BigDecimal>> byType,

@@ -11,8 +11,8 @@ import java.util.ArrayList;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-import tiei.ajp.project.repository.ParkingDatabase;
-import tiei.ajp.project.utils.Jdbc.WriteBatch;
+import tiei.ajp.project.repository.SimulationStore;
+import tiei.ajp.project.repository.SimulationStore.WriteBatch;
 
 public class SimulationWriter implements AutoCloseable {
     private final ArrayBlockingQueue<WriteBatch> pending = new ArrayBlockingQueue<>(128);
@@ -20,8 +20,8 @@ public class SimulationWriter implements AutoCloseable {
     private volatile boolean closing;
     private volatile Throwable failure;
 
-    SimulationWriter(ParkingDatabase database) {
-        thread = Thread.ofPlatform().name("simulation-mysql-writer").start(() -> write(database));
+    SimulationWriter(SimulationStore store) {
+        thread = Thread.ofPlatform().name("simulation-mysql-writer").start(() -> write(store));
     }
 
     void submit(WriteBatch batch) throws InterruptedException {
@@ -34,7 +34,7 @@ public class SimulationWriter implements AutoCloseable {
             throw new IllegalStateException("MySQL write failed. Reopen the console to resume.", failure);
     }
 
-    private void write(ParkingDatabase database) {
+    private void write(SimulationStore store) {
         var transaction = new ArrayList<WriteBatch>();
         try {
             while (!closing || !pending.isEmpty()) {
@@ -44,7 +44,7 @@ public class SimulationWriter implements AutoCloseable {
                 WriteBatch next = pending.poll(8, TimeUnit.MILLISECONDS);
                 if (next != null) transaction.add(next);
                 pending.drainTo(transaction, 8 - transaction.size());
-                database.writeBatches(transaction);
+                store.writeBatches(transaction);
                 transaction.clear();
             }
         } catch (InterruptedException | RuntimeException | Error error) {

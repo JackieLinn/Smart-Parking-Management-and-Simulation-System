@@ -10,6 +10,7 @@ package tiei.ajp.project.repository;
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.model.*;
 import tiei.ajp.project.utils.Jdbc;
+import tiei.ajp.project.repository.SimulationStore.Run;
 import tiei.ajp.project.utils.Jdbc.Key;
 import tiei.ajp.project.utils.ParkingLayoutLoader;
 import tiei.ajp.project.utils.ParkingPricingLoader;
@@ -28,7 +29,7 @@ import java.util.function.Supplier;
 /**
  * Owns the JDBC connection and the database identifiers used by one parking console.
  */
-public class ParkingDatabase implements AutoCloseable {
+public class ParkingDatabase implements ParkingStore, AutoCloseable {
     private final Jdbc jdbc;
     private final ParkingSql sql;
     private final long airport;
@@ -36,6 +37,9 @@ public class ParkingDatabase implements AutoCloseable {
     private String pricingJson;
     private final ParkingLayout layout;
     private final ZoneId zone;
+    private final MySqlFlightSchedule timetable;
+    private final SimulationStore simulations;
+    private final ReportingStore reports;
     private final Map<String, Long> halls;
     private final Map<String, Long> zones;
     private final Map<String, Long> gates;
@@ -45,9 +49,6 @@ public class ParkingDatabase implements AutoCloseable {
     private final Set<Long> closedSpaces = new HashSet<>();
     private final Map<Long, String> zoneCodes = new HashMap<>();
     private final List<PatrolOfficer> officers;
-    private final List<Flight> flights;
-    private final Map<LocalDate, List<Flight>> flightsByDay = new HashMap<>();
-    private final Map<String, Long> flightIds = new HashMap<>();
     private final Map<Long, Object> requests = new HashMap<>();
     private final Map<Long, Key> requestKeys = new HashMap<>();
     private final Map<Long, Key> sessionKeys = new HashMap<>();
@@ -64,8 +65,6 @@ public class ParkingDatabase implements AutoCloseable {
     private List<ParkingSession> visitSnapshot = List.of();
     private List<SecurityIncident> incidentSnapshot = List.of();
     private volatile long run;
-    private long historyCacheRun;
-    private List<ParkingSession> historyCache = List.of();
     private long nextIncident = 1;
     // Keep live console IDs increasing and separate from IDs loaded on resume.
     private long nextLiveId = 1L << 62;
@@ -111,17 +110,14 @@ public class ParkingDatabase implements AutoCloseable {
         }
         officers = List.copyOf(sql.officers(airport, row -> new PatrolOfficer(row.getLong(1), row.getString(2),
                 row.getString(3))));
-        flights = List.copyOf(sql.flights(airport, row -> new Flight(row.getLong("flight_id"),
-                row.getString("flight_number"), row.getString("flight_direction"),
-                row.getObject("service_date", LocalDate.class), Jdbc.instant(row, "scheduled_at"),
-                row.getString("hall_code"), row.getString("airline_code"))));
-        for (Flight flight : flights) {
-            flightsByDay.computeIfAbsent(flight.day(), ignored -> new ArrayList<>()).add(flight);
-            flightIds.put(flight.day() + ":" + flight.direction() + ":" + flight.number(), flight.id());
-        }
-        if (flights.isEmpty() || officers.isEmpty()) {
+        timetable = new MySqlFlightSchedule(sql, airport, zone);
+        if (timetable.isEmpty() || officers.isEmpty()) {
             throw new IllegalStateException("Import flights and patrol officers before starting the console");
         }
+        simulations = new MySqlSimulationStore(jdbc, sql, airport, this::runId,
+                request -> databaseId(request, requestKeys), incident -> incidentIds.getOrDefault(incident, incident));
+        reports = new MySqlReportingStore(jdbc, sql, airport, this::runId, this::loadVisits,
+                () -> List.copyOf(visits.values()));
     }
 
     public static ParkingDatabase open() throws IOException {
@@ -178,9 +174,16 @@ public class ParkingDatabase implements AutoCloseable {
         return closedSpaces.contains(space);
     }
 
-    public Instant firstFlightDay() {
-        LocalDate first = flights.stream().map(Flight::day).min(LocalDate::compareTo).orElseThrow();
-        return first.atStartOfDay(zone).toInstant();
+    public FlightSchedule timetable() {
+        return timetable;
+    }
+
+    public SimulationStore simulations() {
+        return simulations;
+    }
+
+    public ReportingStore reports() {
+        return reports;
     }
 
     public Instant latestHistoryTime() {
@@ -196,92 +199,12 @@ public class ParkingDatabase implements AutoCloseable {
         sql.manualProgress(run, at);
     }
 
-    /**
-     * Resolves simulated flight trips against the imported timetable.
-     */
-    public Flight flight(String number, String direction, String airline, Instant at) {
-        var day = at.atZone(zone).toLocalDate();
-        var daily = flightsByDay.getOrDefault(day, List.of());
-        for (Flight flight : daily) {
-            if (flight.number().equals(number) && flight.direction().equals(direction)) return flight;
-        }
-        Flight best = null;
-        long difference = Long.MAX_VALUE;
-        for (Flight flight : daily) {
-            if (direction != null && !flight.direction().equals(direction)) continue;
-            if (airline != null && !flight.airline().equals(airline)) continue;
-            long seconds = Math.abs(Duration.between(at, flight.at()).getSeconds());
-            if (seconds < difference) {
-                best = flight;
-                difference = seconds;
-            }
-        }
-        if (best == null) throw new IllegalArgumentException("No matching MySQL flight on " + day);
-        return best;
-    }
-
-    public static class Flight {
-        private final long id;
-        private final String number;
-        private final String direction;
-        private final LocalDate day;
-        private final Instant at;
-        private final String hall;
-        private final String airline;
-
-        Flight(long id, String number, String direction, LocalDate day, Instant at, String hall, String airline) {
-            this.id = id;
-            this.number = number;
-            this.direction = direction;
-            this.day = day;
-            this.at = at;
-            this.hall = hall;
-            this.airline = airline;
-        }
-
-        public long id() {
-            return id;
-        }
-
-        public String number() {
-            return number;
-        }
-
-        public String direction() {
-            return direction;
-        }
-
-        public LocalDate day() {
-            return day;
-        }
-
-        public Instant at() {
-            return at;
-        }
-
-        public String hall() {
-            return hall;
-        }
-
-        public String airline() {
-            return airline;
-        }
-    }
-
     public <T> T transaction(Supplier<T> action) {
         return jdbc.transaction(action);
     }
 
     public boolean inTransaction() {
         return jdbc.inTransaction();
-    }
-
-    public Jdbc.WriteBatch recordWrites(Runnable action) {
-        return jdbc.recordWrites(action);
-    }
-
-    public void writeBatches(List<Jdbc.WriteBatch> batches) {
-        jdbc.writeBatches(batches);
     }
 
     private long liveId(Key key, Map<Long, Key> keys) {
@@ -324,12 +247,6 @@ public class ParkingDatabase implements AutoCloseable {
         return run;
     }
 
-    public void cancelUnfinishedRun(long runId) {
-        if (runId != run || sql.cancelRun(runId, airport) != 1) {
-            throw new IllegalStateException("This simulation is no longer available to restart");
-        }
-    }
-
     public void finishManualRun() {
         if (run != 0) sql.finishManualRun(run);
     }
@@ -357,54 +274,6 @@ public class ParkingDatabase implements AutoCloseable {
         visitSnapshot = null;
         loadIncidents();
         return current;
-    }
-
-    public static class Run {
-        private final long id;
-        private final String name;
-        private final Instant at;
-        private final String layoutHash;
-        private final String config;
-        private final String progress;
-        private final String pricing;
-
-        Run(long id, String name, Instant at, String layoutHash, String config, String progress, String pricing) {
-            this.id = id;
-            this.name = name;
-            this.at = at;
-            this.layoutHash = layoutHash;
-            this.config = config;
-            this.progress = progress;
-            this.pricing = pricing;
-        }
-
-        public long id() {
-            return id;
-        }
-
-        public String name() {
-            return name;
-        }
-
-        public Instant at() {
-            return at;
-        }
-
-        String layoutHash() {
-            return layoutHash;
-        }
-
-        public String config() {
-            return config;
-        }
-
-        public String progress() {
-            return progress;
-        }
-
-        String pricing() {
-            return pricing;
-        }
     }
 
     private List<EntryQueueRequest> loadRequests(long runId, boolean restore) {
@@ -498,76 +367,6 @@ public class ParkingDatabase implements AutoCloseable {
         return latest.isEmpty() ? List.of() : loadVisits(latest.getFirst());
     }
 
-    public List<ParkingSession> history(long runId) {
-        if (runId == run) return List.copyOf(visits.values());
-        if (historyCacheRun != runId) {
-            historyCache = List.copyOf(loadVisits(runId));
-            historyCacheRun = runId;
-        }
-        return historyCache;
-    }
-
-    public List<ReportRun> reportRuns() {
-        return sql.reportRuns(airport, row -> {
-            String start = row.getString("scenario_start");
-            Instant end = Jdbc.instant(row, "simulation_time");
-            Instant first = Jdbc.instant(row, "first_request");
-            return new ReportRun(row.getLong("run_id"), row.getString("run_name"), end,
-                    start == null ? Objects.requireNonNullElse(first, end) : Instant.parse(start));
-        });
-    }
-
-    public record ReportPayment(long id, String type, String method, BigDecimal amount,
-                                String currency, Instant at, String plate) {}
-
-    public record CurrencyTotal(String currency, BigDecimal amount) {}
-
-    public record FinanceData(List<ReportPayment> payments, List<CurrencyTotal> outstanding) {}
-
-    public FinanceData financeData(long run, Instant from, Instant until, String type) {
-        return jdbc.transaction(() -> new FinanceData(
-                sql.reportPayments(run, from, until, type, row -> new ReportPayment(row.getLong("payment_transaction_id"),
-                        row.getString("transaction_type"), row.getString("payment_method"), row.getBigDecimal("amount"),
-                        row.getString("currency_code"), Jdbc.instant(row, "completed_at"), row.getString("plate"))),
-                sql.unpaidMonthlyTotals(run, row -> new CurrencyTotal(row.getString("currency_code"),
-                        row.getBigDecimal("amount")))));
-    }
-
-    public static class ReportRun {
-        private final long id;
-        private final String name;
-        private final Instant at;
-        private final Instant start;
-
-        ReportRun(long id, String name, Instant at, Instant start) {
-            this.id = id;
-            this.name = name;
-            this.at = at;
-            this.start = start;
-        }
-
-        public long id() {
-            return id;
-        }
-
-        public String name() {
-            return name;
-        }
-
-        public Instant at() {
-            return at;
-        }
-
-        public Instant start() {
-            return start;
-        }
-
-        @Override
-        public String toString() {
-            return "#" + id + " · " + name;
-        }
-    }
-
     private void loadIncidents() {
         Map<Long, List<PatrolMessage>> messages = new HashMap<>();
         sql.runPatrol(run, row -> {
@@ -654,120 +453,9 @@ public class ParkingDatabase implements AutoCloseable {
                 row.getBoolean("manually_disabled"), row.getBoolean("camera_failed"), row.getBoolean("sensor_failed")));
     }
 
-    public static class SpaceState {
-        private final long space;
-        private final boolean manual;
-        private final boolean camera;
-        private final boolean sensor;
-
-        SpaceState(long space, boolean manual, boolean camera, boolean sensor) {
-            this.space = space;
-            this.manual = manual;
-            this.camera = camera;
-            this.sensor = sensor;
-        }
-
-        public long space() {
-            return space;
-        }
-
-        public boolean manual() {
-            return manual;
-        }
-
-        public boolean camera() {
-            return camera;
-        }
-
-        public boolean sensor() {
-            return sensor;
-        }
-    }
-
-    public void appendEvent(long sequence, String type, Instant at, String payload) {
-        sql.simulationEvents(values("run_id", run, "event_sequence", sequence, "event_type", type,
-                "scheduled_at", at, "event_status", "PENDING", "event_payload", payload));
-    }
-
-    public void appendInitialEvents(String events) {
-        sql.initialEvents(run, events);
-    }
-
-    public void completeEvents(String sequences) {
-        sql.completeEvents(run, sequences);
-    }
-
-    public long nextEvent() {
-        return sql.maxEvent(run, row -> row.getLong("seq")).getFirst() + 1;
-    }
-
-    public void appendPatrolResponse(long sequence, Instant at, long incident) {
-        sql.patrolResponse(values("run", run, "sequence", sequence, "at", at,
-                "incident", incidentIds.getOrDefault(incident, incident)));
-    }
-
-    public List<Event> pendingEvents() {
-        return sql.pendingEvents(run, row -> new Event(row.getLong("event_sequence"), row.getString("event_type"),
-                Jdbc.instant(row, "scheduled_at"), row.getString("event_payload")));
-    }
-
-    public static class Event {
-        private final long sequence;
-        private final String type;
-        private final Instant at;
-        private final String payload;
-
-        Event(long sequence, String type, Instant at, String payload) {
-            this.sequence = sequence;
-            this.type = type;
-            this.at = at;
-            this.payload = payload;
-        }
-
-        public long sequence() {
-            return sequence;
-        }
-
-        public String type() {
-            return type;
-        }
-
-        public Instant at() {
-            return at;
-        }
-
-        public String payload() {
-            return payload;
-        }
-    }
-
-    public void checkpoint(long sequence, Instant at, String payload) {
-        sql.simulationCheckpoints(values("run_id", run, "checkpoint_sequence", sequence,
-                "last_completed_event_sequence", sequence, "simulation_time", at, "state_schema_version", 1,
-                "state_payload", payload, "payload_sha256", sha256(payload)));
-    }
-
-    public void saveProgress(String state, Instant at, int generated) {
-        sql.saveProgress(values("run", run, "state", state, "at", at, "generated", generated));
-    }
-
-    public void waitingPlan(long request, String payload) {
-        sql.setWaitingPlan(databaseId(request, requestKeys), payload);
-    }
-
-    public List<String> waitingPlans() {
-        return sql.waitingPlans(run, row -> row.getString(1));
-    }
-
     private Long localSpace(Long databaseId) {
         return databaseId == null ? null : localSpaces.get(databaseId);
     }
-
-    public void updateRun(String status, Instant at, int generated) {
-        sql.runState(values("status", status, "at", at, "finished", status.equals("RUNNING") ? null : Instant.now(),
-                "generated_vehicle_count", generated, "id", run));
-    }
-
 
     public ParkingUser onboard(ParkingUser prototype, ParkingRequest request, double[] dimensions) {
         if (prototype == null) return null;
@@ -817,8 +505,8 @@ public class ParkingDatabase implements AutoCloseable {
     }
 
     public long addRequest(ParkingRequest request, ParkingUser user, String gate, Instant at, double[] dimensions) {
-        Long departure = flightId(request.departingFlightNumber(), "DEPARTURE", at);
-        Long arrival = flightId(request.arrivingFlightNumber(), "ARRIVAL", at);
+        Long departure = timetable.flightId(request.departingFlightNumber(), "DEPARTURE", at);
+        Long arrival = timetable.flightId(request.arrivingFlightNumber(), "ARRIVAL", at);
         var key = sql.entryRequests(values(
                 "run_id", run, "gate_id", gates.get(gate), "request_status", "WAITING",
                 "license_plate", request.licensePlate(), "user_id", user == null ? null : databaseId(user.id(), accountKeys),
@@ -837,12 +525,6 @@ public class ParkingDatabase implements AutoCloseable {
         return liveId(key, requestKeys);
     }
 
-    private Long flightId(String number, String direction, Instant at) {
-        if (number == null) return null;
-        Long id = flightIds.get(at.atZone(zone).toLocalDate() + ":" + direction + ":" + number);
-        return id == null ? flight(number, direction, null, at).id() : id;
-    }
-
     public long addSession(long entry, String gate, ParkingRequest request, ParkingUser user, long space,
                            Instant requestedAt, Instant assignedAt) {
         Object entryKey = databaseId(entry, requestKeys);
@@ -852,8 +534,8 @@ public class ParkingDatabase implements AutoCloseable {
                 "user_type_snapshot", user == null ? UserType.OCCASIONAL : user.type(),
                 "vehicle_type_snapshot", request.vehicleType(), "assigned_space_id", spaces.get(space),
                 "resolved_hall_id", halls.get(request.destinationHallCode()),
-                "departing_flight_id", flightId(request.departingFlightNumber(), "DEPARTURE", requestedAt),
-                "arriving_flight_id", flightId(request.arrivingFlightNumber(), "ARRIVAL", requestedAt),
+                "departing_flight_id", timetable.flightId(request.departingFlightNumber(), "DEPARTURE", requestedAt),
+                "arriving_flight_id", timetable.flightId(request.arrivingFlightNumber(), "ARRIVAL", requestedAt),
                 "airline_id", airlines.get(request.airlineCode()), "intended_stay_seconds", request.intendedStay().toSeconds(),
                 "needs_charging", request.needsCharging(), "needs_accessible_space", request.needsAccessibleSpace(),
                 "accessible_permit_verified", request.hasAccessiblePermit(), "session_status", "RESERVED",
@@ -1114,13 +796,13 @@ public class ParkingDatabase implements AutoCloseable {
         return result;
     }
 
-    private static Map<String, Object> values(Object... items) {
+    static Map<String, Object> values(Object... items) {
         Map<String, Object> result = new HashMap<>();
         for (int index = 0; index < items.length; index += 2) result.put((String) items[index], items[index + 1]);
         return result;
     }
 
-    private static String sha256(String value) {
+    static String sha256(String value) {
         try {
             return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));

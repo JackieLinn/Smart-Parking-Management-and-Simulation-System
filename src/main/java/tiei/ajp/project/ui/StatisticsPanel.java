@@ -10,7 +10,7 @@ package tiei.ajp.project.ui;
 import static tiei.ajp.project.ui.UiText.t;
 
 import tiei.ajp.project.application.OccupancyReport;
-import tiei.ajp.project.repository.ParkingDatabase.ReportRun;
+import tiei.ajp.project.repository.ReportingStore.ReportRun;
 
 import java.awt.*;
 import java.awt.event.*;
@@ -326,7 +326,8 @@ public class StatisticsPanel extends JPanel {
     }
 
     private record StatisticsResult(List<ReportRun> runs, ReportRun chosen, ReportPeriod.Window window,
-                                    OccupancyReport report) {}
+                                    OccupancyReport report) {
+    }
 
     private void showReport(OccupancyReport stats, ReportPeriod.Window window, String selection) {
         range.setText(window.description() + " / " + selection);

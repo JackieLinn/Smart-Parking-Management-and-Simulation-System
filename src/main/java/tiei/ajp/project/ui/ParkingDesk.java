@@ -15,6 +15,7 @@ import tiei.ajp.project.application.TrafficRunService;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSpace;
 import tiei.ajp.project.repository.ParkingDatabase;
+import tiei.ajp.project.repository.SimulationStore.Run;
 import tiei.ajp.project.service.ParkingService;
 import tiei.ajp.project.simulation.ParkingSimulation;
 import tiei.ajp.project.simulation.SimulationClock;
@@ -42,6 +43,7 @@ public class ParkingDesk {
     final List<String> hallCodes;
     final Map<String, List<String>> zoneHalls;
     private final ParkingLayout layout;
+    final ParkingDatabase database;
     private final Map<Long, ParkingSpace> spacesById;
     private final Map<Long, ParkingAisle> aislesById;
     final ParkingSimulation devices;
@@ -49,8 +51,13 @@ public class ParkingDesk {
     private Instant initialReportTime;
 
     ParkingDesk(ParkingService service, int timeScale) {
+        this(service, timeScale, null);
+    }
+
+    private ParkingDesk(ParkingService service, int timeScale, ParkingDatabase database) {
+        this.database = database;
         this.service = Objects.requireNonNull(service);
-        reports = new ParkingReportingService(service);
+        reports = new ParkingReportingService(service, database == null ? null : database.reports());
         layout = service.parkingLayout();
         spaces = layout.spaces();
         hallCodes = layout.hallCodes();
@@ -61,8 +68,10 @@ public class ParkingDesk {
         aislesById = layout.aisles().stream()
                 .collect(Collectors.toUnmodifiableMap(ParkingAisle::id, Function.identity()));
         var simulationClock = new SimulationClock(Instant.now(), timeScale);
-        devices = new ParkingSimulation(layout, service, simulationClock);
-        trafficRuns = new TrafficRunService(service, simulationClock, devices);
+        var timetable = database == null ? null : database.timetable();
+        devices = new ParkingSimulation(layout, service, simulationClock, timetable);
+        trafficRuns = new TrafficRunService(service, simulationClock, devices, timetable,
+                database == null ? null : database.simulations());
     }
 
     /**
@@ -77,8 +86,8 @@ public class ParkingDesk {
         try {
             database = ParkingDatabase.open();
             var resumed = database.resume();
-            var desk = new ParkingDesk(new ParkingService(database), settings.timeScale());
-            desk.initialReportTime = database.firstFlightDay();
+            var desk = new ParkingDesk(new ParkingService(database), settings.timeScale(), database);
+            desk.initialReportTime = database.timetable().firstFlightDay();
             if (resumed != null) {
                 var states = database.restoreSpaces();
                 desk.service.restoreDatabaseState(states);
@@ -124,13 +133,13 @@ public class ParkingDesk {
         return initialReportTime;
     }
 
-    ParkingDatabase.Run savedRun() {
+    Run savedRun() {
         return trafficRuns.savedRun();
     }
 
     void close() {
-        if (service.database() != null) {
-            Thread.startVirtualThread(service.database()::close);
+        if (database != null) {
+            Thread.startVirtualThread(database::close);
         }
     }
 

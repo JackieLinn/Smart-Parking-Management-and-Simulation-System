@@ -272,7 +272,8 @@ public class Dashboard extends JFrame {
     }
 
     private void checkSystemTheme() {
-        if (closed || replacing || detectingTheme || ConsolePreferences.theme() != ConsolePreferences.Theme.SYSTEM) return;
+        if (closed || replacing || detectingTheme || ConsolePreferences.theme() != ConsolePreferences.Theme.SYSTEM)
+            return;
         detectingTheme = true;
         new SwingWorker<Boolean, Void>() {
             @Override
@@ -358,8 +359,7 @@ public class Dashboard extends JFrame {
                         refresh();
                         return;
                     }
-                    var database = desk.service.database();
-                    if (database != null && data.runId != database.runId()) {
+                    if (data.runId != desk.service.runId()) {
                         refresh();
                         return;
                     }
@@ -388,8 +388,7 @@ public class Dashboard extends JFrame {
             var pauses = desk.service.zoneAllocationPauses();
             var deviceAlerts = desk.devices.alerts();
             var data = new PageData();
-            var database = desk.service.database();
-            data.runId = database == null ? 0 : database.runId();
+            data.runId = desk.service.runId();
             data.alertCount = (int) (incidents.stream()
                     .filter(incident -> incident.isOpen() || incident.status() == SecurityIncident.Status.REVIEW_REQUIRED)
                     .count() + warnings.stream().filter(alert -> alert.active()).count()

@@ -18,9 +18,10 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
+
 import tiei.ajp.project.application.FinanceReport;
-import tiei.ajp.project.repository.ParkingDatabase.ReportPayment;
-import tiei.ajp.project.repository.ParkingDatabase.ReportRun;
+import tiei.ajp.project.repository.ReportingStore.ReportPayment;
+import tiei.ajp.project.repository.ReportingStore.ReportRun;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 import static tiei.ajp.project.ui.UiText.t;
@@ -73,7 +74,8 @@ public class FinancePanel extends JPanel {
             hourField.setVisible(period.getSelectedItem() == ReportPeriod.HOUR);
         });
         run.addActionListener(event -> {
-            if (!updating && run.getSelectedItem() instanceof ReportRun selected) date.setValue(Date.from(selected.start()));
+            if (!updating && run.getSelectedItem() instanceof ReportRun selected)
+                date.setValue(Date.from(selected.start()));
         });
         var search = button(t("statisticsPanel.search"), true);
         search.addActionListener(event -> load());
@@ -176,7 +178,8 @@ public class FinancePanel extends JPanel {
     }
 
     private record Result(List<ReportRun> runs, ReportRun run, ReportPeriod.Window window,
-                          FinanceReport report) {}
+                          FinanceReport report) {
+    }
 
     private void display(Result result) {
         feedback.setText(result.window() == null ? t("statisticsPanel.noSimulationRunsToReport")
@@ -217,8 +220,8 @@ public class FinancePanel extends JPanel {
             JPanel line = clear(new BorderLayout(0, 2));
             line.add(label(t("finance.type." + key), 13, color(COLORS.get(i)), true), BorderLayout.NORTH);
             String shares = amounts.entrySet().stream().map(entry -> money(entry.getKey(), entry.getValue())
-                    + " · " + UiText.percent(entry.getValue().movePointRight(2).longValue(),
-                    totals.get(entry.getKey()).movePointRight(2).longValue()))
+                            + " · " + UiText.percent(entry.getValue().movePointRight(2).longValue(),
+                            totals.get(entry.getKey()).movePointRight(2).longValue()))
                     .collect(java.util.stream.Collectors.joining(" / "));
             line.add(label(shares.isEmpty() ? "—" : shares, 12, INK, false));
             if (currency != null) {
@@ -252,9 +255,20 @@ public class FinancePanel extends JPanel {
             fireTableDataChanged();
         }
 
-        @Override public int getRowCount() { return payments.size(); }
-        @Override public int getColumnCount() { return headings.length; }
-        @Override public String getColumnName(int column) { return headings[column]; }
+        @Override
+        public int getRowCount() {
+            return payments.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return headings.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return headings[column];
+        }
 
         @Override
         public Object getValueAt(int row, int column) {

@@ -20,7 +20,6 @@ import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.PatrolMessage;
 import tiei.ajp.project.model.PatrolOfficer;
 import tiei.ajp.project.model.SecurityIncident;
-import tiei.ajp.project.model.SpaceCategory;
 import tiei.ajp.project.model.SpaceOccupancy;
 import tiei.ajp.project.model.TransportPassPayment;
 import tiei.ajp.project.model.UserType;
@@ -28,7 +27,8 @@ import tiei.ajp.project.model.VehicleType;
 import tiei.ajp.project.model.ZoneOccupancy;
 import tiei.ajp.project.model.ZoneOccupancyAlert;
 import tiei.ajp.project.repository.ParkingSessionRepository;
-import tiei.ajp.project.repository.ParkingDatabase;
+import tiei.ajp.project.repository.ParkingStore;
+import tiei.ajp.project.repository.ParkingStore.SpaceState;
 import tiei.ajp.project.device.DeviceAlert;
 import tiei.ajp.project.repository.SecurityIncidentRepository;
 import tiei.ajp.project.utils.ParkingPricingLoader;
@@ -39,7 +39,6 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,19 +49,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.ObjIntConsumer;
 
 /**
  * Coordinates space allocation and parking events. The session validates state transitions and the repository saves the results.
  */
 public class ParkingService {
-    private static final Duration LONG_STAY_THRESHOLD = Duration.ofDays(3);
-
     private final ParkingLayout layout;
-    private final Map<String, Integer> zoneCapacities;
+    private final ZoneOccupancyMonitor occupancy;
     private final List<ParkingSpace> spaces;
     private final Map<Long, ParkingSpace> spacesById;
-    private final Map<AllocationOrder, List<RankedSpace>> rankedSpaces = new HashMap<>();
-    private final Map<String, Integer> occupiedByZone = new HashMap<>();
+    private final ParkingAllocation allocation;
     private final Map<Long, ParkingSession> wronglyParked = new LinkedHashMap<>();
     private final PriorityQueue<OverstayCheck> overstayChecks =
             new PriorityQueue<>(Comparator.comparing(OverstayCheck::limit).thenComparingLong(check -> check.session.id()));
@@ -72,49 +69,61 @@ public class ParkingService {
     private final ParkingPricing pricing;
     private final ParkingPricingService pricingService;
     private final ParkingBillingService billing;
-    private final List<ZoneOccupancyAlert> zoneAlerts = new ArrayList<>();
-    private final Map<String, Integer> activeZoneAlerts = new HashMap<>();
-    private final List<ZoneOccupancyAlert> zoneAllocationPauses = new ArrayList<>();
-    private final Map<String, Integer> activeZoneAllocationPauses = new HashMap<>();
-    private final List<EntryQueueRequest> entryQueueRequests = new ArrayList<>();
+    private final ZoneId billingZone;
+    private final ParkingEntryQueue entryQueue = new ParkingEntryQueue();
     private final Set<Long> unavailableSpaces = new HashSet<>();
-    private final Set<String> waitingPlates = new HashSet<>();
-    private final Map<Long, Integer> waitingEntries = new LinkedHashMap<>();
-    private final Map<Long, EntryQueueRequest> reservedEntries = new HashMap<>();
-    private long nextEntryRequestId = 1;
-    private ParkingDatabase database;
+    private ParkingStore store;
+    private ObjIntConsumer<ZoneOccupancyAlert> saveZoneAlert;
     private boolean automaticRun;
 
-    public ParkingService(ParkingDatabase database) throws java.io.IOException {
-        this(database.layout(), database.layout().spaces(), database.sessions(), database.incidents(),
-                database.officers(), Duration.ofMinutes(3), database.pricing(), null, database.timeZone());
-        this.database = database;
-        unavailableSpaces.addAll(database.closedSpaces());
+    public ParkingService(ParkingStore store) throws java.io.IOException {
+        this(store.layout(), store.layout().spaces(), store.sessions(), store.incidents(),
+                store.officers(), Duration.ofMinutes(3), store.pricing(), null, store.timeZone());
+        this.store = store;
+        saveZoneAlert = store::zoneAlert;
+        unavailableSpaces.addAll(store.closedSpaces());
     }
 
-    public ParkingDatabase database() {
-        return database;
+    public long runId() {
+        return store == null ? 0 : store.runId();
+    }
+
+    public ZoneId billingZone() {
+        return billingZone;
+    }
+
+    public long defaultPatrolOfficerId() {
+        return store == null ? 1L : officers.getFirst().id();
+    }
+
+    public boolean permanentlyClosed(long spaceId) {
+        return store != null && store.isClosed(spaceId);
+    }
+
+    public Set<Long> permanentlyClosedSpaces() {
+        return store == null ? Set.of() : store.closedSpaces();
+    }
+
+    public List<DeviceAlert> restoreDeviceAlerts() {
+        return store.restoreDeviceAlerts();
+    }
+
+    public void recordSpaceStates(List<Long> spaces, boolean disabled, Instant at) {
+        if (store != null) store.spaceStates(spaces, disabled, at);
     }
 
     public synchronized void beginAutomaticRun(Instant at, int scale, int count, long seed, String config) {
-        if (database == null) return;
-        if (manualRun) database.finishManualRun();
-        database.begin("Automatic traffic", at, scale, count, seed, config);
+        if (store == null) return;
+        if (manualRun) store.finishManualRun();
+        store.begin("Automatic traffic", at, scale, count, seed, config);
         automaticRun = true;
         manualRun = false;
-        entryQueueRequests.clear();
-        waitingPlates.clear();
-        waitingEntries.clear();
-        reservedEntries.clear();
+        entryQueue.clear();
         clearOccupancy();
         billing.clearVisits();
         billing.restore(List.of(), List.of());
-        activeZoneAlerts.clear();
-        activeZoneAllocationPauses.clear();
-        zoneAlerts.clear();
-        zoneAllocationPauses.clear();
         unavailableSpaces.clear();
-        unavailableSpaces.addAll(database.closedSpaces());
+        unavailableSpaces.addAll(store.closedSpaces());
     }
 
     public void resumeAutomaticRun() {
@@ -126,58 +135,44 @@ public class ParkingService {
         if (complete) automaticRun = false;
     }
 
-    public void restoreDatabaseState(List<ParkingDatabase.SpaceState> states) {
+    public void restoreDatabaseState(List<SpaceState> states) {
         manualRun = true;
-        for (var entry : database.restoreRequests()) addEntry(entry);
-        billing.restore(database.restoreBills(), database.restorePasses());
-        for (var alert : database.restoreZoneAlerts(80)) {
-            if (alert.active()) activeZoneAlerts.put(alert.zoneCode(), zoneAlerts.size());
-            zoneAlerts.add(alert);
-        }
-        for (var alert : database.restoreZoneAlerts(90)) {
-            if (alert.active()) activeZoneAllocationPauses.put(alert.zoneCode(), zoneAllocationPauses.size());
-            zoneAllocationPauses.add(alert);
-        }
+        for (var entry : store.restoreRequests()) addEntry(entry);
+        billing.restore(store.restoreBills(), store.restorePasses());
+        occupancy.restore(store.restoreZoneAlerts(80), store.restoreZoneAlerts(90));
         for (var state : states) {
             if (state.manual() || state.camera() || state.sensor()) unavailableSpaces.add(state.space());
         }
     }
 
     public void recordDeviceAlert(DeviceAlert alert) {
-        if (database != null) database.deviceAlert(alert);
+        if (store != null) store.deviceAlert(alert);
     }
 
     public void recordSpaceState(long space, boolean manual, boolean camera, boolean sensor, Instant at) {
-        if (database != null) {
+        if (store != null) {
             ensureManualRun(at);
-            database.spaceState(space, manual, camera, sensor, at);
+            store.spaceState(space, manual, camera, sensor, at);
         }
     }
 
     private boolean manualRun;
 
     private void clearOccupancy() {
-        occupiedByZone.clear();
+        occupancy.clear();
         wronglyParked.clear();
         overstayChecks.clear();
     }
 
     private synchronized void ensureManualRun(Instant at) {
-        if (database.runId() == 0 || !automaticRun && !manualRun) {
-            if (database.runId() != 0) {
-                entryQueueRequests.clear();
-                waitingPlates.clear();
-                waitingEntries.clear();
-                reservedEntries.clear();
+        if (store.runId() == 0 || !automaticRun && !manualRun) {
+            if (store.runId() != 0) {
+                entryQueue.clear();
                 clearOccupancy();
                 billing.clearVisits();
                 billing.restore(List.of(), List.of());
-                activeZoneAlerts.clear();
-                activeZoneAllocationPauses.clear();
-                zoneAlerts.clear();
-                zoneAllocationPauses.clear();
             }
-            database.begin("Manual parking", at, 1, 0, 0, "{}");
+            store.begin("Manual parking", at, 1, 0, 0, "{}");
             manualRun = true;
         }
     }
@@ -224,16 +219,18 @@ public class ParkingService {
         Map<Long, ParkingSpace> indexedSpaces = new HashMap<>();
         this.spaces.forEach(space -> indexedSpaces.put(space.id(), space));
         spacesById = Map.copyOf(indexedSpaces);
+        allocation = new ParkingAllocation(layout, this.spaces, spacesById, unavailableSpaces);
         this.sessions = sessions;
         this.officers = List.copyOf(officers);
         this.pricing = Objects.requireNonNull(pricing, "Pricing is required");
         this.pricingService = new ParkingPricingService(pricing);
         var existingSessions = sessions.findAll();
+        this.billingZone = billingZone;
         this.billing = new ParkingBillingService(pricing, existingSessions, billingZone);
         BigDecimal wrongParkingFine = wrongParkingFineOverride == null
                 ? pricing.fineAmount(ParkingPenalty.Type.WRONG_PARKING) : wrongParkingFineOverride;
         this.wrongParking = new WrongParkingService(incidents, officers, moveGracePeriod, wrongParkingFine);
-        this.zoneCapacities = configuredZoneCapacities(layout);
+        this.occupancy = new ZoneOccupancyMonitor(layout);
         for (var session : existingSessions) {
             if (session.status() == ParkingSession.Status.PARKED) trackOccupancy(session);
         }
@@ -271,8 +268,8 @@ public class ParkingService {
      * @return the new parking session ID
      */
     public synchronized long reserveSpaceForRequest(ParkingRequest request, ParkingUser user, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            return database.transaction(() -> reserveSpaceForRequest(request, user, at));
+        if (store != null && !store.inTransaction()) {
+            return store.transaction(() -> reserveSpaceForRequest(request, user, at));
         }
         Objects.requireNonNull(request, "Parking request is required");
         Objects.requireNonNull(at, "Reservation time is required");
@@ -280,15 +277,15 @@ public class ParkingService {
 
         List<ParkingSession> existingSessions = activeParkingSessions();
         if (hasActiveSession(existingSessions, request.licensePlate())
-                || hasWaitingEntryRequest(request.licensePlate())) {
+                || entryQueue.waiting(request.licensePlate())) {
             throw new IllegalStateException("Vehicle already has an active parking session");
         }
 
-        ParkingSpace space = findAvailableSpace(request, user, existingSessions, at);
+        ParkingSpace space = allocation.findAvailableSpace(request, user, existingSessions, at, occupancy.readings());
         if (space == null) {
             throw new IllegalStateException("No available parking space matches the request");
         }
-        if (database != null) {
+        if (store != null) {
             String gate = layout.gates().keySet().stream().sorted().findFirst().orElseThrow();
             EntryQueueRequest entry = newRequest(request, user, gate, at, dimensions(request.vehicleType()));
             long session = createSession(entry, space, at);
@@ -314,8 +311,8 @@ public class ParkingService {
 
     public synchronized EntryQueueRequest requestEntryAtGate(ParkingRequest request, ParkingUser user,
                                                              String gateCode, Instant at, double[] dimensions) {
-        if (database != null && !database.inTransaction()) {
-            return database.transaction(() -> requestEntryAtGate(request, user, gateCode, at, dimensions));
+        if (store != null && !store.inTransaction()) {
+            return store.transaction(() -> requestEntryAtGate(request, user, gateCode, at, dimensions));
         }
         Objects.requireNonNull(request, "Parking request is required");
         Objects.requireNonNull(gateCode, "Gate code is required");
@@ -329,14 +326,14 @@ public class ParkingService {
         }
         List<ParkingSession> existingSessions = activeParkingSessions();
         if (hasActiveSession(existingSessions, request.licensePlate())
-                || hasWaitingEntryRequest(request.licensePlate())) {
+                || entryQueue.waiting(request.licensePlate())) {
             throw new IllegalStateException("Vehicle already has an active parking session or entry request");
         }
 
         EntryQueueRequest queued = newRequest(request, user, normalizedGateCode, at, dimensions);
         addEntry(queued);
         processWaitingEntryRequests(at);
-        return entryQueueRequests.get(entryQueueRequests.size() - 1);
+        return entryQueue.lastRequest();
     }
 
     /**
@@ -345,12 +342,11 @@ public class ParkingService {
      * @return a snapshot of waiting and assigned gate requests
      */
     public synchronized List<EntryQueueRequest> entryQueueRequests() {
-        return List.copyOf(entryQueueRequests);
+        return entryQueue.requests();
     }
 
     public synchronized List<EntryQueueRequest> reservedEntryRequests() {
-        if (reservedEntries.size() <= 1) return List.copyOf(reservedEntries.values());
-        return reservedEntries.values().stream().sorted(Comparator.comparingLong(EntryQueueRequest::id)).toList();
+        return entryQueue.reserved();
     }
 
     private void validateRequest(ParkingRequest request, ParkingUser user) {
@@ -366,118 +362,13 @@ public class ParkingService {
     }
 
     private boolean hasActiveSession(List<ParkingSession> currentSessions, String plate) {
-        if (database != null) return database.activeVisit(plate) != null;
+        if (store != null) return store.activeVisit(plate) != null;
         return currentSessions.stream().anyMatch(session -> session.plate().equals(plate)
                 && session.status() != ParkingSession.Status.EXITED);
     }
 
-    private boolean hasWaitingEntryRequest(String plate) {
-        return waitingPlates.contains(plate);
-    }
-
     private void addEntry(EntryQueueRequest entry) {
-        if (entry.waiting()) {
-            waitingPlates.add(entry.request().licensePlate());
-            waitingEntries.put(entry.id(), entryQueueRequests.size());
-        } else if (requireSession(entry.sessionId()).status() == ParkingSession.Status.RESERVED) {
-            reservedEntries.put(entry.sessionId(), entry);
-        }
-        entryQueueRequests.add(entry);
-    }
-
-    private record Requirements(UserType userType, VehicleType vehicleType, boolean charging,
-                                boolean accessible, boolean longStay) {
-        static Requirements from(ParkingRequest request, ParkingUser user) {
-            return new Requirements(user == null ? UserType.OCCASIONAL : user.type(), request.vehicleType(),
-                    request.needsCharging(), request.needsAccessibleSpace(),
-                    request.intendedStay().compareTo(LONG_STAY_THRESHOLD) > 0);
-        }
-    }
-
-    private record AllocationOrder(Requirements requirements, String hall, boolean farther) {}
-
-    private record RankedSpace(ParkingSpace space, double distance) {}
-
-    private record Availability(Map<String, ZoneOccupancy> occupancy, Set<Long> taken) {}
-
-    private ParkingSpace findAvailableSpace(ParkingRequest request, ParkingUser user,
-                                            List<ParkingSession> existingSessions, Instant at) {
-        return findAvailableSpace(request, Requirements.from(request, user), existingSessions, at,
-                availability(existingSessions));
-    }
-
-    private Availability availability(List<ParkingSession> existingSessions) {
-        Set<Long> taken = new HashSet<>();
-        for (ParkingSession session : existingSessions) {
-            if (session.holdsSpace()) taken.add(session.spaceId());
-            if (session.status() == ParkingSession.Status.PARKED) taken.add(session.lastOccupancy().spaceId());
-        }
-        return new Availability(layout == null ? Map.of() : occupancyByZone(), taken);
-    }
-
-    private List<RankedSpace> rankSpaces(AllocationOrder order) {
-        var matching = new ArrayList<RankedSpace>();
-        for (ParkingSpace space : spaces) {
-            if (matchesRequest(space, order.requirements)) {
-                double distance = order.hall == null ? 0 : layout.walkingDistanceToHallMeters(space.id(), order.hall);
-                matching.add(new RankedSpace(space, distance));
-            }
-        }
-        Comparator<RankedSpace> distance = Comparator.comparingDouble(RankedSpace::distance);
-        if (order.hall != null) matching.sort(order.farther ? distance.reversed() : distance);
-        return matching;
-    }
-
-    private ParkingSpace findAvailableSpace(ParkingRequest request, Requirements requirements,
-                                            List<ParkingSession> existingSessions, Instant at, Availability available) {
-        String hall = request.destinationHallCode();
-        boolean farther = request.prefersFartherSpace(at);
-        var order = new AllocationOrder(requirements, hall, farther);
-        var candidates = rankedSpaces.computeIfAbsent(order, this::rankSpaces);
-        ParkingSpace best = null;
-        double distanceLimit = 0;
-        long bestLoad = Long.MAX_VALUE;
-        Map<Long, Long> aisleLoads = Map.of();
-        for (var candidate : candidates) {
-            if (best != null && candidate.distance > distanceLimit) break;
-            var space = candidate.space;
-            if (available.taken.contains(space.id()) || unavailableSpaces.contains(space.id())
-                    || !acceptsNewAssignment(space, available.occupancy)) continue;
-            if (best == null) {
-                if (hall == null || farther || existingSessions.stream().noneMatch(s -> s.reservedAt().equals(at))) {
-                    return space;
-                }
-                distanceLimit = candidate.distance + 25;
-                aisleLoads = aisleLoads(existingSessions);
-            }
-            long load = aisleLoads.getOrDefault(space.aisleId(), 0L);
-            if (load < bestLoad) {
-                best = space;
-                bestLoad = load;
-            }
-        }
-        return best;
-    }
-
-    private Map<Long, Long> aisleLoads(List<ParkingSession> sessions) {
-        Map<Long, Long> loads = new HashMap<>();
-        for (ParkingSession session : sessions) {
-            Long assignedAisleId = null;
-            if (session.holdsSpace()) {
-                ParkingSpace assigned = spacesById.get(session.spaceId());
-                if (assigned != null) {
-                    assignedAisleId = assigned.aisleId();
-                    loads.merge(assignedAisleId, 1L, Long::sum);
-                }
-            }
-            if (session.status() == ParkingSession.Status.PARKED) {
-                ParkingSpace occupied = spacesById.get(session.lastOccupancy().spaceId());
-                if (occupied != null && !Objects.equals(assignedAisleId, occupied.aisleId())) {
-                    loads.merge(occupied.aisleId(), 1L, Long::sum);
-                }
-            }
-        }
-        return loads;
+        entryQueue.add(entry, !entry.waiting() && requireSession(entry.sessionId()).status() == ParkingSession.Status.RESERVED);
     }
 
     private long createSession(ParkingRequest request, ParkingUser user, ParkingSpace space, Instant at) {
@@ -488,20 +379,20 @@ public class ParkingService {
 
     private EntryQueueRequest newRequest(ParkingRequest request, ParkingUser user, String gate, Instant at,
                                          double[] dimensions) {
-        if (database == null) {
-            return new EntryQueueRequest(nextEntryRequestId++, request, user, gate, at,
+        if (store == null) {
+            return new EntryQueueRequest(entryQueue.nextRequestId(), request, user, gate, at,
                     EntryQueueRequest.Status.WAITING, null, null);
         }
         ensureManualRun(at);
-        ParkingUser account = database.onboard(user, request, dimensions);
-        long id = database.addRequest(request, account, gate, at, dimensions);
-        if (manualRun) database.manualArrival(at);
+        ParkingUser account = store.onboard(user, request, dimensions);
+        long id = store.addRequest(request, account, gate, at, dimensions);
+        if (manualRun) store.manualArrival(at);
         return new EntryQueueRequest(id, request, account, gate, at, EntryQueueRequest.Status.WAITING, null, null);
     }
 
     private long createSession(EntryQueueRequest entry, ParkingSpace space, Instant at) {
-        if (database == null) return createSession(entry.request(), entry.user(), space, at);
-        long id = database.addSession(entry.id(), entry.gateCode(), entry.request(), entry.user(), space.id(),
+        if (store == null) return createSession(entry.request(), entry.user(), space, at);
+        long id = store.addSession(entry.id(), entry.gateCode(), entry.request(), entry.user(), space.id(),
                 entry.requestedAt(), at);
         sessions.save(new ParkingSession(id, space.id(), at, entry.user(), entry.request()));
         return id;
@@ -524,8 +415,8 @@ public class ParkingService {
      * @param at          the effective time of the change
      */
     public synchronized void setSpaceUnavailable(long spaceId, boolean unavailable, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 setSpaceUnavailable(spaceId, unavailable, at);
                 return null;
             });
@@ -554,7 +445,7 @@ public class ParkingService {
             unavailableSpaces.addAll(spaceIds);
         } else {
             for (long space : spaceIds) {
-                if (database == null || !database.isClosed(space)) unavailableSpaces.remove(space);
+                if (store == null || !store.isClosed(space)) unavailableSpaces.remove(space);
             }
             processWaitingEntryRequests(at);
         }
@@ -562,8 +453,8 @@ public class ParkingService {
 
     public synchronized ParkingSession findActiveSessionByPlate(String plate) {
         String normalizedPlate = Objects.requireNonNull(plate, "License plate is required").strip().toUpperCase(Locale.ROOT);
-        if (database != null) {
-            var session = database.activeVisit(normalizedPlate);
+        if (store != null) {
+            var session = store.activeVisit(normalizedPlate);
             if (session != null) return session;
             throw new IllegalArgumentException("No active session for plate: " + plate);
         }
@@ -574,39 +465,27 @@ public class ParkingService {
     }
 
     private void processWaitingEntryRequests(Instant at) {
-        if (layout == null || waitingEntries.isEmpty()) {
+        if (layout == null || !entryQueue.hasWaitingRequests()) {
             return;
         }
         List<ParkingSession> currentSessions = new ArrayList<>(activeParkingSessions());
-        var available = availability(currentSessions);
-        Set<Requirements> unavailableRequestTypes = new HashSet<>();
-        var iterator = waitingEntries.values().iterator();
-        while (iterator.hasNext()) {
-            int index = iterator.next();
-            EntryQueueRequest entry = entryQueueRequests.get(index);
-            if (entry.requestedAt().isAfter(at)) {
-                continue;
-            }
+        var available = allocation.availability(currentSessions, occupancy.readings());
+        Set<ParkingAllocation.Requirements> unavailableRequestTypes = new HashSet<>();
+        entryQueue.assignWaiting(at, entry -> {
             ParkingRequest request = entry.request();
-            var requirements = Requirements.from(request, entry.user());
-            if (unavailableRequestTypes.contains(requirements)) {
-                continue;
-            }
-            ParkingSpace space = findAvailableSpace(request, requirements, currentSessions, at, available);
+            var requirements = ParkingAllocation.Requirements.from(request, entry.user());
+            if (unavailableRequestTypes.contains(requirements)) return null;
+            ParkingSpace space = allocation.findAvailableSpace(request, requirements, currentSessions, at, available);
             if (space == null) {
                 // Only reservations are added during this pass, so no matching space can become available.
                 unavailableRequestTypes.add(requirements);
-                continue;
+                return null;
             }
             long sessionId = createSession(entry, space, at);
             currentSessions.add(sessions.findById(sessionId).orElseThrow());
-            available.taken.add(space.id());
-            var assigned = entry.assign(sessionId, at);
-            entryQueueRequests.set(index, assigned);
-            reservedEntries.put(sessionId, assigned);
-            waitingPlates.remove(entry.request().licensePlate());
-            iterator.remove();
-        }
+            available.reserve(space);
+            return sessionId;
+        });
     }
 
     /**
@@ -634,7 +513,8 @@ public class ParkingService {
      */
     public synchronized List<ZoneOccupancy> zoneOccupancy() {
         requireConfiguredLayout();
-        return List.copyOf(occupancyByZone().values());
+        requireConfiguredLayout();
+        return List.copyOf(occupancy.readings().values());
     }
 
     /**
@@ -643,14 +523,14 @@ public class ParkingService {
      * @return a snapshot of zone warning history
      */
     public synchronized List<ZoneOccupancyAlert> zoneOccupancyAlerts() {
-        return List.copyOf(zoneAlerts);
+        return occupancy.warnings();
     }
 
     /**
      * Returns current and resolved 90 percent allocation pauses in detection order.
      */
     public synchronized List<ZoneOccupancyAlert> zoneAllocationPauses() {
-        return List.copyOf(zoneAllocationPauses);
+        return occupancy.allocationPauses();
     }
 
     /**
@@ -673,9 +553,9 @@ public class ParkingService {
     }
 
     public synchronized List<ParkingSession> activeParkingSessions() {
-        return database == null ? sessions.findAll().stream()
+        return store == null ? sessions.findAll().stream()
                 .filter(visit -> visit.status() != ParkingSession.Status.EXITED).toList()
-                : database.activeVisits();
+                : store.activeVisits();
     }
 
     /**
@@ -689,36 +569,11 @@ public class ParkingService {
         return layout;
     }
 
-    private static Map<String, Integer> configuredZoneCapacities(ParkingLayout layout) {
-        Map<String, Integer> capacities = new LinkedHashMap<>();
-        if (layout == null) {
-            return Map.of();
-        }
-        for (var zone : layout.zones()) {
-            int capacity = (int) layout.spaces().stream()
-                    .filter(space -> layout.positionOf(space.id()).zoneCode().equals(zone.code()))
-                    .count();
-            if (capacity == 0) {
-                throw new IllegalArgumentException("Configured zone has no parking spaces: " + zone.code());
-            }
-            capacities.put(zone.code(), capacity);
-        }
-        return Collections.unmodifiableMap(new LinkedHashMap<>(capacities));
-    }
-
-    private Map<String, ZoneOccupancy> occupancyByZone() {
-        requireConfiguredLayout();
-        Map<String, ZoneOccupancy> result = new LinkedHashMap<>();
-        zoneCapacities.forEach((zoneCode, capacity) -> result.put(zoneCode,
-                new ZoneOccupancy(zoneCode, occupiedByZone.getOrDefault(zoneCode, 0), capacity)));
-        return result;
-    }
-
     private record OverstayCheck(ParkingSession session, SpaceOccupancy occupancy, Instant limit) {}
 
     private void trackOccupancy(ParkingSession session) {
         var occupancy = session.lastOccupancy();
-        changeOccupancy(occupancy.spaceId(), 1);
+        this.occupancy.change(occupancy.spaceId(), 1);
         if (!occupancy.correctlyParked()) wronglyParked.put(session.id(), session);
         if (session.overstayPenalty() == null) {
             Instant parkedAt = occupancy.parkedAt();
@@ -727,79 +582,10 @@ public class ParkingService {
         }
     }
 
-    private void changeOccupancy(long spaceId, int delta) {
-        if (layout != null) occupiedByZone.merge(layout.positionOf(spaceId).zoneCode(), delta, Integer::sum);
-    }
-
-    private boolean acceptsNewAssignment(ParkingSpace candidate, Map<String, ZoneOccupancy> occupancy) {
-        if (layout == null) {
-            return true;
-        }
-        String zoneCode = layout.positionOf(candidate.id()).zoneCode();
-        return !occupancy.get(zoneCode).allocationPaused();
-    }
-
     private void requireConfiguredLayout() {
         if (layout == null) {
             throw new IllegalStateException("Zone occupancy requires a configured parking layout");
         }
-    }
-
-    private void updateZoneOccupancyAlerts(Instant at) {
-        if (layout == null) {
-            return;
-        }
-        Map<String, ZoneOccupancy> occupancy = occupancyByZone();
-        occupancy.forEach((zoneCode, status) -> {
-            updateThreshold(status, at, status.warningActive(), zoneAlerts, activeZoneAlerts, 80);
-            updateThreshold(status, at, status.allocationPaused(), zoneAllocationPauses, activeZoneAllocationPauses, 90);
-        });
-    }
-
-    private void updateThreshold(ZoneOccupancy zone, Instant at, boolean active,
-                                 List<ZoneOccupancyAlert> history, Map<String, Integer> activeAlerts, int threshold) {
-        String zoneCode = zone.zoneCode();
-        Integer index = activeAlerts.get(zoneCode);
-        if (active && index == null) {
-            activeAlerts.put(zoneCode, history.size());
-            history.add(new ZoneOccupancyAlert(zoneCode, zone.occupiedSpaces(), zone.capacity(), at, null));
-            if (database != null) database.zoneAlert(history.getLast(), threshold);
-        } else if (!active && index != null) {
-            history.set(index, history.get(index).resolve(at));
-            if (database != null) database.zoneAlert(history.get(index), threshold);
-            activeAlerts.remove(zoneCode);
-        }
-    }
-
-    /**
-     * Checks the space against the requested vehicle, facilities, stay length, and user permissions.
-     *
-     * @param space    the candidate parking space
-     * @param requirements the vehicle, stay, facilities and parking privileges
-     * @return whether the space meets the allocation rules
-     */
-    private boolean matchesRequest(ParkingSpace space, Requirements requirements) {
-        if (space.vehicleType() != requirements.vehicleType
-                || (requirements.charging && !space.hasCharger())
-                || space.accessible() != requirements.accessible) {
-            return false;
-        }
-
-        // Exactly three days is a short stay. Longer stays use only the long-term section.
-        if (requirements.longStay) {
-            return space.category() == SpaceCategory.LONG_TERM;
-        }
-
-        // Large vehicles use commercial spaces for short stays. Staff may also use general-use spaces.
-        if (requirements.vehicleType == VehicleType.LARGE_VEHICLE) {
-            return space.category() == SpaceCategory.COMMERCIAL;
-        }
-        return switch (space.category()) {
-            case GENERAL_USE -> true;
-            case AIRPORT_EMPLOYEE -> requirements.userType == UserType.AIRPORT_EMPLOYEE;
-            case AIRLINE_STAFF -> requirements.userType == UserType.AIRLINE_STAFF;
-            case COMMERCIAL, LONG_TERM -> false;
-        };
     }
 
     /**
@@ -809,8 +595,8 @@ public class ParkingService {
      * @param at        the timestamp of the event or operation
      */
     public synchronized void confirmEntry(long sessionId, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmEntry(sessionId, at);
                 return null;
             });
@@ -819,10 +605,10 @@ public class ParkingService {
         ParkingSession session = requireSession(sessionId);
         session.confirmEntry(at);
         sessions.save(session);
-        reservedEntries.remove(sessionId);
+        entryQueue.entered(sessionId);
         if (session.userType() == UserType.TRANSPORT_OPERATOR) {
             var pass = billing.activatePass(session, at);
-            if (database != null) database.pass(pass);
+            if (store != null) store.pass(pass);
         }
     }
 
@@ -834,8 +620,8 @@ public class ParkingService {
      * @param at              the timestamp of the event or operation
      */
     public synchronized void confirmParking(long sessionId, long observedSpaceId, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmParking(sessionId, observedSpaceId, at);
                 return null;
             });
@@ -868,7 +654,7 @@ public class ParkingService {
             wrongParking.observeWrongParking(session, observedSpaceId, at);
         }
         sessions.save(session);
-        updateZoneOccupancyAlerts(at);
+        occupancy.updateAlerts(at, saveZoneAlert);
     }
 
     /**
@@ -878,8 +664,8 @@ public class ParkingService {
      * @param at        the timestamp of the event or operation
      */
     public synchronized void confirmSpaceDeparture(long sessionId, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmSpaceDeparture(sessionId, at);
                 return null;
             });
@@ -896,8 +682,8 @@ public class ParkingService {
      * @param at              the timestamp of the event or operation
      */
     public synchronized void confirmSpaceDeparture(long sessionId, long observedSpaceId, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmSpaceDeparture(sessionId, observedSpaceId, at);
                 return null;
             });
@@ -918,14 +704,14 @@ public class ParkingService {
      */
     private void confirmSpaceDeparture(ParkingSession session, Instant at) {
         session.confirmSpaceDeparture(at);
-        changeOccupancy(session.lastOccupancy().spaceId(), -1);
+        occupancy.change(session.lastOccupancy().spaceId(), -1);
         wronglyParked.remove(session.id());
         if (!session.lastOccupancy().correctlyParked()) {
             wrongParking.checkDeadline(session.id(), at);
         }
         assessOverstay(session, at);
         sessions.save(session);
-        updateZoneOccupancyAlerts(at);
+        occupancy.updateAlerts(at, saveZoneAlert);
         processWaitingEntryRequests(at);
     }
 
@@ -940,8 +726,8 @@ public class ParkingService {
     }
 
     public synchronized void confirmExitArrival(long sessionId, String exitGateCode, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmExitArrival(sessionId, exitGateCode, at);
                 return null;
             });
@@ -965,8 +751,8 @@ public class ParkingService {
     }
 
     public synchronized void confirmPayment(long sessionId, Instant at, String paymentMethod) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmPayment(sessionId, at, paymentMethod);
                 return null;
             });
@@ -993,8 +779,8 @@ public class ParkingService {
      * @param at        the timestamp of the event or operation
      */
     public synchronized void confirmExit(long sessionId, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 confirmExit(sessionId, at);
                 return null;
             });
@@ -1006,14 +792,14 @@ public class ParkingService {
         session.confirmExit(at);
         sessions.save(session);
         billing.recordExit(session);
-        if (database != null && session.settledCharge() != null
+        if (store != null && session.settledCharge() != null
                 && session.settledCharge().monthlyParkingFee().signum() > 0) {
-            database.bill(billing.monthlyBill(session.userId(), YearMonth.from(at.atZone(database.timeZone()))));
+            store.bill(billing.monthlyBill(session.userId(), YearMonth.from(at.atZone(store.timeZone()))));
         }
         if (releasesSpace) {
             processWaitingEntryRequests(at);
         }
-        if (database != null && manualRun) database.manualProgress(at);
+        if (store != null && manualRun) store.manualProgress(at);
     }
 
     /**
@@ -1045,11 +831,11 @@ public class ParkingService {
     }
 
     public synchronized MonthlyParkingBill debitMonthlyBill(long userId, YearMonth month, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            return database.transaction(() -> debitMonthlyBill(userId, month, at));
+        if (store != null && !store.inTransaction()) {
+            return store.transaction(() -> debitMonthlyBill(userId, month, at));
         }
         var bill = billing.debitMonthlyBill(userId, month, at);
-        if (database != null) database.bill(bill);
+        if (store != null) store.bill(bill);
         return bill;
     }
 
@@ -1068,8 +854,8 @@ public class ParkingService {
      */
     public synchronized ParkingPenalty confirmAccessibleSpaceViolation(long sessionId, long spaceId,
                                                                        long officerId, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            return database.transaction(() -> confirmAccessibleSpaceViolation(sessionId, spaceId, officerId, at));
+        if (store != null && !store.inTransaction()) {
+            return store.transaction(() -> confirmAccessibleSpaceViolation(sessionId, spaceId, officerId, at));
         }
         Objects.requireNonNull(at, "Verification time is required");
         ParkingSession session = requireSession(sessionId);
@@ -1096,8 +882,8 @@ public class ParkingService {
      * @param at the current simulation time
      */
     public synchronized void checkParkingOverstays(Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 checkParkingOverstays(at);
                 return null;
             });
@@ -1121,7 +907,7 @@ public class ParkingService {
         ParkingPenalty.Type type = ParkingPenalty.Type.DECLARED_STAY_OVERRUN;
         session.recordOverstayPenalty(new ParkingPenalty(type, pricing.fineAmount(type),
                 at, session.lastOccupancy().spaceId(), null));
-        if (database != null) database.overstay(session.id(), session.overstayPenalty());
+        if (store != null) store.overstay(session.id(), session.overstayPenalty());
         return true;
     }
 
@@ -1173,8 +959,8 @@ public class ParkingService {
      * @param message    the patrol report
      */
     public synchronized void reportPatrolMessage(long incidentId, PatrolMessage message) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 reportPatrolMessage(incidentId, message);
                 return null;
             });
@@ -1189,8 +975,8 @@ public class ParkingService {
      * @param at the timestamp of the event or operation
      */
     public synchronized void checkMoveDeadlines(Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 checkMoveDeadlines(at);
                 return null;
             });
@@ -1209,8 +995,8 @@ public class ParkingService {
      * @param incidentId the security incident ID
      */
     public synchronized void reportOccupancyUncertain(long incidentId) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 reportOccupancyUncertain(incidentId);
                 return null;
             });
@@ -1227,8 +1013,8 @@ public class ParkingService {
      * @param at         the timestamp of the event or operation
      */
     public synchronized void completeOccupancyReview(long incidentId, boolean upholdFine, Instant at) {
-        if (database != null && !database.inTransaction()) {
-            database.transaction(() -> {
+        if (store != null && !store.inTransaction()) {
+            store.transaction(() -> {
                 completeOccupancyReview(incidentId, upholdFine, at);
                 return null;
             });

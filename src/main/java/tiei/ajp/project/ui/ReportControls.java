@@ -10,7 +10,8 @@ package tiei.ajp.project.ui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import javax.swing.*;
-import tiei.ajp.project.repository.ParkingDatabase.ReportRun;
+
+import tiei.ajp.project.repository.ReportingStore.ReportRun;
 
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 import static tiei.ajp.project.ui.UiText.t;
@@ -23,7 +24,7 @@ public class ReportControls {
         return new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                           boolean selected, boolean focused) {
+                                                          boolean selected, boolean focused) {
                 if (value instanceof ReportRun report) {
                     String name = switch (report.name()) {
                         case "Automatic traffic" -> t("report.runAutomatic");

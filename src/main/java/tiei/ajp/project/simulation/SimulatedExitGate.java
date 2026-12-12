@@ -16,7 +16,7 @@ import java.util.Objects;
 /**
  * Simulates the exit camera, digital payment terminal and barrier.
  */
-public class SimulatedExitGate {
+public class SimulatedExitGate implements TrafficDevices.Exit {
     public enum PaymentMethod {BANK_CARD, MOBILE, SUBSCRIPTION_CARD}
 
     private final String code;
@@ -54,6 +54,11 @@ public class SimulatedExitGate {
      */
     public void settleWithoutElectronicPayment() {
         controller.settleExit(code, BigDecimal.ZERO, clock.instant());
+    }
+
+    @Override
+    public void payByBankCard(BigDecimal amount) {
+        pay(PaymentMethod.BANK_CARD, amount, true);
     }
 
     public boolean isOpen() {
