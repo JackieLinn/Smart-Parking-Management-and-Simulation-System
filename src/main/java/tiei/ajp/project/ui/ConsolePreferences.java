@@ -18,16 +18,41 @@ import java.util.regex.Pattern;
 
 public class ConsolePreferences {
     public enum Theme {SYSTEM, DARK, LIGHT}
+    public enum Language {
+        CHINESE(Locale.SIMPLIFIED_CHINESE, "settings.chinese"),
+        ENGLISH(Locale.ENGLISH, "settings.english"),
+        FRENCH(Locale.FRENCH, "settings.french");
+
+        private final Locale locale;
+        private final String label;
+
+        Language(Locale locale, String label) {
+            this.locale = locale;
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return UiText.t(label);
+        }
+    }
 
     private static final String LANGUAGE = "language";
     private static final String THEME = "theme";
     private static final Path FILE = Path.of(System.getProperty("user.home"), ".smart-parking", "appearance.properties");
     private static final Properties SETTINGS = read();
     private static final Pattern LIGHT_APPS = Pattern.compile("(?im)^\\s*AppsUseLightTheme\\s+REG_DWORD\\s+0x1\\s*$");
-    private static volatile Locale language = "zh".equals(SETTINGS.getProperty(LANGUAGE))
-            ? Locale.SIMPLIFIED_CHINESE : Locale.ENGLISH;
+    private static volatile Language language = initialLanguage();
     private static Theme theme = initialTheme();
     private static boolean systemLight;
+
+    private static Language initialLanguage() {
+        String saved = SETTINGS.getProperty(LANGUAGE);
+        for (Language choice : Language.values()) {
+            if (choice.locale.getLanguage().equals(saved)) return choice;
+        }
+        return Language.ENGLISH;
+    }
 
     private static Theme initialTheme() {
         try {
@@ -62,12 +87,16 @@ public class ConsolePreferences {
     }
 
     public static Locale language() {
+        return language.locale;
+    }
+
+    static Language selectedLanguage() {
         return language;
     }
 
-    static void language(Locale selection) {
+    static void language(Language selection) {
         language = selection;
-        save(LANGUAGE, selection.getLanguage());
+        save(LANGUAGE, selection.locale.getLanguage());
     }
 
     static Theme theme() {

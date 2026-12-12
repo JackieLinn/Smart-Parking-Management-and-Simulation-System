@@ -23,15 +23,15 @@ import tiei.ajp.project.model.SecurityIncident;
 public class UiText {
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZONE);
-    private static final ResourceBundle CHINESE = ResourceBundle.getBundle("i18n.messages", Locale.SIMPLIFIED_CHINESE);
-    private static final ResourceBundle ENGLISH = ResourceBundle.getBundle("i18n.messages", Locale.ENGLISH);
+    private static final ResourceBundle.Control LANGUAGES =
+            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
 
     private UiText() {
     }
 
     public static String t(String key, Object... values) {
         Locale locale = ConsolePreferences.language();
-        String message = (locale.equals(Locale.ENGLISH) ? ENGLISH : CHINESE).getString(key);
+        String message = ResourceBundle.getBundle("i18n.messages", locale, LANGUAGES).getString(key);
         return values.length == 0 ? message : new MessageFormat(message, locale).format(values);
     }
 

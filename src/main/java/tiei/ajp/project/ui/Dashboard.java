@@ -15,7 +15,6 @@ import java.awt.geom.Path2D;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import javax.swing.*;
@@ -242,13 +241,13 @@ public class Dashboard extends JFrame {
             links[i] = button;
         }
         JPanel settings = row(8);
-        var languageOptions = new JComboBox<>(new String[]{t("settings.chinese"), t("settings.english")});
+        var languageOptions = new JComboBox<>(ConsolePreferences.Language.values());
         languageOptions.setName("console-language");
         languageOptions.getAccessibleContext().setAccessibleName(t("settings.language"));
-        languageOptions.setSelectedIndex(ConsolePreferences.language().equals(Locale.ENGLISH) ? 1 : 0);
+        languageOptions.setSelectedItem(ConsolePreferences.selectedLanguage());
         languageOptions.addActionListener(event -> {
-            var language = languageOptions.getSelectedIndex() == 0 ? Locale.SIMPLIFIED_CHINESE : Locale.ENGLISH;
-            if (ConsolePreferences.language().equals(language)) return;
+            var language = (ConsolePreferences.Language) languageOptions.getSelectedItem();
+            if (language == ConsolePreferences.selectedLanguage()) return;
             ConsolePreferences.language(language);
             rebuildAppearance();
         });

@@ -24,7 +24,7 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 
 The layout comes from the airport imported into MySQL. The flight calendar sets the simulation start date, and the imported timetable supplies the Hall and time for flight-related visits. Configure the traffic scenario and playback speed in [simulation.properties](src/main/resources/simulation.properties).
 
-The console starts in English with the dark theme by default. The toolbar also offers Chinese, light mode, and system mode. System mode follows the Windows application theme and uses dark colors when the setting is unavailable. The console saves your choices in `~/.smart-parking/appearance.properties`.
+The console starts in English with the dark theme by default. The toolbar also offers Simplified Chinese, French, light mode, and system mode. System mode follows the Windows application theme and uses dark colors when the setting is unavailable. The console saves your choices in `~/.smart-parking/appearance.properties`.
 
 The [scenario settings](src/main/resources/traffic/full-capacity.properties) scale the [arrival plan](src/main/resources/traffic/full-capacity.json) to the imported capacity. The 12,000-space layout schedules 40,000 vehicles across seven simulated days. Set `timeScale=3600` to target one simulated hour per real second. Database throughput can affect playback during busy periods. The overview keeps the latest 80% warning and 90% allocation pause visible after they clear.
 
