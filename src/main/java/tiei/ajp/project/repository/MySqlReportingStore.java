@@ -8,6 +8,8 @@
 package tiei.ajp.project.repository;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.LongFunction;
@@ -15,6 +17,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.model.UserType;
 import tiei.ajp.project.utils.Jdbc;
 
 /**
@@ -74,5 +77,22 @@ public class MySqlReportingStore implements ReportingStore {
                         row.getString("currency_code"), Jdbc.instant(row, "completed_at"), row.getString("plate"))),
                 sql.unpaidMonthlyTotals(run, row -> new CurrencyTotal(row.getString("currency_code"),
                         row.getBigDecimal("amount")))));
+    }
+
+    @Override
+    public List<String> repeatVisitPlates(long run) {
+        return sql.repeatVisitPlates(run, row -> row.getString(1));
+    }
+
+    @Override
+    public VehicleHistory vehicleHistory(long run, String plate) {
+        return jdbc.transaction(() -> new VehicleHistory(
+                sql.reportVehicleVisits(run, plate, row -> new VehicleHistory.Visit(row.getLong("session_id"),
+                        row.getObject("user_id", Long.class), UserType.valueOf(row.getString("user_type_snapshot")),
+                        Jdbc.instant(row, "entered_at"), Jdbc.instant(row, "exited_at"), row.getBigDecimal("parking_amount"),
+                        row.getString("currency_code"), row.getObject("monthly_bill_id", Long.class))),
+                sql.reportVehicleMonthlyPayments(run, plate, row -> new VehicleHistory.MonthlyPayment(row.getLong("record_id"),
+                        row.getString("payment_type"), YearMonth.from(row.getObject("billing_month", LocalDate.class)),
+                        row.getBigDecimal("amount"), row.getString("currency_code"), Jdbc.instant(row, "paid_at")))));
     }
 }

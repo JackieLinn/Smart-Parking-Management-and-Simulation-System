@@ -218,6 +218,41 @@ public interface ParkingSql {
     <T> List<T> unpaidMonthlyTotals(@Param("run") long run, RowMapper<T> mapper);
 
     @Select("""
+            SELECT license_plate FROM parking_sessions
+            WHERE run_id=:run AND entered_at IS NOT NULL
+            GROUP BY license_plate HAVING COUNT(*) > 1
+            ORDER BY license_plate
+            """)
+    List<String> repeatVisitPlates(@Param("run") long run, RowMapper<String> mapper);
+
+    @Select("""
+            SELECT s.session_id, s.user_id, s.user_type_snapshot, s.entered_at, s.exited_at,
+                   c.parking_amount, c.currency_code, c.monthly_bill_id
+            FROM parking_sessions s
+            LEFT JOIN parking_charges c ON c.session_id=s.session_id
+            WHERE s.run_id=:run AND s.license_plate=:plate AND s.entered_at IS NOT NULL
+            ORDER BY s.entered_at, s.session_id
+            """)
+    <T> List<T> reportVehicleVisits(@Param("run") long run, @Param("plate") String plate, RowMapper<T> mapper);
+
+    @Select("""
+            SELECT b.monthly_bill_id AS record_id, 'EMPLOYEE_MONTHLY_DEBIT' AS payment_type,
+                   b.billing_month, b.total_amount AS amount, b.currency_code, b.debited_at AS paid_at
+            FROM employee_monthly_bills b
+            WHERE b.run_id=:run AND EXISTS (
+                SELECT 1 FROM parking_charges c JOIN parking_sessions s ON s.session_id=c.session_id
+                WHERE c.monthly_bill_id=b.monthly_bill_id AND s.run_id=:run AND s.license_plate=:plate
+            )
+            UNION ALL
+            SELECT p.transport_pass_payment_id, 'TRANSPORT_PASS_PURCHASE',
+                   p.billing_month, p.amount, p.currency_code, p.paid_at
+            FROM transport_pass_payments p
+            WHERE p.run_id=:run AND p.license_plate=:plate
+            ORDER BY billing_month, payment_type, record_id
+            """)
+    <T> List<T> reportVehicleMonthlyPayments(@Param("run") long run, @Param("plate") String plate, RowMapper<T> mapper);
+
+    @Select("""
             SELECT simulation_time FROM simulation_runs WHERE airport_id=:airport
                 AND run_status='COMPLETED' ORDER BY run_id DESC LIMIT 1
             """)

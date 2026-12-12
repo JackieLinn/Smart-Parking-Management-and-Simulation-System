@@ -67,6 +67,10 @@ public class TrafficRunService {
         return starting || current != null;
     }
 
+    public boolean preparing() {
+        return starting;
+    }
+
     public boolean usesSimulationTime() {
         return latest != null;
     }

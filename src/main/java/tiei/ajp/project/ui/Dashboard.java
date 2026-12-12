@@ -79,7 +79,8 @@ public class Dashboard extends JFrame {
         security = new SecurityPanel(this);
         statistics = new StatisticsPanel(this);
         simulation = new SimulationPanel(this);
-        finance = new FinancePanel(this);
+        finance = new FinancePanel(desk.reports, desk::isTrafficRunning, desk.trafficRuns::preparing,
+                desk.initialReportTime());
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(BG);
@@ -338,6 +339,7 @@ public class Dashboard extends JFrame {
         clock.setText(UiText.time(desk.now()));
         wrapText(runMode, desk.isTrafficRunning() ? t("dashboard.automaticTrafficRunning") : t("dashboard.standbyMysql"));
         if (page == 3) simulation.refreshClock();
+        if (page == 4) finance.refreshRun();
         if (refreshWorker != null) return;
         int requestedPage = page;
         refreshWorker = new SwingWorker<>() {

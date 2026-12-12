@@ -15,12 +15,14 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingZone;
@@ -40,6 +42,7 @@ public class TrafficSettings {
     final TrafficScenario scenario;
     private final TrafficScenario baseScenario;
     final boolean automaticMonthlyBilling;
+    final Set<String> repeatVisitProfiles;
     final int patrolOfficerCount;
     private final Properties savedSettings;
     private final TrafficConfiguration configuration;
@@ -72,6 +75,12 @@ public class TrafficSettings {
             throw new IllegalArgumentException("traffic.autoDebitMonthlyBills must be true or false");
         }
         automaticMonthlyBilling = Boolean.parseBoolean(automaticBilling);
+        repeatVisitProfiles = Arrays.stream(properties.getProperty("traffic.repeatVisitProfiles", "").split(","))
+                .map(String::strip).filter(code -> !code.isEmpty()).collect(Collectors.toUnmodifiableSet());
+        var knownProfiles = scenario.profiles().stream().map(TrafficVehicleProfile::code).toList();
+        if (!knownProfiles.containsAll(repeatVisitProfiles)) {
+            throw new IllegalArgumentException("traffic.repeatVisitProfiles contains an unknown traffic profile");
+        }
         patrolOfficerCount = positiveInt(properties, "traffic.patrolOfficerCount", 1);
         if (maxArrivalGapSeconds < minArrivalGapSeconds) {
             throw new IllegalArgumentException("Traffic arrival maximum must be at least the minimum");

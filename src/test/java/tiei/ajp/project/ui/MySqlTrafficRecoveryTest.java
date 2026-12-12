@@ -40,12 +40,17 @@ public class MySqlTrafficRecoveryTest {
 
     @Test
     void resumesSameRunAfterJvmIsKilled() throws Exception {
-        runRecovery(Boolean.getBoolean("parking.test.full"), false);
+        runRecovery(Boolean.getBoolean("parking.test.full"), false, false);
     }
 
     @Test
     void resumesWithTheConfiguredAdmissionLimit() throws Exception {
-        runRecovery(false, true);
+        runRecovery(false, true, false);
+    }
+
+    @Test
+    void restoresRepeatVisitsAndReportsOneMonthlyPaymentPerVehicle() throws Exception {
+        runRecovery(false, false, true);
     }
 
     @Test
@@ -73,9 +78,9 @@ public class MySqlTrafficRecoveryTest {
         }
     }
 
-    private void runRecovery(boolean full, boolean custom) throws Exception {
-        String scenario = full ? "full-capacity" : "short";
-        int expected = full ? 40_000 : 5;
+    private void runRecovery(boolean full, boolean custom, boolean repeats) throws Exception {
+        String scenario = full || repeats ? "full-capacity" : "short";
+        int expected = full ? 40_000 : repeats ? 1_000 : 5;
         String schema = "spmss_recovery_" + UUID.randomUUID().toString().replace("-", "");
         String password = mysqlRootPassword();
 
@@ -88,10 +93,11 @@ public class MySqlTrafficRecoveryTest {
                 try (var reader = DriverManager.getConnection(url, "root", password);
                      var query = reader.createStatement()) {
                     Path interruptedLog = logs.resolve("interrupted.log");
-                    Process interrupted = startWorker(url, password, scenario, 0, custom, interruptedLog);
+                    int vehicleOverride = repeats ? expected : 0;
+                    Process interrupted = startWorker(url, password, scenario, 0, custom, vehicleOverride, interruptedLog);
                     long run;
                     try {
-                        run = awaitProgress(query, interrupted, full ? 2_500 : 1, custom, interruptedLog);
+                        run = awaitProgress(query, interrupted, full ? 2_500 : 1, custom, repeats, interruptedLog);
                         interrupted.destroyForcibly();
                         assertTrue(interrupted.waitFor(15, TimeUnit.SECONDS), "Simulation JVM did not exit");
                     } finally {
@@ -106,7 +112,7 @@ public class MySqlTrafficRecoveryTest {
                     assertTrue(count(query, "simulation_events", run, "event_status='PENDING'") > 0);
 
                     Path resumedLog = logs.resolve("resumed.log");
-                    Process resumed = startWorker(url, password, scenario, run, custom, resumedLog);
+                    Process resumed = startWorker(url, password, scenario, run, custom, vehicleOverride, resumedLog);
                     try {
                         assertTrue(resumed.waitFor(full ? 600 : 60, TimeUnit.SECONDS),
                                 () -> "Resume timed out: " + readLog(resumedLog));
@@ -117,7 +123,7 @@ public class MySqlTrafficRecoveryTest {
 
                     assertEquals(new Progress(run, expected, "COMPLETED"), progress(query));
                     assertEquals(expected, count(query, "entry_requests", run, "1=1"));
-                    assertEquals(expected, scalar(query,
+                    assertEquals(expected - (full || repeats ? 2 : 0), scalar(query,
                             "SELECT COUNT(DISTINCT license_plate) FROM entry_requests WHERE run_id=" + run));
                     assertEquals(expected, count(query, "parking_sessions", run, "session_status='EXITED'"));
                     assertEquals(expected, count(query, "parking_charges", run, "1=1"));
@@ -171,8 +177,10 @@ public class MySqlTrafficRecoveryTest {
         throw new IllegalStateException("Missing MYSQL_ROOT_PASSWORD in compose.yaml");
     }
 
-    private static Process startWorker(String url, String password, String scenario, long run, boolean custom, Path log) throws IOException {
-        return startWorker(url, password, log, SimulationWorker.class, scenario, Long.toString(run), Boolean.toString(custom));
+    private static Process startWorker(String url, String password, String scenario, long run, boolean custom,
+                                       int vehicleOverride, Path log) throws IOException {
+        return startWorker(url, password, log, SimulationWorker.class, scenario, Long.toString(run),
+                Boolean.toString(custom), Integer.toString(vehicleOverride));
     }
 
     private static Process startWorker(String url, String password, Path log, Class<?> worker, String... args) throws IOException {
@@ -189,11 +197,13 @@ public class MySqlTrafficRecoveryTest {
         return builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
     }
 
-    private static long awaitProgress(Statement query, Process worker, int minimum, boolean custom, Path log) throws Exception {
+    private static long awaitProgress(Statement query, Process worker, int minimum, boolean custom, boolean repeats, Path log) throws Exception {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
         while (worker.isAlive() && System.nanoTime() < until) {
             var progress = progress(query);
             if (progress != null && progress.generated() >= minimum
+                    && (!repeats || count(query, "simulation_runs", progress.runId(),
+                            "JSON_CONTAINS_PATH(random_state_json,'one','$.repeatVehicles.\"transport-commercial-large-vehicle\"')") == 1)
                     && (!custom || count(query, "parking_sessions", progress.runId(), "entered_at IS NOT NULL AND exited_at IS NULL") == 1
                     && count(query, "entry_requests", progress.runId(), "request_status IN ('WAITING','ASSIGNED')") > 0)) {
                 return progress.runId();
@@ -301,6 +311,7 @@ public class MySqlTrafficRecoveryTest {
             try (var database = desk.database) {
                 long expectedRun = Long.parseLong(args[1]);
                 boolean custom = Boolean.parseBoolean(args[2]);
+                int vehicleOverride = Integer.parseInt(args[3]);
                 var saved = desk.savedRun();
                 TrafficSettings settings;
                 if (expectedRun == 0) {
@@ -319,6 +330,11 @@ public class MySqlTrafficRecoveryTest {
                     var base = settings.configurationFor(database.layout());
                     selected = settings.withConfiguration(new TrafficConfiguration(60, base.vehicles(), base.randomSeed(),
                             base.travelSeconds(), 1, 1, 0, 1, Map.of(), base.profiles()));
+                } else if (vehicleOverride > 0 && expectedRun == 0) {
+                    var base = settings.configurationFor(database.layout());
+                    selected = settings.withConfiguration(new TrafficConfiguration(base.timeScale(), vehicleOverride, base.randomSeed(),
+                            base.travelSeconds(), base.minimumArrivalGap(), base.maximumArrivalGap(),
+                            base.arrivalWindowSeconds(), base.maxOnSite(), base.zonePercentages(), base.profiles()));
                 }
                 TrafficSettings nextRunSettings = selected;
                 var prepared = desk.trafficRuns.prepare(false, () -> nextRunSettings);
@@ -341,6 +357,37 @@ public class MySqlTrafficRecoveryTest {
                     assertEquals(report.payments().stream().filter(payment -> payment.type().equals("EXIT_PAYMENT"))
                             .map(payment -> payment.id()).toList(),
                             exit.payments().stream().map(payment -> payment.id()).toList());
+                    if (args[0].equals("full-capacity")) verifyRepeatReports(reports, reportRun, report);
+                }
+            }
+        }
+
+        private static void verifyRepeatReports(tiei.ajp.project.application.ParkingReportingService reports,
+                                                tiei.ajp.project.repository.ReportingStore.ReportRun run,
+                                                tiei.ajp.project.application.FinanceReport finance) {
+            var plates = reports.repeatVisitPlates(run);
+            assertEquals(2, plates.size());
+            for (String plate : plates) {
+                var history = reports.vehicleHistory(run, plate);
+                assertEquals(2, history.visits().size());
+                var first = history.visits().getFirst();
+                var second = history.visits().getLast();
+                assertNotNull(first.userId());
+                assertEquals(first.userId(), second.userId());
+                assertFalse(first.exitedAt().isAfter(second.enteredAt()));
+                assertEquals(1, history.monthlyPayments().size(), plate);
+                var payment = history.monthlyPayments().getFirst();
+                assertNotNull(payment.paidAt());
+                if (plate.startsWith("FULL-APT-")) {
+                    assertEquals("EMPLOYEE_MONTHLY_DEBIT", payment.type());
+                    assertEquals(payment.id(), first.billId());
+                    assertEquals(payment.id(), second.billId());
+                    assertEquals(0, payment.amount().compareTo(first.parkingFee().add(second.parkingFee())));
+                } else {
+                    assertTrue(plate.startsWith("FULL-OPS-"));
+                    assertEquals("TRANSPORT_PASS_PURCHASE", payment.type());
+                    assertEquals(1, finance.payments().stream()
+                            .filter(row -> payment.type().equals(row.type()) && plate.equals(row.plate())).count());
                 }
             }
         }

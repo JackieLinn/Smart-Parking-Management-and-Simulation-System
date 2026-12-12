@@ -9,6 +9,7 @@ package tiei.ajp.project.simulation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
 import tiei.ajp.project.model.ParkingLayout;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.model.ParkingSpace;
@@ -63,6 +64,7 @@ public class TrafficSimulation {
     private final Map<String, Integer> allocationPauseEpisodesByZone = new HashMap<>();
     private final Map<String, Boolean> allocationWasPausedByZone = new HashMap<>();
     private final Map<String, VehicleVisit> waitingAtEntrance = new HashMap<>();
+    private final Map<String, RepeatVehicle> repeatVehicles = new HashMap<>();
     private final List<ZoneDestination> zoneDestinations;
     private final PriorityQueue<ScheduledEvent> events = new PriorityQueue<>(
             Comparator.comparing((ScheduledEvent event) -> event.at).thenComparingLong(event -> event.order));
@@ -162,6 +164,10 @@ public class TrafficSimulation {
         nextPlate = progress.path("nextPlate").asLong(1);
         arrivalsRemaining = progress.path("remaining").asInt(vehicleProfiles.size());
         completedEvents = progress.path("completed").asLong();
+        if (progress.has("repeatVehicles")) {
+            repeatVehicles.putAll(JSON.convertValue(progress.get("repeatVehicles"),
+                    new TypeReference<Map<String, RepeatVehicle>>() {}));
+        }
         lastCheckpoint = completedEvents / 100;
         store.waitingPlans().stream().map(TrafficSimulation::json).map(this::restoreVehicle)
                 .forEach(visit -> waitingAtEntrance.put(visit.plate, visit));
@@ -421,7 +427,8 @@ public class TrafficSimulation {
     }
 
     private void saveProgress() {
-        String state = event("nextPlate", nextPlate, "remaining", arrivalsRemaining, "completed", completedEvents).toString();
+        String state = event("nextPlate", nextPlate, "remaining", arrivalsRemaining, "completed", completedEvents,
+                "repeatVehicles", repeatVehicles).toString();
         store.saveProgress(state, clock.instant(), vehicleProfiles.size() - arrivalsRemaining);
         if (completedEvents / 100 > lastCheckpoint) {
             lastCheckpoint = completedEvents / 100;
@@ -453,6 +460,12 @@ public class TrafficSimulation {
             plate = profile.platePrefix() + "-" + nextPlate++;
         } while (!usedPlates.add(plate));
 
+        var repeat = repeatVehicles.get(profile.code());
+        if (repeat != null && !repeat.returned()) {
+            // Consume the ordinary plate number so the random draw and later arrivals stay the same.
+            plate = repeat.plate();
+            repeatVehicles.put(profile.code(), new RepeatVehicle(plate, true));
+        }
         Random visitRandom = store == null ? random : new Random(settings.randomSeed ^ nextPlate);
         String gate = gates.get(visitRandom.nextInt(gates.size()));
         String exit = gates.get(visitRandom.nextInt(gates.size()));
@@ -484,6 +497,8 @@ public class TrafficSimulation {
     }
 
     private record ZoneDestination(List<String> halls, int percentage) {}
+
+    private record RepeatVehicle(String plate, boolean returned) {}
 
     private String configuredHall() {
         var draw = new Random(settings.randomSeed ^ Long.rotateLeft(nextPlate, 23));
@@ -730,6 +745,10 @@ public class TrafficSimulation {
             }
         }
         exit.cross(visit.plate);
+        String profile = visit.profile.code();
+        if (settings.repeatVisitProfiles.contains(profile) && !repeatVehicles.containsKey(profile)) {
+            repeatVehicles.put(profile, new RepeatVehicle(visit.plate, false));
+        }
         if (settings.maxOnSite() > 0) onSite--;
         if (settings.automaticMonthlyBilling
                 && (completed.userType() == UserType.AIRPORT_EMPLOYEE

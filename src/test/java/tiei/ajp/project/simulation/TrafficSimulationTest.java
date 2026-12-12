@@ -202,6 +202,16 @@ public class TrafficSimulationTest {
             assertTrue(months.stream().allMatch(month -> parking.monthlyBill(userId, month).debitedAt() != null));
         }
         assertTrue(parking.transportPassPayments().size() > 0);
+        assertEquals(3998, visits.stream().map(ParkingSession::plate).distinct().count());
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var baseline = mapper.readTree(settings.snapshot(START, 4000));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) baseline.get("settings")).remove("traffic.repeatVisitProfiles");
+        var originalParking = parking(layout, settings.patrolOfficerCount());
+        var original = new TrafficSimulation(layout, originalParking, START, TrafficSettings.fromSnapshot(baseline.toString()));
+        assertTrue(original.runToEnd());
+        assertEquals(originalParking.zoneOccupancyAlerts(), parking.zoneOccupancyAlerts());
+        assertEquals(originalParking.zoneAllocationPauses(), parking.zoneAllocationPauses());
+        assertEquals(original.peakOccupiedByZone(), fullRun.peakOccupiedByZone());
     }
 
     @Test

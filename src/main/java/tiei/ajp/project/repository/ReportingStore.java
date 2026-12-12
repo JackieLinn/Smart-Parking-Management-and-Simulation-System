@@ -9,9 +9,11 @@ package tiei.ajp.project.repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.List;
 
 import tiei.ajp.project.model.ParkingSession;
+import tiei.ajp.project.model.UserType;
 
 /**
  * Provides persisted runs and records for reporting.
@@ -24,6 +26,18 @@ public interface ReportingStore {
     List<ParkingSession> history(long runId);
 
     FinanceData financeData(long run, Instant from, Instant until, String type);
+
+    List<String> repeatVisitPlates(long run);
+
+    VehicleHistory vehicleHistory(long run, String plate);
+
+    public record VehicleHistory(List<Visit> visits, List<MonthlyPayment> monthlyPayments) {
+        public record Visit(long id, Long userId, UserType userType, Instant enteredAt, Instant exitedAt,
+                            BigDecimal parkingFee, String currency, Long billId) {}
+
+        public record MonthlyPayment(long id, String type, YearMonth month, BigDecimal amount,
+                                     String currency, Instant paidAt) {}
+    }
 
     public record ReportPayment(long id, String type, String method, BigDecimal amount,
                                 String currency, Instant at, String plate) {

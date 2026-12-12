@@ -12,6 +12,7 @@ import java.util.List;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.repository.ReportingStore;
 import tiei.ajp.project.repository.ReportingStore.ReportRun;
+import tiei.ajp.project.repository.ReportingStore.VehicleHistory;
 import tiei.ajp.project.service.ParkingService;
 
 /** Supplies consistent read models for occupancy and payment reports. */
@@ -30,6 +31,10 @@ public class ParkingReportingService {
 
     public List<ReportRun> runs() {
         return store == null ? List.of() : store.reportRuns();
+    }
+
+    public long currentRunId() {
+        return store == null ? 0 : store.runId();
     }
 
     public ReportRun selectRun(List<ReportRun> runs, ReportRun selection) {
@@ -51,6 +56,14 @@ public class ParkingReportingService {
     public FinanceReport finance(ReportRun run, ReportWindow window, String type) {
         var data = store.financeData(run.id(), window.from(), window.until(), type);
         return FinanceReport.calculate(window, data.payments(), data.outstanding());
+    }
+
+    public List<String> repeatVisitPlates(ReportRun run) {
+        return store.repeatVisitPlates(run.id());
+    }
+
+    public VehicleHistory vehicleHistory(ReportRun run, String plate) {
+        return store.vehicleHistory(run.id(), plate.strip());
     }
 
     public OccupancyReport occupancy(ReportWindow window, String zone, ParkingReportData data) {

@@ -293,6 +293,7 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
             var user = userId == null ? null : new ParkingUser(userId, row.getString("display_name"),
                     UserType.valueOf(row.getString("user_type_snapshot")), row.getString("credential_code_snapshot"));
             if (restore) {
+                if (user != null) accounts.put(accountCode(user, request), user.id());
                 Long vehicle = row.getObject("vehicle_id", Long.class);
                 if (vehicle != null) registered.put(request.licensePlate(), vehicle);
                 if (session != null) requests.put(session, id);
