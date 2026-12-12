@@ -6,17 +6,16 @@
 
 A Java Swing operations console and discrete-event simulator for an airport car park. It models the full visit from the entrance scan and space assignment through parking, settlement and exit. The console shows live occupancy and alerts, and MySQL stores the airport layout, flight schedule, visits, payments and simulation progress.
 
-[Quick start](#quick-start) · [Console guide](#console-guide) · [Simulation settings](#simulation-settings) · [Architecture](#architecture) · [Recovery](#recovery) · [Testing](#testing)
-
-## Highlights
-
-- **Flight-aware space allocation.** Assigns individual spaces using the destination hall, vehicle size, declared stay, user category, charging needs and accessibility permits. A zone issues a warning at 80% occupancy and automatically pauses new allocations at 90%.
-- **Simulated hardware and traffic.** Entrance and exit barriers, cameras and space sensors feed the system through device interfaces. The event scheduler models arrivals, parking, departures, wrong parking, travel delays and equipment failures.
-- **Operations dashboard.** Explore the airport map and parking blocks, inspect individual spaces, and view a vehicle’s route from the entrance to its assigned space. The console supports English, Simplified Chinese and French, with dark, light and system themes.
-- **Security and settlement.** Track patrol assignments and reports, verify accessible-space violations and resolve wrong-parking incidents. Finance reports show payments, employee monthly bills and transport passes. Repeat visits demonstrate a combined employee bill and reuse of the same vehicle’s monthly pass.
-- **Annotated JDBC and crash recovery.** Repository annotations reduce JDBC boilerplate, while a background writer saves operational changes and simulation progress together in MySQL transactions.
+[Quick start](#quick-start) · [Highlights](#highlights) · [Console guide](#console-guide) · [Simulation settings](#simulation-settings) · [Architecture](#architecture) · [Recovery](#recovery) · [Testing](#testing)
 
 ## Quick start
+
+Clone the repository and enter the project directory.
+
+~~~sh
+git clone https://github.com/JackieLinn/Smart-Parking-Management-and-Simulation-System.git
+cd Smart-Parking-Management-and-Simulation-System
+~~~
 
 From the repository root, use a graphical desktop with **JDK 25** and **Maven**. Verify that `mvn -version` reports Java 25. Maven downloads the project dependencies and plugins on first use. Choose Docker Compose or a local MySQL installation. [JDK 25 downloads](https://jdk.java.net/archive/) · [Maven installation](https://maven.apache.org/install.html)
 
@@ -95,6 +94,14 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 ~~~
 
 In IntelliJ IDEA, set the project SDK to JDK 25 and run `tiei.ajp.project.Main` with the repository root as its working directory. The current Maven package is a standard JAR. A standalone `java -jar` distribution requires a main-class manifest and bundled runtime dependencies, and still connects to the initialized MySQL database.
+
+## Highlights
+
+- **Flight-aware space allocation.** Assigns individual spaces using the destination hall, vehicle size, declared stay, user category, charging needs and accessibility permits. A zone issues a warning at 80% occupancy and automatically pauses new allocations at 90%.
+- **Simulated hardware and traffic.** Entrance and exit barriers, cameras and space sensors feed the system through device interfaces. The event scheduler models arrivals, parking, departures, wrong parking, travel delays and equipment failures.
+- **Operations dashboard.** Explore the airport map and parking blocks, inspect individual spaces, and view a vehicle’s route from the entrance to its assigned space. The console supports English, Simplified Chinese and French, with dark, light and system themes.
+- **Security and settlement.** Track patrol assignments and reports, verify accessible-space violations and resolve wrong-parking incidents. Finance reports show payments, employee monthly bills and transport passes. Repeat visits demonstrate a combined employee bill and reuse of the same vehicle’s monthly pass.
+- **Annotated JDBC and crash recovery.** Repository annotations reduce JDBC boilerplate, while a background writer saves operational changes and simulation progress together in MySQL transactions.
 
 ## Console guide
 
