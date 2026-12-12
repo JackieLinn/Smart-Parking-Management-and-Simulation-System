@@ -10,6 +10,7 @@ package tiei.ajp.project.ui;
 import static tiei.ajp.project.ui.UiText.t;
 
 import tiei.ajp.project.application.TrafficRunService;
+import tiei.ajp.project.model.EntryQueueRequest;
 import tiei.ajp.project.model.ParkingCharge;
 import tiei.ajp.project.model.ParkingSession;
 import tiei.ajp.project.simulation.TrafficSettings;
@@ -261,11 +262,15 @@ public class TrafficRunPanel extends JPanel {
     }
 
     Rows readRows() {
+        return readRows(desk.service.entryQueueRequests());
+    }
+
+    Rows readRows(List<EntryQueueRequest> requests) {
         var run = controls.traffic;
         if (run == null) return new Rows(null, List.of(), List.of());
         Map<Long, ParkingSession> byId = new HashMap<>();
         desk.service.parkingSessions().forEach(session -> byId.put(session.id(), session));
-        var entries = desk.service.entryQueueRequests().stream()
+        var entries = requests.stream()
                 .filter(entry -> entry.id() >= controls.firstEntryId).toList();
         var waiting = entries.stream().filter(entry -> entry.waiting() || run.limitsOnSiteTraffic()
                         && entry.sessionId() != null && byId.get(entry.sessionId()) != null

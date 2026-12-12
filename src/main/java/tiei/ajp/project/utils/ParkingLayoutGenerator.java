@@ -78,7 +78,7 @@ public class ParkingLayoutGenerator {
                 spaces.add(new ParkingSpace(id, slot.code, slot.aisleId, slot.category, slot.vehicle,
                         slot.charging, slot.accessible));
                 positions.put(id, new ParkingLayout.Position(zoneCode, slot.blockCode, slot.blockPosition,
-                        slot.drivingDistance, slot.walkingDistance));
+                        slot.drivingDistance, slot.walkingDistance, slot.approach));
             }
         }
 
@@ -132,6 +132,8 @@ public class ParkingLayoutGenerator {
                     + ": parkingAisleWidthMeters must leave room for two rows in each aisle band");
         }
         double spacePitch = geometry.blockWidth / zone.spacesPerRow;
+        var blockGeometry = new ParkingLayout.BlockGeometry(block.code, blockWest, blockNorth,
+                geometry.blockWidth, geometry.blockDepth, zone.aisleCount, zone.spacesPerRow);
 
         List<SpaceSlot> slots = new ArrayList<>();
         for (int aisle = 0; aisle < zone.aisleCount; aisle++) {
@@ -150,14 +152,20 @@ public class ParkingLayoutGenerator {
                     double throughWest = Math.abs(centerX - westRoadX) + spaceX - westRoadX;
                     double throughEast = Math.abs(centerX - eastRoadX) + eastRoadX - spaceX;
                     double lateralDistance = Math.min(throughWest, throughEast);
-                    double driving = Math.min(driveToWest + spaceX - westRoadX, driveToEast + eastRoadX - spaceX);
+                    double distanceWest = driveToWest + spaceX - westRoadX;
+                    double distanceEast = driveToEast + eastRoadX - spaceX;
+                    double driving = Math.min(distanceWest, distanceEast);
+                    boolean fromWest = distanceWest <= distanceEast;
+                    double roadX = fromWest ? westRoadX : eastRoadX;
+                    var approach = new ParkingLayout.Approach(blockGeometry, aisle * 2 + side, column, fromWest,
+                            roadX, roadTurnY(centerX, roadX, zoneDepth), aisleY, spaceX);
                     // Walking uses a block-side path and the rear walkway, with the configured exit connector.
                     double walking = lateralDistance + aisle * aislePitch + geometry.aisleToBlockWalkingExit + blockNorth;
                     double distanceToAisleEnd = Math.min(spaceX - westRoadX, eastRoadX - spaceX);
                     int position = slots.size() + 1;
                     String code = block.code + "-" + String.format(Locale.ROOT, "%03d", position);
                     slots.add(new SpaceSlot(code, block.code, position, aisleId, chargingAllowed, driving,
-                            walking, distanceToAisleEnd));
+                            walking, distanceToAisleEnd, approach));
                 }
             }
         }
@@ -176,16 +184,20 @@ public class ParkingLayoutGenerator {
     private double distanceAlongRoads(double entranceX, double sideRoadX, double aisleY, double zoneDepth) {
         double lateral = Math.abs(entranceX - sideRoadX);
         double direct = zoneDepth - aisleY + lateral;
+        return direct + 2 * Math.max(0, aisleY - roadTurnY(entranceX, sideRoadX, zoneDepth));
+    }
+
+    private double roadTurnY(double entranceX, double sideRoadX, double zoneDepth) {
         double southernCrossRoad = zoneDepth - geometry.blockDepth - geometry.roadWidth / 2;
         // A central entrance between columns reaches the next side road via an internal crossroad.
         // For a single block row or an entrance facing a block, use a front access connection.
         double centerRoadOffset = (entranceX - geometry.roadWidth / 2) / (geometry.blockWidth + geometry.roadWidth);
         boolean entranceOnRoad = Math.abs(centerRoadOffset - Math.rint(centerRoadOffset)) < 1e-8;
-        if (lateral < 1e-8 || southernCrossRoad < 0 || !entranceOnRoad) {
-            return direct;
+        if (Math.abs(entranceX - sideRoadX) < 1e-8 || southernCrossRoad < 0 || !entranceOnRoad) {
+            return zoneDepth;
         }
         // A crossroad south of the aisle lies on the direct route. Otherwise the final leg doubles back.
-        return direct + 2 * Math.max(0, aisleY - southernCrossRoad);
+        return southernCrossRoad;
     }
 
     /**
@@ -276,13 +288,15 @@ public class ParkingLayoutGenerator {
         final double drivingDistance;
         final double walkingDistance;
         final double distanceToAisleEnd;
+        final ParkingLayout.Approach approach;
         SpaceCategory category;
         VehicleType vehicle;
         boolean charging;
         boolean accessible;
 
         SpaceSlot(String code, String blockCode, int blockPosition, long aisleId, boolean chargingAllowed,
-                  double drivingDistance, double walkingDistance, double distanceToAisleEnd) {
+                  double drivingDistance, double walkingDistance, double distanceToAisleEnd,
+                  ParkingLayout.Approach approach) {
             this.code = code;
             this.blockCode = blockCode;
             this.blockPosition = blockPosition;
@@ -291,6 +305,7 @@ public class ParkingLayoutGenerator {
             this.drivingDistance = drivingDistance;
             this.walkingDistance = walkingDistance;
             this.distanceToAisleEnd = distanceToAisleEnd;
+            this.approach = approach;
         }
 
         /**

@@ -166,6 +166,57 @@ public class ParkingLayout {
         return drivingDistanceToZoneMeters(gateCode, position.zoneCode) + position.drivingFromEntrance;
     }
 
+    /** Builds a route using the same road and aisle approach as the driving estimate. */
+    public DrivingRoute drivingRoute(String gateCode, long spaceId) {
+        Position position = positionOf(spaceId);
+        Approach approach = position.approach;
+        Gate gate = gates.get(gateCode);
+        if (gate == null || approach == null) return null;
+
+        ZoneGeometry origin = requireZone(gate.nearZone);
+        ZoneGeometry zone = requireZone(position.zoneCode);
+        double mainRoad = zone.depth + zone.entranceSetback + junctionToZoneEntrance;
+        double zoneEntrance = zone.width / 2;
+        RoutePoint gatePoint = switch (gate.side) {
+            case "west" -> new RoutePoint(origin.centerX - gate.distanceToJunction, mainRoad);
+            case "east" -> new RoutePoint(origin.centerX + gate.distanceToJunction, mainRoad);
+            default -> new RoutePoint(origin.centerX, mainRoad + gate.distanceToJunction);
+        };
+        List<RoutePoint> access = List.of(gatePoint, new RoutePoint(origin.centerX, mainRoad),
+                new RoutePoint(zone.centerX, mainRoad), new RoutePoint(zone.centerX, zone.depth));
+        List<RoutePoint> insideZone = List.of(new RoutePoint(zoneEntrance, zone.depth),
+                new RoutePoint(zoneEntrance, approach.turnY), new RoutePoint(approach.roadX, approach.turnY),
+                new RoutePoint(approach.roadX, approach.aisleY), new RoutePoint(approach.spaceX, approach.aisleY));
+        return new DrivingRoute(gateCode, position.zoneCode, approach.block, approach.row, approach.column,
+                approach.fromWest, access, insideZone, drivingDistanceToSpaceMeters(gateCode, spaceId));
+    }
+
+    public Map<String, BlockGeometry> blocksInZone(String zoneCode) {
+        Map<String, BlockGeometry> blocks = new LinkedHashMap<>();
+        for (Position position : positions.values()) {
+            if (position.zoneCode.equals(zoneCode) && position.approach != null) {
+                blocks.putIfAbsent(position.blockCode, position.approach.block);
+            }
+        }
+        return Collections.unmodifiableMap(blocks);
+    }
+
+    public double zoneCenterMeters(String zoneCode) {
+        return requireZone(zoneCode).centerX;
+    }
+
+    public record RoutePoint(double x, double y) {}
+
+    public record BlockGeometry(String code, double west, double north, double width, double depth,
+                                int aisles, int spacesPerRow) {}
+
+    public record Approach(BlockGeometry block, int row, int column, boolean fromWest, double roadX,
+                           double turnY, double aisleY, double spaceX) {}
+
+    public record DrivingRoute(String gateCode, String zoneCode, BlockGeometry block, int row, int column,
+                               boolean fromWest, List<RoutePoint> access, List<RoutePoint> insideZone,
+                               double distanceMeters) {}
+
     /**
      * Estimates the shortest walk along the rear walkway to a zone serving the hall and then to its elevator.
      *
@@ -298,14 +349,21 @@ public class ParkingLayout {
         private final int blockPosition;
         private final double drivingFromEntrance;
         private final double walkingToZoneExit;
+        private final Approach approach;
 
         public Position(String zoneCode, String blockCode, int blockPosition,
                         double drivingFromEntrance, double walkingToZoneExit) {
+            this(zoneCode, blockCode, blockPosition, drivingFromEntrance, walkingToZoneExit, null);
+        }
+
+        public Position(String zoneCode, String blockCode, int blockPosition,
+                        double drivingFromEntrance, double walkingToZoneExit, Approach approach) {
             this.zoneCode = zoneCode;
             this.blockCode = blockCode;
             this.blockPosition = blockPosition;
             this.drivingFromEntrance = drivingFromEntrance;
             this.walkingToZoneExit = walkingToZoneExit;
+            this.approach = approach;
         }
 
         /**

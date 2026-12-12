@@ -17,7 +17,7 @@ mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 | Page | What to do |
 | --- | --- |
 | 智能停车管理仿真系统 | Follow actual occupancy and reservations on the ring chart. Select a zone on the airport map, then a lane to inspect its spaces. Drag the airport map to rotate it. |
-| Simulation | Start, resume, or restart automatic traffic. Follow active visits, the entry queue, and settlements. |
+| Simulation | Start, resume, or restart automatic traffic. Follow active visits, the entry queue, and settlements. Select an active visit and click **View route** to see its assigned entrance-to-space route. |
 | 安保处置 | Select the incident, record a patrol response and handle occupancy reviews. The parking service determines deadlines and fines. |
 | History | The selected run opens at its simulated start date. Query by hour, day, week, month, or whole run. The chart shows minute, hour, or day buckets. |
 | Finance | Filter approved payments by simulation run, time range, and payment type. The amounts owed by employees are shown separately for the entire selected run. |

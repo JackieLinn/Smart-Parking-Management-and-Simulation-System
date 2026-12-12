@@ -43,6 +43,37 @@ public class ParkingLayoutLoaderTest {
     @TempDir
     Path directory;
 
+    @Test
+    void routeUsesTheRecordedApproachAndPreservesTheDrivingDistance() throws IOException {
+        var layout = ParkingLayoutLoader.loadResource("data/parking-layout-12000.json");
+        boolean west = false;
+        boolean east = false;
+        for (var space : layout.spaces()) {
+            var route = layout.drivingRoute("G1", space.id());
+            assertNotNull(route);
+            int index = layout.positionOf(space.id()).blockPosition() - 1;
+            assertEquals(index / 10, route.row());
+            assertEquals(index % 10, route.column());
+            west |= route.fromWest();
+            east |= !route.fromWest();
+            double drawnDistance = routeLength(route.access()) + routeLength(route.insideZone());
+            assertEquals(layout.drivingDistanceToSpaceMeters("G1", space.id()), drawnDistance, TOLERANCE);
+            assertEquals(drawnDistance, route.distanceMeters(), TOLERANCE);
+        }
+        assertTrue(west);
+        assertTrue(east);
+    }
+
+    private static double routeLength(List<ParkingLayout.RoutePoint> points) {
+        double distance = 0;
+        for (int i = 1; i < points.size(); i++) {
+            var first = points.get(i - 1);
+            var second = points.get(i);
+            distance += Math.abs(first.x() - second.x()) + Math.abs(first.y() - second.y());
+        }
+        return distance;
+    }
+
     /**
      * Verifies that generated spaces have unique codes and valid layout relationships.
      *

@@ -12,7 +12,6 @@ import static tiei.ajp.project.ui.UiText.t;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Path2D;
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import javax.swing.*;
@@ -368,7 +367,7 @@ public class Dashboard extends JFrame {
                     switch (requestedPage) {
                         case 0 -> overview.update(data.overview);
                         case 1 -> security.refresh();
-                        case 3 -> simulation.showSnapshot(data.traffic, data.active);
+                        case 3 -> simulation.showSnapshot(data.simulation);
                     }
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
@@ -393,10 +392,7 @@ public class Dashboard extends JFrame {
                 data.overview = OverviewData.from(desk, sessions, desk.service.unavailableSpaceIds(),
                         desk.service.zoneOccupancy(), data.alerts, now);
             } else if (requestedPage == 3) {
-                data.active = desk.service.activeParkingSessions().stream()
-                        .sorted(Comparator.comparingLong(ParkingSession::id).reversed())
-                        .map(ParkingSession::snapshot).toList();
-                data.traffic = simulation.readTrafficRows();
+                data.simulation = simulation.readSnapshot(data.runId);
             }
             return data;
         }
@@ -414,8 +410,7 @@ public class Dashboard extends JFrame {
         private long runId;
         private ConsoleAlerts alerts;
         private OverviewData overview;
-        private TrafficRunPanel.Rows traffic;
-        private List<ParkingSession> active;
+        private SimulationPanel.Snapshot simulation;
     }
 
     void note(String value, boolean error) {
