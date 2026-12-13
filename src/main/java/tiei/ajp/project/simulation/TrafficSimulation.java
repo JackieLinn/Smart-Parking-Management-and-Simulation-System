@@ -166,7 +166,8 @@ public class TrafficSimulation {
         completedEvents = progress.path("completed").asLong();
         if (progress.has("repeatVehicles")) {
             repeatVehicles.putAll(JSON.convertValue(progress.get("repeatVehicles"),
-                    new TypeReference<Map<String, RepeatVehicle>>() {}));
+                    new TypeReference<Map<String, RepeatVehicle>>() {
+                    }));
         }
         lastCheckpoint = completedEvents / 100;
         store.waitingPlans().stream().map(TrafficSimulation::json).map(this::restoreVehicle)
@@ -207,7 +208,7 @@ public class TrafficSimulation {
     }
 
     /**
-     * Runs the same events with real-time delays scaled by the configuration.
+     * Runs traffic at the configured speed and skips idle waits for monthly billing after traffic clears.
      *
      * @return whether all generated vehicles completed their visits
      * @throws InterruptedException if interrupted while waiting for the next event
@@ -230,7 +231,17 @@ public class TrafficSimulation {
                 while (!events.isEmpty()) {
                     checkRunning();
                     processPatrolActions();
-                    runNextTime(run == null ? Instant.MAX : waitForEvent(run));
+                    var next = events.element();
+                    if (run != null && next.type == EventType.MONTHLY_BILLING
+                            && arrivalsRemaining == 0 && waitingAtEntrance.isEmpty()
+                            && parking.activeParkingSessions().isEmpty()) {
+                        // Rebase playback at the billing date while keeping the event's original timestamp.
+                        run = new Playback(next.at, run.rate, next.at);
+                        playback = run;
+                        runNextTime(next.at);
+                    } else {
+                        runNextTime(run == null ? Instant.MAX : waitForEvent(run));
+                    }
                 }
             } finally {
                 closePatrolActions();
@@ -310,7 +321,8 @@ public class TrafficSimulation {
         }
     }
 
-    private record PatrolAction(Consumer<Instant> command, CompletableFuture<Void> result) {}
+    private record PatrolAction(Consumer<Instant> command, CompletableFuture<Void> result) {
+    }
 
     public boolean isSaving() {
         return saving;
@@ -496,9 +508,11 @@ public class TrafficSimulation {
         }
     }
 
-    private record ZoneDestination(List<String> halls, int percentage) {}
+    private record ZoneDestination(List<String> halls, int percentage) {
+    }
 
-    private record RepeatVehicle(String plate, boolean returned) {}
+    private record RepeatVehicle(String plate, boolean returned) {
+    }
 
     private String configuredHall() {
         var draw = new Random(settings.randomSeed ^ Long.rotateLeft(nextPlate, 23));
@@ -761,7 +775,8 @@ public class TrafficSimulation {
         long order = nextEventOrder++;
         events.add(new ScheduledEvent(at, order, type, payload));
         if (store != null) {
-            if (type == EventType.PATROL_RESPONSE) store.appendPatrolResponse(order, at, payload.path("incident").asLong());
+            if (type == EventType.PATROL_RESPONSE)
+                store.appendPatrolResponse(order, at, payload.path("incident").asLong());
             else store.appendEvent(order, type.name(), at, payload.toString());
         }
     }

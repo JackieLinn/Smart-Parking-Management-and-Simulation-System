@@ -29,6 +29,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -38,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TrafficSimulationTest {
@@ -270,6 +272,29 @@ public class TrafficSimulationTest {
         ParkingSession actual = paced.parkingSessions().getFirst();
         assertEquals(expected.exitedAt(), actual.exitedAt());
         assertEquals(expected.billableDuration(), actual.billableDuration());
+    }
+
+    @Test
+    void pacedPlaybackSkipsTheIdleWaitAfterClearanceAndKeepsTheBillingDate() throws IOException {
+        var layout = ParkingLayoutLoader.loadDefault();
+        var settings = settingsForScenario("traffic/short.properties", 40_000);
+        var start = Instant.parse("2027-01-31T16:00:00Z");
+        var expectedBillingTime = Instant.parse("2027-02-28T16:00:00Z");
+        var reference = parking(layout, settings.patrolOfficerCount());
+        var paced = parking(layout, settings.patrolOfficerCount());
+        assertTrue(new TrafficSimulation(layout, reference, start, settings).runToEnd());
+
+        var simulation = new TrafficSimulation(layout, paced, start, settings);
+        assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(10), simulation::runAtConfiguredSpeed));
+        assertEquals(expectedBillingTime, simulation.currentTime());
+        assertEquals(reference.parkingSessions().stream().map(ParkingSession::exitedAt).toList(),
+                paced.parkingSessions().stream().map(ParkingSession::exitedAt).toList());
+        var month = YearMonth.of(2027, 2);
+        for (long user : List.of(1002L, 1003L)) {
+            var bill = paced.monthlyBill(user, month);
+            assertEquals(expectedBillingTime, bill.debitedAt());
+            assertEquals(reference.monthlyBill(user, month).total(), bill.total());
+        }
     }
 
     @Test
