@@ -47,11 +47,13 @@ SOURCE /tmp/spmss-sql/patrol_officers.sql;
 EXIT;
 ~~~
 
+如果想一次性导入，在 MySQL 客户端执行 `SOURCE /tmp/spmss-sql/db.sql`，替代上面的四条 `SOURCE` 命令。 [合并版 SQL](src/main/resources/db/db.sql)
+
 Compose 默认把容器的 MySQL 端口映射到本机 `3306`，数据保存在 `docker-data/mysql`。已有数据目录会保留初始化时的账户和密码。修改已有数据库的密码时，先在 MySQL 中修改账户，再更新程序的连接设置。
 
 ### 方式 B · 使用本机或已有的 MySQL
 
-安装 MySQL 8.4，或使用兼容的 MySQL 服务。用管理员账户按下列顺序执行脚本。使用 MySQL Workbench 或 IntelliJ IDEA 的 Database 工具时，请逐个执行完整脚本。
+安装 MySQL 8.4，或使用兼容的 MySQL 服务。用管理员账户一次性执行合并版 SQL，或者按下列顺序分批导入。使用 MySQL Workbench 或 IntelliJ IDEA 的 Database 工具时，请执行每个脚本的完整内容。 [合并版 SQL](src/main/resources/db/db.sql)
 
 | 顺序 | 脚本 | 导入内容 |
 | --- | --- | --- |

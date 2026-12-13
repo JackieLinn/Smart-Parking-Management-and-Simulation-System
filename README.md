@@ -47,11 +47,13 @@ SOURCE /tmp/spmss-sql/patrol_officers.sql;
 EXIT;
 ~~~
 
+For a one-step import, run `SOURCE /tmp/spmss-sql/db.sql` at the MySQL prompt in place of the four `SOURCE` commands above. [Combined import](src/main/resources/db/db.sql)
+
 The Compose service publishes port `3306` and stores its database files in `docker-data/mysql`. An initialized data directory retains its accounts and passwords across restarts. To change credentials on an existing instance, update the accounts in MySQL and then update the application’s connection settings.
 
 ### Option B · Local or existing MySQL
 
-Install MySQL 8.4 or use an existing compatible MySQL server. Run the initialization scripts with an administrator account in the following order. In a GUI client such as MySQL Workbench or IntelliJ IDEA’s Database tool, execute each entire script.
+Install MySQL 8.4 or use an existing compatible MySQL server. With an administrator account, execute the combined import in one pass or run the four scripts individually in the order below. In a GUI client such as MySQL Workbench or IntelliJ IDEA’s Database tool, execute each entire script. [Combined import](src/main/resources/db/db.sql)
 
 | Order | Script | What it loads |
 | --- | --- | --- |
