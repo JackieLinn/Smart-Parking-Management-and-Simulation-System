@@ -178,14 +178,14 @@ public class MySqlTrafficRecoveryTest {
     }
 
     private static String mysqlRootPassword() throws IOException {
-        String prefix = "- 'MYSQL_ROOT_PASSWORD=";
-        for (String line : Files.readAllLines(Path.of("compose.yaml"))) {
-            String value = line.strip();
-            if (value.startsWith(prefix) && value.endsWith("'")) {
-                return value.substring(prefix.length(), value.length() - 1);
-            }
+        String override = System.getenv("PARKING_TEST_DB_PASSWORD");
+        if (override != null) return override;
+        var config = new Properties();
+        try (var input = MySqlTrafficRecoveryTest.class.getResourceAsStream("/database-test.properties")) {
+            assertNotNull(input, "Missing database-test.properties");
+            config.load(new java.io.InputStreamReader(input, StandardCharsets.UTF_8));
         }
-        throw new IllegalStateException("Missing MYSQL_ROOT_PASSWORD in compose.yaml");
+        return config.getProperty("jdbc.rootPassword");
     }
 
     private static Process startWorker(String url, String password, String scenario, long run, boolean custom,

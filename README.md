@@ -22,7 +22,7 @@ From the repository root, use a graphical desktop with **JDK 25** and **Maven**.
 ### Option A · MySQL with Docker Compose
 
 1. Install Docker Desktop on Windows or macOS, or install Docker Engine with the Compose plugin on Linux.
-2. Open [compose.yaml](compose.yaml). Set `MYSQL_PASSWORD` for the application account and `MYSQL_ROOT_PASSWORD` for the MySQL administrator before starting a fresh instance. The default schema and account are `spmss_server` and `myuser`. The application reads the quoted `MYSQL_…=…` list entries from the Compose file in its working directory, so keep that syntax if you want it to pick up the settings automatically.
+2. Open [compose.yaml](compose.yaml). Set `MYSQL_PASSWORD` for the application account and `MYSQL_ROOT_PASSWORD` for the MySQL administrator before starting a fresh instance. The default schema and account are `spmss_server` and `myuser`. If you change the application account or password, also update the desktop application's database settings or set the environment overrides below. [Database settings](src/main/resources/database.properties)
 3. Start MySQL, create the import directory and copy the SQL scripts into the container.
 
 ~~~sh
@@ -60,21 +60,21 @@ Install MySQL 8.4 or use an existing compatible MySQL server. Run the initializa
 | 3 | [airlines_flights.sql](src/main/resources/db/airlines_flights.sql) | Loads the airlines and flight schedule. |
 | 4 | [patrol_officers.sql](src/main/resources/db/patrol_officers.sql) | Loads the patrol roster. |
 
-For a local TCP connection, you can create a dedicated account after running the schema script. Change the example password before running this SQL.
+For a local TCP connection, you can create a dedicated account after running the schema script. The example uses the project's default application password, `secret`.
 
 ~~~sql
-CREATE USER 'spmss_app'@'127.0.0.1' IDENTIFIED BY 'replace-with-your-password';
+CREATE USER 'spmss_app'@'127.0.0.1' IDENTIFIED BY 'secret';
 GRANT ALL PRIVILEGES ON spmss_server.* TO 'spmss_app'@'127.0.0.1';
 ~~~
 
-Set the connection variables in the terminal you will use to launch the app. These examples use the local account above. Set `PARKING_JDBC_URL` to the server and port you actually use, including when you change the published Docker port. `PARKING_AIRPORT_CODE` is optional and defaults to `SIM-AIRPORT-01`.
+The application reads its defaults from the bundled database settings. To override those defaults without rebuilding the JAR, set the connection variables in the terminal you will use to launch the app. These examples use the local account above. Set `PARKING_JDBC_URL` to the server and port you actually use, including when you change the published Docker port. `PARKING_AIRPORT_CODE` is optional and defaults to `SIM-AIRPORT-01`. [Database settings](src/main/resources/database.properties)
 
 **Windows PowerShell**
 
 ~~~powershell
 $env:PARKING_JDBC_URL = 'jdbc:mysql://127.0.0.1:3306/spmss_server?sslMode=PREFERRED&allowPublicKeyRetrieval=true'
 $env:PARKING_DB_USER = 'spmss_app'
-$env:PARKING_DB_PASSWORD = 'replace-with-your-password'
+$env:PARKING_DB_PASSWORD = 'secret'
 ~~~
 
 **Bash or Zsh**
@@ -82,7 +82,7 @@ $env:PARKING_DB_PASSWORD = 'replace-with-your-password'
 ~~~sh
 export PARKING_JDBC_URL='jdbc:mysql://127.0.0.1:3306/spmss_server?sslMode=PREFERRED&allowPublicKeyRetrieval=true'
 export PARKING_DB_USER='spmss_app'
-export PARKING_DB_PASSWORD='replace-with-your-password'
+export PARKING_DB_PASSWORD='secret'
 ~~~
 
 ### Launch the desktop console
@@ -93,7 +93,12 @@ Run this from the repository root after initialization. Existing MySQL data can 
 mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 ~~~
 
-In IntelliJ IDEA, set the project SDK to JDK 25 and run `tiei.ajp.project.Main` with the repository root as its working directory. The current Maven package is a standard JAR. A standalone `java -jar` distribution requires a main-class manifest and bundled runtime dependencies, and still connects to the initialized MySQL database.
+In IntelliJ IDEA, set the project SDK to JDK 25 and run `tiei.ajp.project.Main`. To build and run the executable JAR, use the following commands. The JAR includes the database connection defaults and connects to the initialized MySQL server.
+
+~~~sh
+mvn package
+java -jar target/project-1.0-SNAPSHOT.jar
+~~~
 
 ## Highlights
 
@@ -163,7 +168,7 @@ After an unexpected JVM stop, relaunch the console and choose **Simulation → R
 
 ## Testing
 
-Run the full suite from the repository root with the Compose MySQL service running on `127.0.0.1:3306`. The integration tests use the `MYSQL_ROOT_PASSWORD` from `compose.yaml` to create, seed and drop temporary test schemas.
+Run the full suite from the repository root with MySQL running on `127.0.0.1:3306`. The integration tests use the test resource's administrator password to create, seed and drop temporary test schemas. Override it with `PARKING_TEST_DB_PASSWORD` if your local MySQL password differs. [Database test settings](src/test/resources/database-test.properties)
 
 ~~~sh
 mvn test

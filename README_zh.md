@@ -22,7 +22,7 @@ cd Smart-Parking-Management-and-Simulation-System
 ### 方式 A · 使用 Docker Compose 启动 MySQL
 
 1. Windows 或 macOS 安装 Docker Desktop，Linux 安装 Docker Engine 和 Compose 插件。
-2. 打开 [compose.yaml](compose.yaml)。首次初始化前，设置应用账户密码 `MYSQL_PASSWORD` 和 MySQL 管理员密码 `MYSQL_ROOT_PASSWORD`。默认数据库名为 `spmss_server`，应用账户为 `myuser`。程序从工作目录中读取 Compose 文件带引号的 `MYSQL_…=…` 列表项，保留原有写法即可自动读取连接设置。
+2. 打开 [compose.yaml](compose.yaml)。首次初始化前，设置应用账户密码 `MYSQL_PASSWORD` 和 MySQL 管理员密码 `MYSQL_ROOT_PASSWORD`。默认数据库名为 `spmss_server`，应用账户为 `myuser`。如果修改应用账户或密码，请同步更新桌面程序的数据库配置，或使用下文的环境变量覆盖。 [数据库配置](src/main/resources/database.properties)
 3. 启动 MySQL，在容器内创建导入目录并复制初始化脚本。
 
 ~~~sh
@@ -60,21 +60,21 @@ Compose 默认把容器的 MySQL 端口映射到本机 `3306`，数据保存在 
 | 3 | [airlines_flights.sql](src/main/resources/db/airlines_flights.sql) | 导入航空公司和航班时刻表。 |
 | 4 | [patrol_officers.sql](src/main/resources/db/patrol_officers.sql) | 导入巡逻员名单。 |
 
-如果通过本机 TCP 连接 MySQL，可以在执行建表脚本后创建独立的应用账户。运行前把示例密码替换成自己的密码。
+如果通过本机 TCP 连接 MySQL，可以在执行建表脚本后创建独立的应用账户。示例使用项目的默认应用密码 `secret`。
 
 ~~~sql
-CREATE USER 'spmss_app'@'127.0.0.1' IDENTIFIED BY 'replace-with-your-password';
+CREATE USER 'spmss_app'@'127.0.0.1' IDENTIFIED BY 'secret';
 GRANT ALL PRIVILEGES ON spmss_server.* TO 'spmss_app'@'127.0.0.1';
 ~~~
 
-在准备用来启动应用的同一个终端设置环境变量。下面以刚创建的本机账户为例。连接远程 MySQL 或修改 Docker 的主机映射端口时，把 `PARKING_JDBC_URL` 改成实际地址和端口。`PARKING_AIRPORT_CODE` 可选，默认值为 `SIM-AIRPORT-01`。
+程序从打包资源读取默认数据库配置。如果要直接覆盖这些值，可以在启动应用的终端设置环境变量。下面以刚创建的本机账户为例。连接远程 MySQL 或修改 Docker 的主机映射端口时，把 `PARKING_JDBC_URL` 改成实际地址和端口。`PARKING_AIRPORT_CODE` 可选，默认值为 `SIM-AIRPORT-01`。 [数据库配置](src/main/resources/database.properties)
 
 **Windows PowerShell**
 
 ~~~powershell
 $env:PARKING_JDBC_URL = 'jdbc:mysql://127.0.0.1:3306/spmss_server?sslMode=PREFERRED&allowPublicKeyRetrieval=true'
 $env:PARKING_DB_USER = 'spmss_app'
-$env:PARKING_DB_PASSWORD = 'replace-with-your-password'
+$env:PARKING_DB_PASSWORD = 'secret'
 ~~~
 
 **Bash 或 Zsh**
@@ -82,7 +82,7 @@ $env:PARKING_DB_PASSWORD = 'replace-with-your-password'
 ~~~sh
 export PARKING_JDBC_URL='jdbc:mysql://127.0.0.1:3306/spmss_server?sslMode=PREFERRED&allowPublicKeyRetrieval=true'
 export PARKING_DB_USER='spmss_app'
-export PARKING_DB_PASSWORD='replace-with-your-password'
+export PARKING_DB_PASSWORD='secret'
 ~~~
 
 ### 启动桌面程序
@@ -93,7 +93,12 @@ export PARKING_DB_PASSWORD='replace-with-your-password'
 mvn compile exec:java "-Dexec.mainClass=tiei.ajp.project.Main"
 ~~~
 
-在 IntelliJ IDEA 中，将项目 SDK 设为 JDK 25，并以仓库根目录作为工作目录运行 `tiei.ajp.project.Main`。当前 Maven 产物是普通 JAR。发布可直接用 `java -jar` 运行的版本时，需要指定启动类并打包运行时依赖，程序仍会连接已初始化的 MySQL。
+在 IntelliJ IDEA 中，将项目 SDK 设为 JDK 25，再运行 `tiei.ajp.project.Main`。也可以用以下命令打包和启动可执行 JAR。JAR 内含默认数据库配置，启动时会连接已初始化的 MySQL。
+
+~~~sh
+mvn package
+java -jar target/project-1.0-SNAPSHOT.jar
+~~~
 
 ## 核心亮点
 
@@ -163,7 +168,7 @@ JVM 意外中断后，重新启动程序，选择 **现场仿真 → 继续上�
 
 ## 软件测试
 
-在仓库根目录启动 Compose 中的 MySQL，使服务监听 `127.0.0.1:3306`，然后运行完整测试。集成测试读取 `compose.yaml` 中的 `MYSQL_ROOT_PASSWORD`，用于创建、初始化和清理临时测试库。
+在仓库根目录运行完整测试前，确保 MySQL 监听 `127.0.0.1:3306`。集成测试使用测试资源中的管理员密码创建、初始化和清理临时测试库。也可以通过 `PARKING_TEST_DB_PASSWORD` 覆盖测试密码。 [数据库测试配置](src/test/resources/database-test.properties)
 
 ~~~sh
 mvn test

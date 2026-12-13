@@ -16,10 +16,10 @@ import tiei.ajp.project.utils.ParkingLayoutLoader;
 import tiei.ajp.project.utils.ParkingPricingLoader;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.*;
@@ -123,30 +123,23 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
     }
 
     /**
-     * Opens the configured airport's MySQL store, using environment overrides when supplied.
+     * Opens the configured airport's MySQL store using the bundled settings and any environment overrides.
      *
      * @return the connected store for the configured airport
-     * @throws IOException if the Compose configuration, layout or tariff resources cannot be read
+     * @throws IOException if the database configuration, layout or tariff resources cannot be read
      */
     public static ParkingDatabase open() throws IOException {
         Properties config = new Properties();
-        Path compose = Path.of("compose.yaml");
-        if (Files.isRegularFile(compose)) {
-            for (String line : Files.readAllLines(compose)) {
-                String value = line.strip();
-                if (!value.startsWith("- 'MYSQL_") || !value.endsWith("'")) continue;
-                String[] entry = value.substring(3, value.length() - 1).split("=", 2);
-                if (entry.length == 2) config.setProperty(entry[0], entry[1]);
-            }
+        try (var input = ParkingDatabase.class.getResourceAsStream("/database.properties")) {
+            if (input == null) throw new IOException("Missing database.properties");
+            config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
         }
-        String url = setting("PARKING_JDBC_URL", "jdbc:mysql://127.0.0.1:3306/"
-                + config.getProperty("MYSQL_DATABASE", "spmss_server")
-                + "?connectTimeout=3000&socketTimeout=15000&sslMode=PREFERRED&allowPublicKeyRetrieval=true");
-        String user = setting("PARKING_DB_USER", config.getProperty("MYSQL_USER", "myuser"));
-        String password = setting("PARKING_DB_PASSWORD", config.getProperty("MYSQL_PASSWORD", ""));
+        String url = setting("PARKING_JDBC_URL", config.getProperty("jdbc.url"));
+        String user = setting("PARKING_DB_USER", config.getProperty("jdbc.user"));
+        String password = setting("PARKING_DB_PASSWORD", config.getProperty("jdbc.password"));
         Jdbc jdbc = new Jdbc(url, user, password, true);
         try {
-            return new ParkingDatabase(jdbc, setting("PARKING_AIRPORT_CODE", "SIM-AIRPORT-01"));
+            return new ParkingDatabase(jdbc, setting("PARKING_AIRPORT_CODE", config.getProperty("airport.code")));
         } catch (IOException | RuntimeException error) {
             jdbc.close();
             throw error;
