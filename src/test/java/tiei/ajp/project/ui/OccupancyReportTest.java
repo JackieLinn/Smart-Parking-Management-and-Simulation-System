@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Verifies occupancy, terminal traffic and travel metrics derived from parking visits.
+ */
 public class OccupancyReportTest {
     @Test
     void countsPhysicalParkingAcrossZonesAndSplitsHoursAtMidnight() {

@@ -45,6 +45,14 @@ public class ParkingSimulation implements TrafficDevices {
     /**
      * Connects the airport devices and supplies the sample data read at entrance terminals.
      * Flight, airline and badge maps use uppercase codes, with hall codes as destination values.
+     *
+     * @param layout the configured airport parking layout
+     * @param parking the parking service that processes device observations
+     * @param clock the clock supplying simulation timestamps
+     * @param departures the departure flight-to-hall directory
+     * @param arrivals the arrival flight-to-hall directory
+     * @param airlines the airline-to-hall directory
+     * @param badges the badge-to-user directory
      */
     public ParkingSimulation(ParkingLayout layout, ParkingService parking, SimulationClock clock,
                              Map<String, String> departures, Map<String, String> arrivals,
@@ -117,6 +125,11 @@ public class ParkingSimulation implements TrafficDevices {
         devices.setSpacesEnabled(spaces, enabled, at);
     }
 
+    /**
+     * Runs the action with the device controller and parking service locked in a consistent order.
+     *
+     * @param work the operation to execute
+     */
     public void withParkingState(Runnable work) {
         synchronized (devices) {
             synchronized (parking) {

@@ -35,6 +35,9 @@ public class SimulationClock {
 
     /**
      * Loads the default rate in simulated seconds per real second.
+     *
+     * @param start the instant at which simulated time starts
+     * @return a paused clock initialized at the specified instant and default rate
      */
     public static SimulationClock configured(Instant start) {
         return new SimulationClock(start, TrafficSettings.positiveInt(TrafficSettings.readBundledProperties(),
@@ -73,6 +76,9 @@ public class SimulationClock {
 
     /**
      * Resets a paused clock before a new traffic run.
+     *
+     * @param start the instant at which simulated time starts
+     * @throws IllegalStateException if the clock is running
      */
     public synchronized void reset(Instant start) {
         if (running) {

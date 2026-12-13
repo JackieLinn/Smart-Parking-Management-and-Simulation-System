@@ -31,6 +31,8 @@ public class ParkingRequest {
 
     /**
      * Defaults to a car with a stay under 24 hours and no special requirements.
+     *
+     * @param licensePlate the vehicle registration plate
      */
     public ParkingRequest(String licensePlate) {
         this(licensePlate, VehicleType.CAR, Duration.ofDays(1).minusMinutes(1), false, false, false, null);
@@ -38,6 +40,13 @@ public class ParkingRequest {
 
     /**
      * The permit flag comes from eligibility verification, separately from the driver's request.
+     *
+     * @param licensePlate the vehicle registration plate
+     * @param vehicleType the vehicle class used for allocation
+     * @param intendedStay the declared parking duration
+     * @param needsCharging whether the vehicle requires a charger
+     * @param needsAccessibleSpace whether the driver requests an accessible space
+     * @param hasAccessiblePermit whether the driver's accessible parking permit is verified
      */
     public ParkingRequest(String licensePlate, VehicleType vehicleType, Duration intendedStay,
                           boolean needsCharging, boolean needsAccessibleSpace, boolean hasAccessiblePermit) {

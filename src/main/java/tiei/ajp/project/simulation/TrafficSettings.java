@@ -141,6 +141,12 @@ public class TrafficSettings {
         return configuration == null ? Map.of() : configuration.zonePercentages();
     }
 
+    /**
+     * Checks the scenario against the airport layout and validates configured zone targets and transport stay limits.
+     *
+     * @param layout the configured airport parking layout
+     * @param transportStayLimit the maximum declared stay allowed for a transport pass visit
+     */
     public void validateFor(ParkingLayout layout, Duration transportStayLimit) {
         scenario.validateFor(layout);
         if (configuration == null) return;
@@ -180,6 +186,13 @@ public class TrafficSettings {
         return result;
     }
 
+    /**
+     * Serializes the start time, vehicle count and settings used to reconstruct the run.
+     *
+     * @param start the instant at which simulated time starts
+     * @param count the planned number of visits
+     * @return the JSON settings snapshot stored for the run
+     */
     String snapshot(Instant start, int count) {
         var root = JSON.createObjectNode();
         root.put("start", start.toString());
@@ -190,6 +203,13 @@ public class TrafficSettings {
         return root.toString();
     }
 
+    /**
+     * Restores the settings and profiles recorded when the run was created.
+     *
+     * @param snapshot the serialized run settings
+     * @return the restored traffic settings
+     * @throws UncheckedIOException if the saved settings cannot be parsed
+     */
     public static TrafficSettings fromSnapshot(String snapshot) {
         try {
             var root = JSON.readTree(snapshot);

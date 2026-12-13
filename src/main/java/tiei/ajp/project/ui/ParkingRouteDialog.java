@@ -30,6 +30,16 @@ public class ParkingRouteDialog {
     private ParkingRouteDialog() {
     }
 
+    /**
+     * Shows the assigned driving route at airport, zone and parking block scales.
+     *
+     * @param owner the component used to locate and position the dialog
+     * @param layout the configured airport parking layout
+     * @param route the route from the entrance to the assigned space
+     * @param plate the vehicle registration plate
+     * @param aisle the assigned aisle's display code
+     * @param space the assigned space's display code
+     */
     static void open(Component owner, ParkingLayout layout, DrivingRoute route, String plate, String aisle, String space) {
         var content = new JPanel(new BorderLayout(0, 10));
         content.setName("parking-route");

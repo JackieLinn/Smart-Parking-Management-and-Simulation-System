@@ -40,6 +40,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Exercises the Swing simulation controls and the rows displayed while visits move through the run.
+ */
 public class TrafficRunPanelTest {
     @Test
     void startKeepsTheEventDispatchThreadResponsiveWhileTheServiceIsLocked() throws Exception {

@@ -117,6 +117,12 @@ public class VehicleHistoryDialog extends JDialog {
         return Objects.toString(plate.getEditor().getItem(), "");
     }
 
+    /**
+     * Reads repeat plates and any requested history in the background for this dialog's run.
+     *
+     * @param selected the requested plate, or an empty string to load just the dropdown
+     * @param manual whether this load blocks input and shows the loading status
+     */
     private void load(String selected, boolean manual) {
         if (manual) {
             var previous = worker;
@@ -155,6 +161,12 @@ public class VehicleHistoryDialog extends JDialog {
         worker.execute();
     }
 
+    /**
+     * Updates the dropdown and result tables while preserving a plate being entered during an automatic refresh.
+     *
+     * @param result the retrieved vehicle history and repeat-plate list
+     * @param manual whether the result is from an explicit lookup or the initial load
+     */
     private void display(Result result, boolean manual) {
         String input = plateInput();
         boolean preserveInput = !manual && !input.equals(displayed.plate());

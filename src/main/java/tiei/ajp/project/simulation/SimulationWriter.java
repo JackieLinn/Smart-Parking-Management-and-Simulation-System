@@ -15,6 +15,9 @@ import java.util.concurrent.TimeUnit;
 import tiei.ajp.project.repository.SimulationStore;
 import tiei.ajp.project.repository.SimulationStore.WriteBatch;
 
+/**
+ * Drains recorded simulation writes on a background thread and commits batches in submission order.
+ */
 public class SimulationWriter implements AutoCloseable {
     private final ArrayBlockingQueue<PendingWrite> pending = new ArrayBlockingQueue<>(128);
     private final Thread thread;
@@ -29,17 +32,32 @@ public class SimulationWriter implements AutoCloseable {
         submit(batch, null);
     }
 
+    /**
+     * Queues a batch and optionally signals its completion after the database transaction commits.
+     *
+     * @param batch the pending database writes for one batch
+     * @param committed the optional future completed when those writes commit or fail
+     * @throws InterruptedException if the caller is interrupted while waiting to enqueue the batch
+     */
     void submit(WriteBatch batch, CompletableFuture<Void> committed) throws InterruptedException {
         var write = new PendingWrite(batch, committed);
         while (!pending.offer(write, 50, TimeUnit.MILLISECONDS)) checkFailure();
         checkFailure();
     }
 
+    /**
+     * Propagates a background write failure to the simulation thread so the run can recover from committed state.
+     */
     void checkFailure() {
         if (failure != null)
             throw new IllegalStateException("MySQL write failed. Reopen the console to resume.", failure);
     }
 
+    /**
+     * Combines queued batches into transactions while preserving the order in which events produced them.
+     *
+     * @param store the store used to commit the simulation writes
+     */
     private void write(SimulationStore store) {
         var transaction = new ArrayList<PendingWrite>();
         try {
@@ -69,6 +87,9 @@ public class SimulationWriter implements AutoCloseable {
         }
     }
 
+    /**
+     * Waits for the writer to finish processing accepted batches and preserves the caller's interrupt status.
+     */
     @Override
     public void close() {
         closing = true;

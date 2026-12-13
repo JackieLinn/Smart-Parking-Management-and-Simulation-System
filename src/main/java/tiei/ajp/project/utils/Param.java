@@ -12,8 +12,16 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+/**
+ * Binds a repository method parameter to a named SQL placeholder.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.PARAMETER)
 public @interface Param {
+    /**
+     * Returns the placeholder name without the leading colon.
+     *
+     * @return the SQL placeholder name without its colon
+     */
     String value();
 }

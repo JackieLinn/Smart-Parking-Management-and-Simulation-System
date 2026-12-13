@@ -16,6 +16,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+/**
+ * Checks how the simulation clock handles elapsed time and playback scale.
+ */
 public class SimulationClockTest {
     private static final Instant START = Instant.parse("2027-01-28T00:00:00Z");
 

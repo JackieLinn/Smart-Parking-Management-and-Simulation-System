@@ -122,6 +122,12 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
                 () -> List.copyOf(visits.values()));
     }
 
+    /**
+     * Opens the configured airport's MySQL store, using environment overrides when supplied.
+     *
+     * @return the connected store for the configured airport
+     * @throws IOException if the Compose configuration, layout or tariff resources cannot be read
+     */
     public static ParkingDatabase open() throws IOException {
         Properties config = new Properties();
         Path compose = Path.of("compose.yaml");
@@ -254,6 +260,11 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         if (run != 0) sql.finishManualRun(run);
     }
 
+    /**
+     * Loads visits and incidents for the latest unfinished run after checking its layout fingerprint.
+     *
+     * @return the most recent unfinished run, or {@code null} if no run can be resumed
+     */
     public Run resume() {
         var runs = sql.latestRun(airport, row -> new Run(row.getLong("run_id"), row.getString("scenario_name"),
                 Jdbc.instant(row, "simulation_time"), row.getString("layout_fingerprint"),
@@ -314,6 +325,12 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
                 row.getObject("officer_id", Long.class));
     }
 
+    /**
+     * Reconstructs sessions from their entry requests, occupancy periods, assessed penalties and stored charges.
+     *
+     * @param runId the simulation run identifier
+     * @return the persisted sessions for the run
+     */
     private List<ParkingSession> loadVisits(long runId) {
         Map<Long, EntryQueueRequest> entryBySession = new HashMap<>();
         for (var entry : loadRequests(runId, runId == run)) {
@@ -453,6 +470,11 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         }).stream().filter(Objects::nonNull).toList();
     }
 
+    /**
+     * Loads operational patrol notifications with their resolution times and any submitted reports.
+     *
+     * @return the saved patrol alerts with any submitted reports
+     */
     public List<PatrolAlert> restorePatrolAlerts() {
         var warnings = new java.util.concurrent.atomic.AtomicInteger();
         return sql.runPatrolAlerts(run, row -> {
@@ -478,6 +500,14 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         return databaseId == null ? null : localSpaces.get(databaseId);
     }
 
+    /**
+     * Resolves the run's account for the vehicle and records a registration when required by its user type or permit.
+     *
+     * @param prototype the scenario user identity used to resolve a stored account
+     * @param request the vehicle's parking request
+     * @param dimensions the vehicle length, width and height in meters, in that order
+     * @return the stored account to associate with the visit, or {@code null} for an occasional user
+     */
     public ParkingUser onboard(ParkingUser prototype, ParkingRequest request, double[] dimensions) {
         if (prototype == null) return null;
         String code = accountCode(prototype, request);
@@ -606,6 +636,11 @@ public class ParkingDatabase implements ParkingStore, AutoCloseable {
         return List.copyOf(activePlates.values());
     }
 
+    /**
+     * Persists the session transition and any current occupancy, penalties or settlement records.
+     *
+     * @param session the session whose current state should be written
+     */
     private void storeSession(ParkingSession session) {
         Object id = databaseId(session.id(), sessionKeys);
         sql.sessionState(values("status", session.status(), "released", !session.holdsSpace(),

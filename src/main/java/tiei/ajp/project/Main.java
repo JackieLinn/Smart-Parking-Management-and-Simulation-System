@@ -19,6 +19,9 @@ import tiei.ajp.project.ui.UiText;
 
 import static tiei.ajp.project.ui.UiText.t;
 
+/**
+ * Starts the Swing parking console when a graphical environment is available.
+ */
 public class Main {
     public static void main(String[] args) {
         if (GraphicsEnvironment.isHeadless()) {

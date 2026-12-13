@@ -41,6 +41,10 @@ public class SimulatedExitGate implements TrafficDevices.Exit {
 
     /**
      * Sends an approved electronic payment. A declined card leaves the barrier closed.
+     *
+     * @param method the recorded payment method
+     * @param amount the monetary amount in the stated currency
+     * @param approved whether the payment provider approved the transaction
      */
     public void pay(PaymentMethod method, BigDecimal amount, boolean approved) {
         Objects.requireNonNull(method, "A digital payment method is required");

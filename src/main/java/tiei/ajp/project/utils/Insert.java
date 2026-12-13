@@ -12,10 +12,23 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+/**
+ * Declares an insert statement on a JDBC repository method.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Insert {
+    /**
+     * Returns the SQL insert executed by the repository proxy.
+     *
+     * @return the SQL insert statement
+     */
     String value();
 
+    /**
+     * Indicates that the proxy should request the generated database key.
+     *
+     * @return {@code true} when the proxy should retrieve the generated key
+     */
     boolean generatedKey() default false;
 }

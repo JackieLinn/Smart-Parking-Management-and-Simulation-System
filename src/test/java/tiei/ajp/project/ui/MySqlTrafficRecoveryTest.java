@@ -29,6 +29,9 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Exercises MySQL persistence and recovery using isolated schemas and separate JVM processes.
+ */
 public class MySqlTrafficRecoveryTest {
     private static final String MYSQL = "jdbc:mysql://127.0.0.1:3306/";
     private static final String OPTIONS = "?allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=15000";
@@ -78,6 +81,14 @@ public class MySqlTrafficRecoveryTest {
         }
     }
 
+    /**
+     * Interrupts a run after MySQL commits progress, resumes it in a fresh JVM and verifies the final database state.
+     *
+     * @param full whether to run the 40,000-visit scenario
+     * @param custom whether to enable the on-site limit override
+     * @param repeats whether to exercise repeat visits and linked billing
+     * @throws Exception if database setup, simulation execution or JVM recovery fails
+     */
     private void runRecovery(boolean full, boolean custom, boolean repeats) throws Exception {
         String scenario = full || repeats ? "full-capacity" : "short";
         int expected = full ? 40_000 : repeats ? 1_000 : 5;
@@ -251,6 +262,9 @@ public class MySqlTrafficRecoveryTest {
         }
     }
 
+    /**
+     * Runs a patrol follow-up in a child JVM and verifies the committed report after reopening the console.
+     */
     public static class PatrolWorker {
         public static void main(String[] args) throws Exception {
             var desk = ParkingDesk.load();
@@ -305,6 +319,9 @@ public class MySqlTrafficRecoveryTest {
         }
     }
 
+    /**
+     * Starts or resumes one simulation in a separate process so the test can simulate abrupt JVM termination.
+     */
     public static class SimulationWorker {
         public static void main(String[] args) throws Exception {
             var desk = ParkingDesk.load();

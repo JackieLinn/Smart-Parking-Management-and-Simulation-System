@@ -12,8 +12,16 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+/**
+ * Declares a statement that updates database state through a JDBC repository method.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Update {
+    /**
+     * Returns the SQL statement executed by the repository proxy.
+     *
+     * @return the SQL update statement
+     */
     String value();
 }

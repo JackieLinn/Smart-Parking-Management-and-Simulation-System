@@ -12,6 +12,9 @@ import tiei.ajp.project.application.ReportWindow;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 
+/**
+ * Defines the supported report periods, their chart resolution and time labels.
+ */
 public enum ReportPeriod {
     HOUR("report.hour", Duration.ofMinutes(1), "HH:mm"),
     DAY("report.day", Duration.ofHours(1), "HH:mm"),
@@ -34,6 +37,15 @@ public enum ReportPeriod {
         return UiText.t(label);
     }
 
+    /**
+     * Builds the reporting interval from the selected date and the saved run's time range.
+     *
+     * @param day the selected local calendar date
+     * @param hour the local hour used by the hourly report
+     * @param runStart the first instant of the selected run
+     * @param runEnd the latest instant of the selected run
+     * @return the report interval and its localized time-label formatter
+     */
     Window window(LocalDate day, int hour, Instant runStart, Instant runEnd) {
         LocalDate first = switch (this) {
             case WEEK -> day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));

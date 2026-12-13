@@ -24,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Checks configured tariffs, discounts and the treatment of fines during settlement.
+ */
 public class ParkingPricingServiceTest {
     private final ParkingPricingService pricing = new ParkingPricingService(ParkingPricingLoader.loadDefault());
 

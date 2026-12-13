@@ -94,6 +94,12 @@ public class ZoneOccupancyMonitor {
         return result;
     }
 
+    /**
+     * Updates each zone's warning and allocation-pause histories and reports threshold transitions to the supplied callback.
+     *
+     * @param at the time at which occupancy changed
+     * @param saveAlert the callback receiving an alert transition and its threshold
+     */
     void updateAlerts(Instant at, ObjIntConsumer<ZoneOccupancyAlert> saveAlert) {
         Map<String, ZoneOccupancy> occupancy = readings();
         occupancy.forEach((zoneCode, status) -> {

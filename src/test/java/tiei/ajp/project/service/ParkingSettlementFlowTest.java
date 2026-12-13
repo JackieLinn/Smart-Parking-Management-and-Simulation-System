@@ -41,6 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Exercises the parking lifecycle through payment, employee billing and transport passes.
+ */
 public class ParkingSettlementFlowTest {
     private static final Instant START = Instant.parse("2027-01-01T00:00:00Z");
     private static final long OFFICER_ID = 1;

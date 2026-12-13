@@ -12,8 +12,16 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+/**
+ * Declares a delete statement on a JDBC repository method.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Delete {
+    /**
+     * Returns the SQL delete executed by the repository proxy.
+     *
+     * @return the SQL delete statement
+     */
     String value();
 }

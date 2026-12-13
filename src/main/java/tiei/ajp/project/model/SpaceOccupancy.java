@@ -74,6 +74,16 @@ public class SpaceOccupancy {
         return accessibleSpacePenalty;
     }
 
+    /**
+     * Reconstructs a recorded occupancy period and its accessibility penalty.
+     *
+     * @param space the affected space identifier
+     * @param parked the time the vehicle occupied the space
+     * @param left the time the vehicle vacated the space, or {@code null} while occupied
+     * @param correct whether the vehicle parked in its assigned space
+     * @param penalty the penalty linked to this occupancy or violation
+     * @return the restored visit to the space
+     */
     public static SpaceOccupancy restore(long space, Instant parked, Instant left, boolean correct,
                                          ParkingPenalty penalty) {
         var occupancy = new SpaceOccupancy(space, parked, correct);

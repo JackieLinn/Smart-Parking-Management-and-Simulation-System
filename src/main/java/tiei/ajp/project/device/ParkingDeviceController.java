@@ -86,6 +86,11 @@ public class ParkingDeviceController {
         return entry;
     }
 
+    /**
+     * Rebuilds device availability and gate state from stored space flags, alerts and active visits.
+     *
+     * @param saved the stored state of parking space devices
+     */
     public synchronized void restore(List<ParkingStore.SpaceState> saved) {
         for (var item : saved) {
             SpaceState state = requireSpace(item.space());
@@ -150,6 +155,13 @@ public class ParkingDeviceController {
         refreshEntryBarriers();
     }
 
+    /**
+     * Confirms the observed occupancy and ends the vehicle's entrance travel tracking.
+     *
+     * @param spaceId the parking space identifier
+     * @param plate the vehicle registration plate
+     * @param at the observed parking time
+     */
     public synchronized void spaceArrival(long spaceId, String plate, Instant at) {
         requireSpace(spaceId);
         ParkingSession visit = parking.findActiveSessionByPlate(plate);
@@ -160,6 +172,13 @@ public class ParkingDeviceController {
         visitsDrivingToExit.remove(visit.id());
     }
 
+    /**
+     * Closes the occupancy and starts tracking the vehicle's trip to the exit.
+     *
+     * @param spaceId the parking space identifier
+     * @param plate the vehicle registration plate
+     * @param at the observed departure time
+     */
     public synchronized void spaceDeparture(long spaceId, String plate, Instant at) {
         requireSpace(spaceId);
         ParkingSession visit = parking.findActiveSessionByPlate(plate);
@@ -247,6 +266,13 @@ public class ParkingDeviceController {
         refreshEntryBarriers();
     }
 
+    /**
+     * Updates a space's fault state and reconciles its outstanding component alerts after a self-test.
+     *
+     * @param spaceId the parking space identifier
+     * @param failed the components that failed the latest self-test
+     * @param at the time the device reports the result
+     */
     public synchronized void reportSpaceSelfTest(long spaceId, Set<SpaceDevice.Component> failed, Instant at) {
         Objects.requireNonNull(at);
         SpaceState state = requireSpace(spaceId);
@@ -270,6 +296,8 @@ public class ParkingDeviceController {
 
     /**
      * Runs time-dependent checks after device observations for the current time are processed.
+     *
+     * @param at the simulation time at which to check open deadlines
      */
     public synchronized void checkDeadlines(Instant at) {
         parking.checkMoveDeadlines(at);
@@ -319,6 +347,13 @@ public class ParkingDeviceController {
         return Duration.ofSeconds(TRAVEL_BUFFER_SECONDS + (long) Math.ceil(meters / METERS_PER_SECOND));
     }
 
+    /**
+     * Combines manual closures and equipment faults before updating the service and device.
+     *
+     * @param spaceId the parking space identifier
+     * @param state the space's manual and fault state
+     * @param at the effective time of the availability change
+     */
     private void updateAvailability(long spaceId, SpaceState state, Instant at) {
         boolean enabled = !state.manuallyDisabled && state.failed.isEmpty();
         if (parking.permanentlyClosed(spaceId)) enabled = false;

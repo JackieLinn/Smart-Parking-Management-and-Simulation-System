@@ -38,6 +38,9 @@ import tiei.ajp.project.utils.ParkingLayoutLoader;
 import static org.junit.jupiter.api.Assertions.*;
 import static tiei.ajp.project.repository.ParkingFixtures.parking;
 
+/**
+ * Checks dashboard snapshots, alert counts and parking map interactions.
+ */
 public class OverviewTest {
     @Test
     void mapOrbitStaysAboveGroundAndZonesRemainClickable() throws Exception {

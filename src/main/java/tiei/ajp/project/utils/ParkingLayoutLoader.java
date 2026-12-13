@@ -52,7 +52,13 @@ public class ParkingLayoutLoader {
         }
     }
 
-    /** Loads a JSON layout from the root of the application resources. */
+    /**
+     * Loads a JSON layout from the root of the application resources.
+     *
+     * @param resource the layout resource path on the classpath
+     * @return the parking layout loaded from the requested resource
+     * @throws IOException if the resource cannot be opened or parsed
+     */
     public static ParkingLayout loadResource(String resource) throws IOException {
         String path = resource.startsWith("/") ? resource : "/" + resource;
         try (InputStream input = ParkingLayoutLoader.class.getResourceAsStream(path)) {

@@ -33,6 +33,9 @@ import java.util.Map;
 import static tiei.ajp.project.repository.ParkingFixtures.parking;
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Verifies the console's layout lookups and park geometry against configured inventory.
+ */
 public class ParkingDeskTest {
     @Test
     void bundledLayoutMatchesTheInventoryUsedForHallBasedAllocation() throws IOException {

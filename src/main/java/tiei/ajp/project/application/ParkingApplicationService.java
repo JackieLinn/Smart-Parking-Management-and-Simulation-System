@@ -41,6 +41,7 @@ public class ParkingApplicationService {
      * Submits a gate scan to the shared admission queue.
      *
      * @param request  the entry request data
+     * @param user the identified account, or {@code null} for an occasional visit
      * @param gateCode the scanning gate code
      * @param at       the scan time
      * @return the current queue request state
@@ -55,6 +56,7 @@ public class ParkingApplicationService {
      * Performs a direct reservation for callers that do not use gate queuing.
      *
      * @param request the entry request data
+     * @param user the identified account, or {@code null} for an occasional visit
      * @param at      the reservation time
      * @return the created parking session
      */

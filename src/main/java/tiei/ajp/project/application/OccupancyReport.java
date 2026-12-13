@@ -122,6 +122,7 @@ public class OccupancyReport {
     /**
      * Splits a parking interval across consecutive reporting buckets.
      *
+     * @param window the reporting interval and bucket width
      * @param totals the accumulated milliseconds for each local hour
      * @param start  the inclusive start of the interval
      * @param end    the exclusive end of the interval

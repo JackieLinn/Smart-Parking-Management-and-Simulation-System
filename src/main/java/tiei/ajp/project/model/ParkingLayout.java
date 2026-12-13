@@ -166,7 +166,13 @@ public class ParkingLayout {
         return drivingDistanceToZoneMeters(gateCode, position.zoneCode) + position.drivingFromEntrance;
     }
 
-    /** Builds a route using the same road and aisle approach as the driving estimate. */
+    /**
+     * Builds a route using the same road and aisle approach as the driving estimate.
+     *
+     * @param gateCode the configured gate code
+     * @param spaceId the parking space identifier
+     * @return the entrance-to-space route, or {@code null} if the gate or approach geometry is unavailable
+     */
     public DrivingRoute drivingRoute(String gateCode, long spaceId) {
         Position position = positionOf(spaceId);
         Approach approach = position.approach;

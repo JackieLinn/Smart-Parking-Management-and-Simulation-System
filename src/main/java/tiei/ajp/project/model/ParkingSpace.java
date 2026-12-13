@@ -23,6 +23,9 @@ public class ParkingSpace {
 
     /**
      * Creates a standard general-use car space.
+     *
+     * @param id the layout identifier of the parking space
+     * @param code the human-readable space code
      */
     public ParkingSpace(long id, String code) {
         this(id, code, SpaceCategory.GENERAL_USE, VehicleType.CAR, false, false);
@@ -35,6 +38,14 @@ public class ParkingSpace {
 
     /**
      * Creates a space in a configured aisle. A null aisle ID represents a standalone space.
+     *
+     * @param id the layout identifier of the parking space
+     * @param code the human-readable space code
+     * @param aisleId the containing aisle ID, or {@code null} for a standalone space
+     * @param category the category of drivers or stays served by this space
+     * @param vehicleType the vehicle class used for allocation
+     * @param hasCharger whether the space has an electric vehicle charger
+     * @param accessible whether the space is designated for accessible parking
      */
     public ParkingSpace(long id, String code, Long aisleId, SpaceCategory category, VehicleType vehicleType,
                         boolean hasCharger, boolean accessible) {

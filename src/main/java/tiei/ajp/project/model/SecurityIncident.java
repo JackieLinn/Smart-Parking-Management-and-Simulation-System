@@ -185,7 +185,11 @@ public class SecurityIncident {
         return closedAt == null;
     }
 
-    /** A review can still need attention after the vehicle leaves. */
+    /**
+     * A review can still need attention after the vehicle leaves.
+     *
+     * @return {@code true} while the incident is open or still needs review
+     */
     public boolean requiresAttention() {
         return isOpen() || reviewRequired;
     }
@@ -288,6 +292,11 @@ public class SecurityIncident {
         return reviewed;
     }
 
+    /**
+     * Copies the incident state for reporting to the console.
+     *
+     * @return a copy of the incident with its current assignment, messages and fine
+     */
     public SecurityIncident snapshot() {
         var copy = new SecurityIncident(id, sessionId, assignedSpaceId, lastWrongSpaceId, detectedAt);
         copy.restoreState(assignment == null ? null : assignment.officerId(),
@@ -296,6 +305,20 @@ public class SecurityIncident {
         return copy;
     }
 
+    /**
+     * Rebuilds the incident's assignment, review state, patrol messages and fine from persisted values.
+     *
+     * @param officer the assigned officer ID, or {@code null} before assignment
+     * @param assigned the time the officer was assigned
+     * @param completed the time the patrol assignment was completed
+     * @param deadline the deadline for moving the vehicle
+     * @param closed the time the incident was closed
+     * @param corrected whether the vehicle moved to the correct space
+     * @param reviewRequired whether the occupancy needs a manual review
+     * @param reviewed whether the review was completed
+     * @param reports the saved patrol messages
+     * @param fine the fine assessed for the incident, if any
+     */
     public void restoreState(Long officer, Instant assigned, Instant completed, Instant deadline, Instant closed,
                              boolean corrected, boolean reviewRequired, boolean reviewed,
                              List<PatrolMessage> reports, Fine fine) {

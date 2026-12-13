@@ -116,6 +116,15 @@ public class ParkingService {
         if (store != null) store.spaceStates(spaces, disabled, at);
     }
 
+    /**
+     * Starts a persisted run and clears queue, occupancy and billing state from the previous run.
+     *
+     * @param at the simulated start of the new run
+     * @param scale the number of simulated seconds per real second
+     * @param count the planned number of visits
+     * @param seed the random seed for the run
+     * @param config the serialized scenario settings for this run
+     */
     public synchronized void beginAutomaticRun(Instant at, int scale, int count, long seed, String config) {
         if (store == null) return;
         if (manualRun) store.finishManualRun();
@@ -139,6 +148,11 @@ public class ParkingService {
         if (complete) automaticRun = false;
     }
 
+    /**
+     * Restores the entrance queue, billing records, alerts and unavailable spaces for the open run.
+     *
+     * @param states the saved closure and fault flags by space
+     */
     public void restoreDatabaseState(List<SpaceState> states) {
         manualRun = true;
         for (var entry : store.restoreRequests()) addEntry(entry);
@@ -558,6 +572,14 @@ public class ParkingService {
         return officers;
     }
 
+    /**
+     * Records one officer report for a notification, including notifications whose underlying condition already cleared.
+     *
+     * @param key the identity of the alert being reported
+     * @param officerId the identifier of the patrol officer
+     * @param notes the observations or actions included in the report
+     * @param at the time the officer report was submitted
+     */
     public synchronized void reportPatrolFollowUp(PatrolAlert.Key key, long officerId, String notes, Instant at) {
         var alert = patrolAlerts.get(key);
         if (alert == null || alert.report() != null || at.isBefore(key.notifiedAt())) {
@@ -576,6 +598,11 @@ public class ParkingService {
     public record AccessibleSpaceCheck(long sessionId, long spaceId, Instant parkedAt, String plate,
                                        boolean hasPermit, ParkingPenalty penalty) {}
 
+    /**
+     * Lists the vehicles currently occupying accessible spaces together with their permit and penalty status.
+     *
+     * @return the current accessible-space occupancies and permit checks
+     */
     public synchronized List<AccessibleSpaceCheck> accessibleSpaceChecks() {
         return activeParkingSessions().stream().filter(visit -> visit.status() == ParkingSession.Status.PARKED)
                 .filter(visit -> spacesById.get(visit.lastOccupancy().spaceId()).accessible())
@@ -584,6 +611,13 @@ public class ParkingService {
                         visit.lastOccupancy().accessibleSpacePenalty())).toList();
     }
 
+    /**
+     * Checks that the observed vehicle still occupies the selected space before confirming a permit violation.
+     *
+     * @param check the current accessible-space observation to verify
+     * @param officerId the identifier of the patrol officer
+     * @param at the time of the officer's confirmation
+     */
     public synchronized void verifyAccessibleSpace(AccessibleSpaceCheck check, long officerId, Instant at) {
         var session = requireSession(check.sessionId());
         if (!session.occupiesSpace(check.spaceId()) || !session.lastOccupancy().parkedAt().equals(check.parkedAt())) {
@@ -594,6 +628,8 @@ public class ParkingService {
 
     /**
      * Returns current and resolved 90 percent allocation pauses in detection order.
+     *
+     * @return the current and resolved allocation pauses in detection order
      */
     public synchronized List<ZoneOccupancyAlert> zoneAllocationPauses() {
         return occupancy.allocationPauses();

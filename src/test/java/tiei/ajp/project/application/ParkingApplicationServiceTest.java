@@ -31,6 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Exercises application operations through DTOs and checks the returned parking and security data.
+ */
 public class ParkingApplicationServiceTest {
     private static final Instant START = Instant.parse("2026-12-07T08:00:00Z");
 

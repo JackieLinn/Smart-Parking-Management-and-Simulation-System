@@ -381,6 +381,12 @@ public class Dashboard extends JFrame {
         refreshWorker.execute();
     }
 
+    /**
+     * Captures a consistent view of alerts and page-specific data under the parking service lock.
+     *
+     * @param requestedPage the page index for which to read data
+     * @return the alerts and page data for the captured run
+     */
     private PageData readPage(int requestedPage) {
         var now = desk.now();
         if (desk.allowsManualActions()) desk.devices.checkDeadlines(now);

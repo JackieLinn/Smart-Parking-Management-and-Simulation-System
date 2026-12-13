@@ -55,6 +55,13 @@ public class SimulatedEntryGate implements TrafficDevices.Entrance {
 
     /**
      * Captures the vehicle's plate and dimensions and submits the terminal's answers.
+     *
+     * @param plate the vehicle registration plate
+     * @param length the measured vehicle length in meters
+     * @param width the measured vehicle width in meters
+     * @param height the measured vehicle height in meters
+     * @param input the information captured by the entry terminal
+     * @return the entry request accepted into the parking workflow
      */
     public EntryQueueRequest scan(String plate, double length, double width, double height, EntryTerminalInput input) {
         String reading = camera.capturePlate(plate);
@@ -94,6 +101,8 @@ public class SimulatedEntryGate implements TrafficDevices.Entrance {
 
     /**
      * Reports a crossing after the barrier has opened for the plate.
+     *
+     * @param plate the vehicle registration plate
      */
     public void cross(String plate) {
         String reading = camera.capturePlate(plate);

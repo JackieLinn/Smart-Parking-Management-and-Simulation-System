@@ -51,6 +51,13 @@ public class MySqlFlightSchedule implements FlightSchedule {
 
     /**
      * Resolves simulated flight trips against the imported timetable.
+     *
+     * @param number the requested flight number
+     * @param direction the requested flight direction
+     * @param airline the requested airline code
+     * @param at the simulation time used for the local service day and closest-flight lookup
+     * @return the exact flight when found, otherwise the closest match for the selected day and filters
+     * @throws IllegalArgumentException if no matching flight exists for the requested local day
      */
     @Override
     public Flight flight(String number, String direction, String airline, Instant at) {

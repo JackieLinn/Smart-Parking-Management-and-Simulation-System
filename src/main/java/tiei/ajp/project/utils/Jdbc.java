@@ -77,6 +77,13 @@ public class Jdbc implements AutoCloseable {
         }
     }
 
+    /**
+     * Runs work under the connection lock. The outermost call commits or rolls back the transaction.
+     *
+     * @param <T> type of the result
+     * @param work database work to run within the transaction
+     * @return the result supplied by the work
+     */
     public synchronized <T> T transaction(Supplier<T> work) {
         requireUsable();
         if (depth != 0) return work.get();
@@ -106,6 +113,11 @@ public class Jdbc implements AutoCloseable {
         if (unusable) throw new IllegalStateException("Restart the console to reload the last committed MySQL state");
     }
 
+    /**
+     * Reports whether the current work is in a database transaction or is recording a simulation write batch.
+     *
+     * @return {@code true} while recording writes or executing a database transaction
+     */
     public boolean inTransaction() {
         if (recording.get() != null) return true;
         synchronized (this) {
@@ -117,6 +129,12 @@ public class Jdbc implements AutoCloseable {
         return recording.get() != null;
     }
 
+    /**
+     * Captures SQL writes from the calling thread for later execution by the simulation writer.
+     *
+     * @param work the operation to execute
+     * @return the collected SQL writes in capture order
+     */
     public WriteBatch recordWrites(Runnable work) {
         var batch = new WriteBatch();
         recording.set(batch);
@@ -128,6 +146,11 @@ public class Jdbc implements AutoCloseable {
         }
     }
 
+    /**
+     * Executes captured batches in order in one transaction so business changes and simulation progress commit together.
+     *
+     * @param batches the captured write batches in submission order
+     */
     public void writeBatches(List<WriteBatch> batches) {
         transaction(() -> {
             var commands = new ArrayList<Command>();
@@ -143,6 +166,13 @@ public class Jdbc implements AutoCloseable {
         });
     }
 
+    /**
+     * Executes a group of statements and resolves generated keys for dependent writes.
+     * MySQL session variables connect statements in the same group. Later groups bind the resolved keys.
+     *
+     * @param commands the recorded SQL statements in their execution order
+     * @throws SQLException if a statement fails or the generated keys cannot be read
+     */
     private void writeCommands(List<Command> commands) throws SQLException {
         // Same-packet commands reference MySQL session variables. Later packets bind the returned IDs.
         var variables = new IdentityHashMap<Key, String>();
@@ -203,6 +233,13 @@ public class Jdbc implements AutoCloseable {
         }
     }
 
+    /**
+     * Creates a proxy that binds repository arguments to annotated SQL and maps query results.
+     *
+     * @param <T> the repository interface type
+     * @param type the annotated repository interface to implement
+     * @return a proxy implementing the supplied repository interface
+     */
     public <T> T repository(Class<T> type) {
         Map<Method, String> queries = new java.util.concurrent.ConcurrentHashMap<>();
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},

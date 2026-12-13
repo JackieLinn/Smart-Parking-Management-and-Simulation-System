@@ -16,6 +16,9 @@ import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
+/**
+ * Loads and saves the console language and theme, and resolves the effective palette in system mode.
+ */
 public class ConsolePreferences {
     public enum Theme {SYSTEM, DARK, LIGHT}
     public enum Language {
@@ -122,6 +125,11 @@ public class ConsolePreferences {
         if (theme == Theme.SYSTEM) updateSystemTheme(detectSystemLight());
     }
 
+    /**
+     * Reads the Windows application theme and uses the dark palette when the preference is unavailable.
+     *
+     * @return {@code true} if Windows reports the light application theme
+     */
     static boolean detectSystemLight() {
         if (!System.getProperty("os.name").startsWith("Windows")) return false;
         Process query = null;

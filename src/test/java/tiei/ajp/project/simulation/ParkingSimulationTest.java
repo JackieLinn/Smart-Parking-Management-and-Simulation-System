@@ -40,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Exercises the simulated gates, cameras and space equipment through their interactions with the parking service.
+ */
 public class ParkingSimulationTest {
     private static final Instant START = Instant.parse("2027-01-31T12:00:00Z");
     private static final EntryTerminalInput HALL = new EntryTerminalInput("H1");

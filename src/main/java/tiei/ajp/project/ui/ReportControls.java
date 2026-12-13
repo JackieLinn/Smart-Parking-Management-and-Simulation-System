@@ -16,6 +16,9 @@ import tiei.ajp.project.repository.ReportingStore.ReportRun;
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 import static tiei.ajp.project.ui.UiText.t;
 
+/**
+ * Builds shared labels, fields and run selectors for the reporting pages.
+ */
 public class ReportControls {
     private ReportControls() {
     }

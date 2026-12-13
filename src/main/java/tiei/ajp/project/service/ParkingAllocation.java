@@ -76,6 +76,13 @@ public class ParkingAllocation {
                 availability(existingSessions, occupancy));
     }
 
+    /**
+     * Collects occupied and reserved spaces together with the current zone occupancy readings.
+     *
+     * @param existingSessions the current parking sessions
+     * @param occupancy the current occupancy reading for each zone
+     * @return the current set of unavailable assignments and the occupancy readings by zone
+     */
     Availability availability(List<ParkingSession> existingSessions, Map<String, ZoneOccupancy> occupancy) {
         Set<Long> taken = new HashSet<>();
         for (ParkingSession session : existingSessions) {
@@ -85,6 +92,12 @@ public class ParkingAllocation {
         return new Availability(occupancy, taken);
     }
 
+    /**
+     * Precomputes the order of eligible spaces for a request category and preferred destination.
+     *
+     * @param order the vehicle requirements and destination preference used to rank spaces
+     * @return the eligible spaces and their distances in allocation order
+     */
     private List<RankedSpace> rankSpaces(AllocationOrder order) {
         var matching = new ArrayList<RankedSpace>();
         for (ParkingSpace space : spaces) {

@@ -159,6 +159,12 @@ public class TrafficSimulation {
         else scheduleArrivalPlan(settings.scenario.arrivalPlan().scaledTo(vehicleProfiles.size()));
     }
 
+    /**
+     * Rebuilds the schedule from the latest committed progress, entrance queue payloads and pending event rows.
+     * The historical checkpoints record earlier positions. Resumption uses the progress stored on the run.
+     *
+     * @param resumed the unfinished run and its saved progress
+     */
     private void restoreSchedule(Run resumed) {
         var progress = resumed.progress() == null ? JSON.createObjectNode() : json(resumed.progress());
         nextPlate = progress.path("nextPlate").asLong(1);
@@ -266,6 +272,13 @@ public class TrafficSimulation {
         }
     }
 
+    /**
+     * Waits until the next event is due at the configured playback rate and drains patrol actions during the wait.
+     *
+     * @param run the active playback timing state
+     * @return the latest simulated time due at the current wall-clock instant
+     * @throws InterruptedException if playback is stopped or interrupted while waiting
+     */
     private Instant waitForEvent(Playback run) throws InterruptedException {
         run.nextEventAt = events.element().at;
         Duration target = Duration.between(run.start, run.nextEventAt).dividedBy(run.rate);
@@ -281,6 +294,12 @@ public class TrafficSimulation {
         return run.start.plus(Duration.ofNanos(System.nanoTime() - run.startedNanos).multipliedBy(run.rate));
     }
 
+    /**
+     * Queues a patrol action for the event thread and completes its future after the action is applied and any recorded writes commit.
+     *
+     * @param command the patrol action to execute at a simulation timestamp
+     * @return a future that completes after the action and any associated database writes
+     */
     public synchronized CompletableFuture<Void> submitPatrolAction(Consumer<Instant> command) {
         if (!acceptingPatrolActions) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("The simulation has stopped; refresh the selection"));
@@ -332,6 +351,9 @@ public class TrafficSimulation {
         return devices;
     }
 
+    /**
+     * Requests an interruption at the next playback or event-processing check.
+     */
     public void requestStop() {
         stopRequested = true;
     }
@@ -357,6 +379,8 @@ public class TrafficSimulation {
 
     /**
      * Advances the display between events without changing their timestamps or showing unprocessed time.
+     *
+     * @return the current display time capped at the next event during playback
      */
     public Instant playbackTime() {
         Playback run = playback;
@@ -393,6 +417,12 @@ public class TrafficSimulation {
         return Map.copyOf(allocationPauseEpisodesByZone);
     }
 
+    /**
+     * Processes events through the configured write path and releases the parking locks before submitting a recorded batch.
+     *
+     * @param ready the latest simulation time eligible for this batch
+     * @throws InterruptedException if the thread is interrupted while queueing the recorded batch
+     */
     private void runNextTime(Instant ready) throws InterruptedException {
         if (store == null) {
             processTime();
@@ -412,6 +442,11 @@ public class TrafficSimulation {
         }));
     }
 
+    /**
+     * Processes due events, marks their event rows complete and saves progress in the same batch.
+     *
+     * @param ready the latest simulation time eligible for this batch
+     */
     private void processBatch(Instant ready) {
         long firstEvent = completedEvents;
         processTime();
@@ -438,6 +473,9 @@ public class TrafficSimulation {
         devices.checkDeadlines();
     }
 
+    /**
+     * Stores the latest resume position after each batch and adds a historical checkpoint when the completed-event count crosses a 100-event boundary.
+     */
     private void saveProgress() {
         String state = event("nextPlate", nextPlate, "remaining", arrivalsRemaining, "completed", completedEvents,
                 "repeatVehicles", repeatVehicles).toString();
@@ -539,6 +577,11 @@ public class TrafficSimulation {
     }
 
 
+    /**
+     * Schedules evenly spaced baseline arrivals and seeded traffic waves before merging them into one chronological event stream.
+     *
+     * @param plan the scaled baseline arrivals and traffic waves
+     */
     private void scheduleArrivalPlan(TrafficScenario.ArrivalPlan plan) {
         List<PlannedArrival> arrivals = new ArrayList<>(vehicleProfiles.size());
         for (int index = 0; index < plan.baselineVehicleCount(); index++) {
@@ -730,12 +773,23 @@ public class TrafficSimulation {
         schedule(at.plus(Duration.ofMinutes(3)).plusSeconds(1), EventType.DEADLINE_CHECK, event());
     }
 
+    /**
+     * Schedules one automatic debit event per billing month at the next month's local midnight.
+     *
+     * @param month the calendar billing month
+     */
     private void scheduleBillingBoundary(YearMonth month) {
         if (!scheduledBillingMonths.add(month)) return;
         Instant boundary = month.plusMonths(1).atDay(1).atStartOfDay(billingZone).toInstant();
         schedule(boundary, EventType.MONTHLY_BILLING, event("month", month.toString()));
     }
 
+    /**
+     * Debits each eligible employee account once for visits that ended in the specified billing month.
+     *
+     * @param month the calendar billing month
+     * @param at the scheduled simulation time for the automatic debit
+     */
     private void debitCompletedMonthlyBills(YearMonth month, Instant at) {
         parking.parkingSessions().stream()
                 .filter(session -> session.exitedAt() != null && session.userId() != null)

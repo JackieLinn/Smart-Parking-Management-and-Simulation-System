@@ -76,6 +76,12 @@ public class ConsoleAlerts {
         pending = active;
     }
 
+    /**
+     * Captures the alerts shared by the overview, the navigation badge and the security page.
+     *
+     * @param desk the console's parking service and device view
+     * @return the consolidated alert rows and active counts
+     */
     static ConsoleAlerts read(ParkingDesk desk) {
         Map<Long, String> plates = new HashMap<>();
         return capture(desk.service.securityIncidents(), desk.service.zoneOccupancyAlerts(),
@@ -84,6 +90,18 @@ public class ConsoleAlerts {
                 session -> plates.computeIfAbsent(session, id -> desk.service.findSession(id).plate()));
     }
 
+    /**
+     * Combines incident, occupancy and device records into the same alert view used for rows and totals.
+     *
+     * @param incidents the wrong-parking incidents for the run
+     * @param warnings the occupancy warning periods
+     * @param pauses the allocation pause periods
+     * @param devices the device faults and travel-timeout alerts
+     * @param patrolAlerts the alerts that have been sent to patrol staff
+     * @param spaceCode maps a space ID to its display code
+     * @param plate maps a session ID to its vehicle registration plate
+     * @return the shared alert snapshot
+     */
     static ConsoleAlerts capture(List<SecurityIncident> incidents, List<ZoneOccupancyAlert> warnings,
                                  List<ZoneOccupancyAlert> pauses, List<DeviceAlert> devices,
                                  List<PatrolAlert> patrolAlerts,

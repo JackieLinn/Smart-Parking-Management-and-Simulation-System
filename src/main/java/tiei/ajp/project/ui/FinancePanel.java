@@ -29,6 +29,9 @@ import tiei.ajp.project.repository.ReportingStore.ReportRun;
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 import static tiei.ajp.project.ui.UiText.t;
 
+/**
+ * Displays run-scoped transaction summaries, revenue charts and vehicle billing history.
+ */
 public class FinancePanel extends JPanel {
     private static final long PREPARING_RUN = -1;
     private static final List<String> TYPES = List.of("EXIT_PAYMENT", "SUBSCRIPTION_DEBIT",
@@ -151,6 +154,9 @@ public class FinancePanel extends JPanel {
         return panel;
     }
 
+    /**
+     * Reloads the finance page when the current simulation run changes.
+     */
     void refreshRun() {
         if (currentRun != requestedRunId()) load();
     }
@@ -159,6 +165,9 @@ public class FinancePanel extends JPanel {
         return trafficPreparing.getAsBoolean() ? PREPARING_RUN : reports.currentRunId();
     }
 
+    /**
+     * Queries the selected report asynchronously and clears results tied to a previous run during a run transition.
+     */
     void load() {
         long requestedRun = requestedRunId();
         if (currentRun != requestedRun) {

@@ -42,6 +42,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Runs traffic scenarios through the event scheduler and verifies timing, allocation and billing outcomes.
+ */
 public class TrafficSimulationTest {
     private static final Instant START = Instant.parse("2027-01-28T00:00:00Z");
 

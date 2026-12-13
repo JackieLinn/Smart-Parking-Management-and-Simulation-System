@@ -14,6 +14,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Checks the properties and validation rules of parking space definitions.
+ */
 public class ParkingSpaceTest {
     /**
      * Verifies the defaults for an existing two-argument space constructor.

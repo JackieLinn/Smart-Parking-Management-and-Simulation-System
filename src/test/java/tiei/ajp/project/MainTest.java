@@ -16,6 +16,9 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Verifies application startup behavior when a graphical desktop is unavailable.
+ */
 public class MainTest {
     /**
      * Verifies that startup explains the desktop requirement and exits successfully in headless mode.

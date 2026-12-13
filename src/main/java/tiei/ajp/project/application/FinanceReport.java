@@ -16,9 +16,26 @@ import java.util.TreeMap;
 import tiei.ajp.project.repository.ReportingStore.CurrencyTotal;
 import tiei.ajp.project.repository.ReportingStore.ReportPayment;
 
+/**
+ * Aggregates completed transactions by currency, payment type and time bucket for the finance page.
+ *
+ * @param payments the approved payment records
+ * @param collected the collected totals keyed by currency
+ * @param outstanding the outstanding employee balances keyed by currency
+ * @param byType the collected amounts keyed by payment type and currency
+ * @param timeline the collected amounts keyed by currency and time bucket
+ */
 public record FinanceReport(List<ReportPayment> payments, Map<String, BigDecimal> collected,
                             Map<String, BigDecimal> outstanding, Map<String, Map<String, BigDecimal>> byType,
                             Map<String, Map<Integer, BigDecimal>> timeline) {
+    /**
+     * Builds chart and ledger totals from the same payments and retains unpaid balances by currency.
+     *
+     * @param window the reporting interval and bucket width
+     * @param payments the approved payment records
+     * @param unpaid the outstanding monthly balances by currency
+     * @return the aggregated report for the selected time window
+     */
     static FinanceReport calculate(ReportWindow window, List<ReportPayment> payments, List<CurrencyTotal> unpaid) {
         var totals = new TreeMap<String, BigDecimal>();
         var byType = new HashMap<String, Map<String, BigDecimal>>();

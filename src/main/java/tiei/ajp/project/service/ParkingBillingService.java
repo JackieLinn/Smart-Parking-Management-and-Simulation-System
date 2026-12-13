@@ -41,6 +41,10 @@ class ParkingBillingService {
 
     /**
      * Purchases or reuses the vehicle's pass when it first enters during a billing month.
+     *
+     * @param session the parking session
+     * @param at the entry time used to determine the billing month
+     * @return the vehicle's existing or newly purchased pass for that month
      */
     TransportPassPayment activatePass(ParkingSession session, Instant at) {
         YearMonth month = monthOf(at);
@@ -53,6 +57,12 @@ class ParkingBillingService {
         return transportPasses.values().stream().flatMap(vehicles -> vehicles.values().stream()).toList();
     }
 
+    /**
+     * Restores recorded debit times and monthly transport passes so resumed visits can use the existing billing state.
+     *
+     * @param bills the employee monthly billing records loaded from storage
+     * @param passes the saved transport passes loaded from storage
+     */
     void restore(List<MonthlyParkingBill> bills, List<TransportPassPayment> passes) {
         employeeDebits.clear();
         transportPasses.clear();
@@ -68,6 +78,11 @@ class ParkingBillingService {
         employeeVisits.clear();
     }
 
+    /**
+     * Adds a settled employee visit to its account's bill for the local month of exit.
+     *
+     * @param session the parking session
+     */
     void recordExit(ParkingSession session) {
         if (session.userId() == null || session.exitedAt() == null || session.settledCharge() == null
                 || !isMonthlyEmployee(session)) return;
@@ -75,6 +90,13 @@ class ParkingBillingService {
                 .computeIfAbsent(session.userId(), user -> new TreeMap<>()).put(session.id(), session);
     }
 
+    /**
+     * Totals the eligible visits for one account and billing month, including any recorded debit time.
+     *
+     * @param userId the parking account identifier
+     * @param month the calendar billing month
+     * @return the bill with its total, included visit IDs and any debit time
+     */
     MonthlyParkingBill monthlyBill(long userId, YearMonth month) {
         Objects.requireNonNull(month, "Billing month is required");
         var visits = employeeVisits.getOrDefault(month, Map.of()).getOrDefault(userId, Map.of());
@@ -83,6 +105,15 @@ class ParkingBillingService {
         return new MonthlyParkingBill(userId, month, List.copyOf(visits.keySet()), total, debitedAt(userId, month));
     }
 
+    /**
+     * Records the first debit time for a closed billing month with a payable balance.
+     *
+     * @param userId the parking account identifier
+     * @param month the calendar billing month
+     * @param at the simulation time of the debit
+     * @return the bill with its existing or newly recorded debit time, if a debit was needed
+     * @throws IllegalArgumentException if the billing month has yet to end
+     */
     MonthlyParkingBill debitMonthlyBill(long userId, YearMonth month, Instant at) {
         MonthlyParkingBill bill = monthlyBill(userId, month);
         if (!month.isBefore(monthOf(at))) {

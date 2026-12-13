@@ -22,6 +22,9 @@ import tiei.ajp.project.model.ParkingSession;
 import static tiei.ajp.project.ui.ConsoleStyle.*;
 import static tiei.ajp.project.ui.UiText.t;
 
+/**
+ * Displays traffic controls, active visits, entry queues, settlements and routes for the selected visit.
+ */
 public class SimulationPanel extends JPanel {
     private final ParkingDesk desk;
     private final TrafficRunPanel traffic;
@@ -61,6 +64,12 @@ public class SimulationPanel extends JPanel {
         return panel;
     }
 
+    /**
+     * Captures the run's current traffic rows and the data required to show active visits.
+     *
+     * @param runId the simulation run identifier
+     * @return the active visits and traffic rows for the run view
+     */
     Snapshot readSnapshot(long runId) {
         var requests = desk.service.entryQueueRequests();
         var active = desk.service.activeParkingSessions().stream()

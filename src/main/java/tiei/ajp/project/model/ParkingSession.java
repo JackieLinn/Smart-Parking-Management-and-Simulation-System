@@ -425,7 +425,11 @@ public class ParkingSession {
         return paidAt;
     }
 
-    /** Copies the current visit for a dashboard refresh. */
+    /**
+     * Copies the current visit for a dashboard refresh.
+     *
+     * @return an independent snapshot of the visit and its occupancy periods
+     */
     public ParkingSession snapshot() {
         var copy = new ParkingSession(id, spaceId, reservedAt,
                 userId == null ? null : new ParkingUser(userId, plate(), userType, credential), request);
@@ -436,6 +440,21 @@ public class ParkingSession {
         return copy;
     }
 
+    /**
+     * Rehydrates a stored visit with its occupancy history, settlement and lifecycle timestamps.
+     *
+     * @param status the saved lifecycle status
+     * @param released whether the assigned space has been released
+     * @param enteredAt the entrance crossing time, or {@code null} before entry
+     * @param arrivedAtExit the exit terminal arrival time, or {@code null} before arrival
+     * @param gate the exit gate code, or {@code null} before the exit scan
+     * @param paidAt the settlement time, or {@code null} while payment is pending
+     * @param method the recorded payment method
+     * @param exitedAt the exit crossing time, or {@code null} before exit
+     * @param periods the saved space occupancies in visit order
+     * @param charge the recorded parking charge, or {@code null} if unsettled
+     * @param overstay the overstay penalty, if one was assessed
+     */
     public void restoreState(Status status, boolean released, Instant enteredAt, Instant arrivedAtExit,
                              String gate, Instant paidAt, String method, Instant exitedAt,
                              List<SpaceOccupancy> periods, ParkingCharge charge, ParkingPenalty overstay) {

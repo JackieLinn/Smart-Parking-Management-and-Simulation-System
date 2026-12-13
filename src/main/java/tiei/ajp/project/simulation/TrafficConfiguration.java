@@ -12,6 +12,17 @@ import java.util.Map;
 
 /**
  * Operator settings for a new simulation, stored with the run when applied.
+ *
+ * @param timeScale the number of simulated seconds per real second
+ * @param vehicles the number of visits planned for the run
+ * @param randomSeed the seed used to generate traffic
+ * @param travelSeconds the base driving time inside the facility in seconds
+ * @param minimumArrivalGap the shortest interval between gap-based arrivals in seconds
+ * @param maximumArrivalGap the longest interval between gap-based arrivals in seconds
+ * @param arrivalWindowSeconds the duration of a scheduled arrival plan in seconds, or zero for gap-based arrivals
+ * @param maxOnSite the maximum number of admitted vehicles on site, or zero for no limit
+ * @param zonePercentages the requested arrival shares by zone, or an empty map for the scenario defaults
+ * @param profiles the per-profile settings in scenario order
  */
 public record TrafficConfiguration(int timeScale, int vehicles, long randomSeed, int travelSeconds,
                                    int minimumArrivalGap, int maximumArrivalGap, long arrivalWindowSeconds,
